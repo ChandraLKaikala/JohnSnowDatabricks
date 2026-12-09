@@ -28,6 +28,8 @@ A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Qual
 
 The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
 
+> **No `drugsafety360_quality` schema — BY DESIGN.** There is deliberately no `workspace.drugsafety360_quality` schema. Quality results live in `workspace.drugsafety360_ops.quality_check_log`, written by `src/04_quality_gate.py` alongside the ingestion log. Do not create a `drugsafety360_quality` schema; a missing one is not a gap.
+
 ## Contents
 
 - `src/00_source_preflight.py`: read-only source presence/schema/count check.

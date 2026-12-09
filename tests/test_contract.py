@@ -31,6 +31,38 @@ def test_asset_bundle_references():
     assert len(job["tasks"]) == 5
     for task in job["tasks"]:
         assert (ROOT / "resources" / task["notebook_task"]["notebook_path"]).resolve().is_file()
+def test_bundle_has_dev_and_free_targets():
+    # Free Edition second target, same pattern as retail-ai-free-edition:
+    # development mode, same root_path pattern, dev stays the default so the
+    # deployed [dev lokeshchandra_kaikala] drugsafety360_refresh job is
+    # unaffected. Nothing here changes the job definition (resources/job.yml).
+    bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
+    targets = bundle["targets"]
+    assert set(targets) >= {"dev", "free"}
+    assert targets["dev"].get("default") is True
+    assert targets["dev"]["mode"] == "development"
+    assert targets["free"]["mode"] == "development"
+    assert "default" not in targets["free"]
+    for name in ("dev", "free"):
+        root_path = targets[name]["workspace"]["root_path"]
+        assert "/.bundle/" in root_path
+        assert "${bundle.target}" in root_path
+        assert "/DrugSafety360/.bundle/" not in root_path
+def test_quality_schema_absence_is_by_design():
+    # The quality gate writes to workspace.drugsafety360_ops.quality_check_log;
+    # there is deliberately no drugsafety360_quality schema, and no code may
+    # reference one. Both docs must say so explicitly.
+    quality = (ROOT / "src/04_quality_gate.py").read_text()
+    assert "drugsafety360_ops" in quality
+    assert "quality_check_log" in quality
+    assert "drugsafety360_quality" not in quality
+    for path in list((ROOT / "src").glob("*.py")) + list((ROOT / "sql").glob("*.sql")):
+        assert "drugsafety360_quality" not in path.read_text(encoding="utf-8"), path
+    for doc in ("README.md", "docs/ARCHITECTURE.md"):
+        text = (ROOT / doc).read_text(encoding="utf-8")
+        assert "drugsafety360_quality" in text
+        assert "BY DESIGN" in text
+        assert "drugsafety360_ops.quality_check_log" in text
 def test_job_has_five_tasks_in_order_ending_in_maintenance():
     job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
     assert job["max_concurrent_runs"] == 1
