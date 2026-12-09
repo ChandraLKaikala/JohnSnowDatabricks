@@ -10,10 +10,10 @@ variables:
     description: Writable catalog for isolated project tables; never the Marketplace catalog
     default: workspace
 
-# This dashboard has an existing standalone Workspace instance.
+# The Git folder already provides the dashboard drafts.
 sync:
   exclude:
-    - dashboards/gold_explorer.lvdash.json
+    - dashboards/*.lvdash.json
 
 targets:
   dev:
