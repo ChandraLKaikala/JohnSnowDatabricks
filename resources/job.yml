@@ -39,3 +39,11 @@ resources:
             notebook_path: ../src/04_quality_gate.py
             base_parameters:
               target_catalog: ${var.target_catalog}
+        - task_key: maintenance
+          depends_on:
+            - task_key: quality_gate
+          max_retries: 0
+          notebook_task:
+            notebook_path: ../src/05_maintenance.py
+            base_parameters:
+              target_catalog: ${var.target_catalog}

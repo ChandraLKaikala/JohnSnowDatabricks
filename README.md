@@ -4,6 +4,8 @@ A documented, reproducible **Databricks Free Edition-oriented** Medallion lakeho
 
 > **Status (2026-11-05): DEPLOYED AND VALIDATED in the connected Databricks workspace.** The bundle's paused job `drugsafety360_refresh` (job_id 121764449857357) ran all four tasks end-to-end successfully; 16 Delta tables exist across four `workspace.drugsafety360_*` schemas; Bronze counts reconcile exactly with source (64,482 ADR reference / 5,713 chemical / 2,020 narrative rows, one snapshot each); 24/24 quality-gate checks passed; an unchanged-source re-run logged `changed=false` for all three sources (idempotent). The source-explorer AI/BI dashboard renders and is published. This GitHub repository is the SOURCE CODE release for that verified deployment.
 
+> **Branch note:** this branch adds a Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) and a fifth, sequential maintenance task (`src/05_maintenance.py`). Those additions have **not yet been deployed or validated** in Databricks — bundle validate/deploy, a full job run including maintenance, and Gold dashboard rendering still need a live run (see the PR description).
+
 ## Dataset: exact installed source
 
 Catalog: `john_snow_labs_adverse_drug_and_product_reaction`
@@ -22,7 +24,9 @@ These are **NOT a live adverse-event stream**, patient-level incidence, confirme
 
 Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.drugsafety360_bronze`; append-only snapshots, duplicate multiplicities retained) → Silver (`workspace.drugsafety360_silver`; trimmed fields, explicit quarantine, patient remarks excluded) → Gold (`workspace.drugsafety360_gold`; 7 summary marts) → Quality/operational logs (`workspace.drugsafety360_ops`) → optional AI/BI dashboard.
 
-A serverless four-task Databricks Job runs **Bronze → Silver → Gold → Quality** sequentially. The schedule is intentionally **PAUSED** after deployment. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
+A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The schedule is intentionally **PAUSED** after deployment. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
+
+The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
 
 ## Contents
 
@@ -32,11 +36,14 @@ A serverless four-task Databricks Job runs **Bronze → Silver → Gold → Qual
 - `src/02_silver_standardize.py`: normalization, current snapshots and ADR quarantine.
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
 - `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log.
+- `src/05_maintenance.py`: OPTIMIZE + VACUUM RETAIN 7 DAYS on all 14 Bronze/Silver/Gold tables; housekeeping only, no rows or schemas change.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and paused serverless Job.
 - `sql/read_only_source_validation.sql`: source SQL checks.
 - `sql/post_deployment_validation.sql`: read-only Silver/Gold/quality reconciliation to run after first deployment.
+- `sql/maintenance.sql`: the same OPTIMIZE/VACUUM statements as `src/05_maintenance.py`, for manual use.
 - `dashboards/jsl_source_explorer.lvdash.json`: serialized *source-data* AI/BI dashboard exported from the connected Databricks draft (3 pages, 17 widgets; importing this file does not automatically publish or execute it).
-- `tests/test_contract.py` + `tests/test_spark_pipeline.py` + `.github/workflows/static-checks.yml`: source-format/bundle contract tests and **synthetic PySpark execution of notebook transformations**. Spark tests simulate owned-table writes in memory; they do not test Databricks Delta/Unity Catalog I/O.
+- `dashboards/gold_explorer.lvdash.json`: Gold-backed AI/BI dashboard (1 page, 6 visual widgets + header; SQL queryLines datasets over the 7 Gold marts only; importing this file does not automatically publish or execute it).
+- `tests/test_contract.py` + `tests/test_spark_pipeline.py` + `tests/test_dashboard_contract.py` + `.github/workflows/static-checks.yml`: source-format/bundle contract tests and **synthetic PySpark execution of notebook transformations**. Spark tests simulate owned-table writes in memory; they do not test Databricks Delta/Unity Catalog I/O.
 - `docs/CELL_BY_CELL.md`: **cell-by-cell explanations** matching each notebook's explicit `# COMMAND ----------` boundaries.
 - `docs/ARCHITECTURE.md`: detailed design and governance explanation.
 - `docs/DEPLOYMENT_GUIDE.md`: deployment **directly from the Databricks Git-folder bundle editor** or from a separate authenticated CLI, verification and rollback.
@@ -56,16 +63,17 @@ A serverless four-task Databricks Job runs **Bronze → Silver → Gold → Qual
 6. Verify the actual tables exist and quality checks pass. Only then consider enabling the schedule. **Git-folder sync alone does not create tables, run notebooks, or deploy Jobs.**
 7. Do not import this project into your CareFlow360 or Retail-AI directories. This is a **third independent project**.
 
-A manual alternative is to run the notebook sequence from the Git folder (Bronze, Silver, Gold, Quality). Manual notebook execution is not the same as deploying the Asset Bundle Job.
+A manual alternative is to run the notebook sequence from the Git folder (Bronze, Silver, Gold, Quality, Maintenance). Manual notebook execution is not the same as deploying the Asset Bundle Job.
 
 ## Boundaries, Free Edition and safety
 
-- This project targets serverless notebooks/Jobs **where enabled** for the account and subject to Free Edition quota. It uses 4 dependent tasks and `max_concurrent_runs: 1`.
+- This project targets serverless notebooks/Jobs **where enabled** for the account and subject to Free Edition quota. It uses 5 dependent tasks and `max_concurrent_runs: 1`.
 - The project **does not** touch `workspace.careflow360*` or `workspace.retail_*`; its writes are restricted to `workspace.drugsafety360_*`.
 - Source `Remarks_by_Patient`, `Form_Sentence`, unstructured comments and judgment narratives are deliberately excluded; don't put these into public dashboards.
 - A source change is detected by comparing SHA-256 hashes **and multiplicities** across snapshot versions. There is no stable source event ID, so full snapshot polling is used; do not claim exactly-once streaming.
 - Quality checks verify structural properties, not medical safety, causation, model calibration, or regulatory fitness.
 - All destructive workspace cleanup must be separately reviewed. A table called LEGACY or a file with an odd location is not evidence that deletion is safe.
+- **Marketplace downstream-copy rights remain unconfirmed.** Do not claim otherwise; review the provider's Marketplace terms before copying, exporting, publishing, or redistributing output.
 
 ## Review and limitations
 
