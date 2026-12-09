@@ -96,14 +96,12 @@ def test_documentation_and_no_secrets():
             for pattern in token_patterns:
                 assert not re.search(pattern, content), \
                     f"{path}: content matches credential pattern {pattern!r}"
-
 def test_post_deployment_sql_is_read_only():
     sql = (ROOT / "sql/post_deployment_validation.sql").read_text(encoding="utf-8").upper()
     assert "DRUGSAFETY360_GOLD.EXECUTIVE_METRICS" in sql
     assert "QUALITY_CHECK_LOG" in sql
     for prefix in ("DROP ", "DELETE FROM ", "TRUNCATE ", "ALTER TABLE ", "INSERT INTO "):
         assert prefix not in sql
-
 def test_reliability_contract_is_documented_and_enabled():
     bronze = (ROOT / 'src/01_bronze_ingest.py').read_text()
     quality = (ROOT / 'src/04_quality_gate.py').read_text()
@@ -120,7 +118,6 @@ def test_reliability_contract_is_documented_and_enabled():
                  'frequency_mix', 'source_flags_mix', 'chemical_evidence_summary',
                  'narrative_label_summary'):
         assert mart in quality
-
 def test_notebooks_pin_utc_timezone_and_normalize_types():
     # Review remediation: pin the structural guarantees that the behavioral
     # Spark tests in tests/test_spark_pipeline.py rely on. These checks read
@@ -163,4 +160,12 @@ def test_maintenance_notebook_only_touches_owned_tables():
     sql = (ROOT / "sql/maintenance.sql").read_text()
     assert "OPTIMIZE workspace.drugsafety360_gold.executive_metrics" in sql
     assert "VACUUM workspace.drugsafety360_gold.narrative_label_summary RETAIN 7 DAYS" in sql
-    assert sql.count("OPTIMIZE") == 14 and sql.count("VACUUM") == 14
+    # Count OPTIMIZE/VACUUM STATEMENTS (one per owned table), not raw
+    # substrings: the header comment mentions each word once ("-- OPTIMIZE
+    # then VACUUM RETAIN 7 DAYS ..."), so a plain sql.count(...) is 15, not
+    # 14. Only lines starting with the keyword (after stripping leading
+    # whitespace) are statements; "-- ..." comment lines never start with
+    # the keyword, so they are excluded either way.
+    statements = [line.strip() for line in sql.splitlines()]
+    assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 14
+    assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
