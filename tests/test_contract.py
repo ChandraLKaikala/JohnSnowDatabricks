@@ -138,7 +138,7 @@ def test_reliability_contract_is_documented_and_enabled():
     bronze = (ROOT / 'src/01_bronze_ingest.py').read_text()
     quality = (ROOT / 'src/04_quality_gate.py').read_text()
     assert 'poll_run_id' in bronze and 'poll_run_id' in quality
-    assert bronze.index('raw.count() < 1') < bronze.index('CREATE SCHEMA IF NOT EXISTS')
+    assert bronze.index('raw.limit(1).count() < 1') < bronze.index('CREATE SCHEMA IF NOT EXISTS')
     assert 'bronze_silver_' in quality
     assert 'silver_snapshot_' in quality
     silver = (ROOT / 'src/02_silver_standardize.py').read_text()

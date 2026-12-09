@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-DASH = Path(__file__).resolve().parents[1] / "dashboards/jsl_source_explorer.lvdash.json"
+DASH = Path(__file__).resolve().parents[1] / "dashboards/jsl_source_explorer.json"
 GOLD_DASH = Path(__file__).resolve().parents[1] / "dashboards/gold_explorer.lvdash.json"
 BT = chr(96)
 CATALOG = "john_snow_labs_adverse_drug_and_product_reaction"

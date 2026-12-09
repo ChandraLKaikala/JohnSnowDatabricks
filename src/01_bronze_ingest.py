@@ -126,7 +126,7 @@ try:
             raise RuntimeError(f"Source schema changed in {source_fqn}: {missing}")
         raw = source_df.select(*[F.col(name) for name in columns])
         prepared.append((logical_name, source_fqn, columns, raw))
-        if raw.count() < 1:
+        if raw.limit(1).count() < 1:
             raise RuntimeError(f"Empty source table {source_fqn}; refusing ALL writes")
 except Exception as exc:
     # Early-failure reporting (earlier review finding): a failed poll must
