@@ -24,7 +24,7 @@ These are **NOT a live adverse-event stream**, patient-level incidence, confirme
 
 Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.drugsafety360_bronze`; append-only snapshots, duplicate multiplicities retained) → Silver (`workspace.drugsafety360_silver`; trimmed fields, explicit quarantine, patient remarks excluded) → Gold (`workspace.drugsafety360_gold`; 7 summary marts) → Quality/operational logs (`workspace.drugsafety360_ops`) → optional AI/BI dashboard.
 
-A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The schedule is intentionally **PAUSED** after deployment. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
+A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The deployed `dev` job runs daily at midnight Central. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
 
 The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
 
@@ -39,7 +39,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
 - `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log.
 - `src/05_maintenance.py`: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on all 14 Bronze/Silver/Gold tables; housekeeping only, no rows or schemas change.
-- `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and paused serverless Job.
+- `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and serverless Job.
 - `sql/read_only_source_validation.sql`: source SQL checks.
 - `sql/post_deployment_validation.sql`: read-only Silver/Gold/quality reconciliation to run after first deployment.
 - `sql/maintenance.sql`: the same OPTIMIZE/VACUUM statements as `src/05_maintenance.py`, for manual use.

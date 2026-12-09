@@ -46,6 +46,6 @@ CI reuses target `dev` and its existing workspace root. Run
 maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
-Then run `databricks bundle plan -t dev`. The schedule stays paused. The
+Then run `databricks bundle plan -t dev`. The deployed `dev` job runs daily at midnight America/Chicago. The
 project's scheduled unit is a job that polls the John Snow Labs Marketplace
 source and updates Delta tables through notebook tasks.
