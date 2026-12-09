@@ -43,7 +43,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `sql/read_only_source_validation.sql`: source SQL checks.
 - `sql/post_deployment_validation.sql`: read-only Silver/Gold/quality reconciliation to run after first deployment.
 - `sql/maintenance.sql`: the same OPTIMIZE/VACUUM statements as `src/05_maintenance.py`, for manual use.
-- `dashboards/jsl_source_explorer.lvdash.json`: serialized *source-data* AI/BI dashboard exported from the connected Databricks draft (3 pages, 17 widgets; importing this file does not automatically publish or execute it).
+- `dashboards/jsl_source_explorer.json`: reference JSON for the optional source-data AI/BI dashboard (3 pages, 17 widgets). The plain JSON filename keeps it from registering another dashboard when the Workspace Git folder is pulled.
 - `dashboards/gold_explorer.lvdash.json`: Gold-backed AI/BI dashboard (1 page, 6 visual widgets + header; SQL queryLines datasets over the 7 Gold marts only; importing this file does not automatically publish or execute it).
 - `tests/test_contract.py` + `tests/test_spark_pipeline.py` + `tests/test_dashboard_contract.py` + `.github/workflows/static-checks.yml`: source-format/bundle contract tests and **synthetic PySpark execution of notebook transformations**. Spark tests simulate owned-table writes in memory; they do not test Databricks Delta/Unity Catalog I/O.
 - `docs/CELL_BY_CELL.md`: **cell-by-cell explanations** matching each notebook's explicit `# COMMAND ----------` boundaries.
