@@ -14,6 +14,11 @@ targets:
   dev:
     default: true
     mode: development
+    resources:
+      jobs:
+        drugsafety360_refresh:
+          schedule:
+            pause_status: UNPAUSED
     # Deliberately use the standard bundle deployment path OUTSIDE any Git folder.
     # Keep the Git checkout in /Workspace/Users/<user>/DrugSafety360, while
     # deployed job artifacts live under /Workspace/Users/<user>/.bundle/.
@@ -24,8 +29,7 @@ targets:
     mode: development
     # Second target for the Free Edition workspace (same pattern as
     # ChandraLKaikala/retail-ai-free-edition). Also mode: development:
-    # production mode is not used here, and the job schedule is PAUSED in
-    # every target (see resources/job.yml), so nothing runs unattended.
+    # this alternate target inherits the paused schedule from resources/job.yml.
     # `dev` stays the default target, so the deployed job
     # [dev lokeshchandra_kaikala] drugsafety360_refresh is unaffected.
     workspace:
