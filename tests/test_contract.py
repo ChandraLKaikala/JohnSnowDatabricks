@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_SOURCE = "john_snow_labs_adverse_drug_and_product_reaction"
 NOTEBOOKS = [
     "00_source_preflight.py", "00_workspace_readonly_audit.py", "01_bronze_ingest.py",
-    "02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py"
+    "02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py",
+    "05_maintenance.py"
 ]
-
 def test_notebooks_parse_and_have_cells():
     for name in NOTEBOOKS:
         path = ROOT / "src" / name
@@ -19,7 +19,6 @@ def test_notebooks_parse_and_have_cells():
         assert source.count("# COMMAND ----------") >= 3
         assert "# MAGIC %md" in source
         ast.parse(source, filename=str(path))
-
 def test_asset_bundle_references():
     bundle = yaml.safe_load((ROOT / "databricks.yml").read_text())
     job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
@@ -29,10 +28,29 @@ def test_asset_bundle_references():
     assert "/DrugSafety360/.bundle/" not in deployment_root
     assert job["max_concurrent_runs"] == 1
     assert job["schedule"]["pause_status"] == "PAUSED"
-    assert len(job["tasks"]) == 4
+    assert len(job["tasks"]) == 5
     for task in job["tasks"]:
         assert (ROOT / "resources" / task["notebook_task"]["notebook_path"]).resolve().is_file()
-
+def test_job_has_five_tasks_in_order_ending_in_maintenance():
+    job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
+    assert job["max_concurrent_runs"] == 1
+    task_keys = [task["task_key"] for task in job["tasks"]]
+    assert task_keys == [
+        "bronze_ingest", "silver_standardize", "gold_analytics",
+        "quality_gate", "maintenance",
+    ]
+    depends = {task["task_key"]: [d["task_key"] for d in task.get("depends_on", [])] for task in job["tasks"]}
+    assert depends["silver_standardize"] == ["bronze_ingest"]
+    assert depends["gold_analytics"] == ["silver_standardize"]
+    assert depends["quality_gate"] == ["gold_analytics"]
+    assert depends["maintenance"] == ["quality_gate"]
+    maintenance = job["tasks"][-1]
+    assert maintenance["max_retries"] == 0
+    assert maintenance["notebook_task"]["notebook_path"] == "../src/05_maintenance.py"
+    assert maintenance["notebook_task"]["base_parameters"]["target_catalog"] == "${var.target_catalog}"
+    # Five sequential tasks, one run at a time: within the Free Edition limit
+    # of 5 concurrent job tasks per account.
+    assert len(job["tasks"]) == 5
 def test_source_is_real_and_privacy_is_preserved():
     bronze = (ROOT / "src/01_bronze_ingest.py").read_text()
     assert EXPECTED_SOURCE in bronze
@@ -41,7 +59,6 @@ def test_source_is_real_and_privacy_is_preserved():
     assert "Clinical_Study_Id" not in bronze
     assert "drugsafety360_bronze" in bronze
     assert "drugsafety360_ops" in bronze
-
 def test_notebooks_avoid_unsupported_spark_cache_ops():
     # Databricks serverless rejects Spark .cache()/.persist()/.unpersist() on serverless
     # compute (CACHE_REQUIRES_NEWER_CLIENT_ON_SERVERLESS_GC, SQLSTATE 0A000). A bronze
@@ -56,12 +73,10 @@ def test_notebooks_avoid_unsupported_spark_cache_ops():
                 raise AssertionError(
                     f"{name} uses forbidden Spark cache op at line {node.lineno}: "
                     f".{node.func.attr}()")
-
 def test_cleanup_notebook_never_modifies_workspace():
     audit = (ROOT / "src/00_workspace_readonly_audit.py").read_text()
     for prohibited in ("workspace.delete(", "workspace.move(", "workspace.import_(", "workspace.mkdirs(", "workspace.export("):
         assert prohibited not in audit
-
 def test_documentation_and_no_secrets():
     for path in ("PRESENTATION.md", "docs/CELL_BY_CELL.md", "docs/ARCHITECTURE.md", "docs/DEPLOYMENT_GUIDE.md"):
         assert (ROOT / path).is_file()
@@ -82,14 +97,12 @@ def test_documentation_and_no_secrets():
                 assert not re.search(pattern, content), \
                     f"{path}: content matches credential pattern {pattern!r}"
 
-
 def test_post_deployment_sql_is_read_only():
     sql = (ROOT / "sql/post_deployment_validation.sql").read_text(encoding="utf-8").upper()
     assert "DRUGSAFETY360_GOLD.EXECUTIVE_METRICS" in sql
     assert "QUALITY_CHECK_LOG" in sql
     for prefix in ("DROP ", "DELETE FROM ", "TRUNCATE ", "ALTER TABLE ", "INSERT INTO "):
         assert prefix not in sql
-
 
 def test_reliability_contract_is_documented_and_enabled():
     bronze = (ROOT / 'src/01_bronze_ingest.py').read_text()
@@ -108,14 +121,13 @@ def test_reliability_contract_is_documented_and_enabled():
                  'narrative_label_summary'):
         assert mart in quality
 
-
 def test_notebooks_pin_utc_timezone_and_normalize_types():
     # Review remediation: pin the structural guarantees that the behavioral
     # Spark tests in tests/test_spark_pipeline.py rely on. These checks read
     # constant VALUES from the AST instead of substrings, so a renamed
     # comment or string cannot fake a pass.
     for name in ("01_bronze_ingest.py", "02_silver_standardize.py",
-                 "03_gold_analytics.py", "04_quality_gate.py"):
+                 "03_gold_analytics.py", "04_quality_gate.py", "05_maintenance.py"):
         tree = ast.parse((ROOT / "src" / name).read_text(encoding="utf-8"))
         # Assert the (key, value) PAIR, not just that the key is mentioned:
         # a conf.set('spark.sql.session.timeZone', 'Europe/Paris') or a key
@@ -138,3 +150,17 @@ def test_notebooks_pin_utc_timezone_and_normalize_types():
              and isinstance(node.args[0], ast.Constant)]
     assert "boolean" in casts and "date" in casts and "string" in casts, \
         "Silver no longer normalizes flag/date/code column types explicitly"
+def test_maintenance_notebook_only_touches_owned_tables():
+    maintenance = (ROOT / "src/05_maintenance.py").read_text()
+    assert "Only target_catalog=workspace is allowed" in maintenance
+    assert "OPTIMIZE" in maintenance and "VACUUM" in maintenance
+    assert "RETAIN 7 DAYS" in maintenance
+    for table in ("drugsafety360_bronze", "drugsafety360_silver", "drugsafety360_gold"):
+        assert table in maintenance
+    assert "john_snow_labs" not in maintenance
+    assert "careflow360" not in maintenance.lower()
+    assert "retail_" not in maintenance
+    sql = (ROOT / "sql/maintenance.sql").read_text()
+    assert "OPTIMIZE workspace.drugsafety360_gold.executive_metrics" in sql
+    assert "VACUUM workspace.drugsafety360_gold.narrative_label_summary RETAIN 7 DAYS" in sql
+    assert sql.count("OPTIMIZE") == 14 and sql.count("VACUUM") == 14
