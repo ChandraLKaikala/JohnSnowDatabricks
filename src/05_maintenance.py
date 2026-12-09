@@ -1,7 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # 05 — Maintenance: OPTIMIZE and VACUUM owned Delta tables
-# MAGIC **Cell 1:** OPTIMIZE then VACUUM (RETAIN 7 DAYS) every Bronze, Silver and Gold
+# MAGIC **Cell 1:** OPTIMIZE then VACUUM (RETAIN 168 HOURS = 7 days) every Bronze, Silver and Gold
 # MAGIC table in `workspace.drugsafety360_*`. This is a housekeeping task only: it
 # MAGIC rewrites/compacts owned Delta files and removes files older than the
 # MAGIC retention window. It does not change any row, schema, snapshot ID or
@@ -46,8 +46,8 @@ TABLES = [
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC **Cell 2:** For each table that exists, run OPTIMIZE, then VACUUM RETAIN 7
-# MAGIC DAYS, then count rows. A missing table is skipped and reported, not
+# MAGIC **Cell 2:** For each table that exists, run OPTIMIZE, then VACUUM RETAIN 168 HOURS
+# MAGIC (7 days), then count rows. A missing table is skipped and reported, not
 # MAGIC silently treated as maintained. No .cache()/.persist() calls: Databricks
 # MAGIC serverless rejects them.
 
@@ -61,7 +61,7 @@ for table_fqn in TABLES:
         print(f"SKIPPED (missing): {table_fqn}")
         continue
     spark.sql(f"OPTIMIZE {table_fqn}")
-    spark.sql(f"VACUUM {table_fqn} RETAIN 7 DAYS")
+    spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
     row_count = spark.table(table_fqn).count()
     maintained.append((table_fqn, int(row_count)))
     print(f"MAINTAINED: {table_fqn} rows={row_count:,}")

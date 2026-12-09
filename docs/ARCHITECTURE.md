@@ -43,7 +43,7 @@ workspace.drugsafety360_gold
 workspace.drugsafety360_ops.quality_check_log
      |
      +--> AI/BI Dashboard (after validating Gold outputs)
-     +--> Maintenance: OPTIMIZE + VACUUM RETAIN 7 DAYS on all Bronze/Silver/Gold tables
+     +--> Maintenance: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on all Bronze/Silver/Gold tables
 ```
 
 The published Databricks dashboard **DrugSafety360 — John Snow Labs Source Explorer** (no longer titled “[Medallion Pending]”) reads the **source tables directly** as a source-explorer preview. Update 2026-11-05: the medallion pipeline IS deployed in this workspace — job `drugsafety360_refresh` (serverless, 4 sequential tasks) maintains 16 Delta tables across `workspace.drugsafety360_bronze/silver/gold/ops`. A Gold-layer dashboard is now added in this branch as `dashboards/gold_explorer.lvdash.json` (SQL queryLines over the 7 Gold marts only, 6 visual widgets); it has **not yet been imported or rendered** in Databricks, so do not claim it is published.
@@ -79,7 +79,7 @@ Silver current tables use the **last completed three-source ingestion poll's man
 No treatment suggestions, safety conclusions, side-effect probabilities, patient-level risks or diagnosis predictions are generated.
 
 ## Orchestration and \"real-time\"
-A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, OPTIMIZE + VACUUM RETAIN 7 DAYS on the 14 Bronze/Silver/Gold tables, `max_retries: 0`, after the quality gate). Default daily 03:00 UTC schedule is PAUSED. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
+A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on the 14 Bronze/Silver/Gold tables, `max_retries: 0`, after the quality gate). Default daily 03:00 UTC schedule is PAUSED. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
 
 For Free Edition keep costs bounded: one job run at once, no simultaneous tasks, inspect compute quota, adjust recurrence downwards for static data, and turn off idle resources. Feature availability and quota can vary; confirm in your workspace.
 
@@ -98,7 +98,7 @@ For Free Edition keep costs bounded: one job run at once, no simultaneous tasks,
 - Silver: quarantine missing ADR product/reaction, preserve provenance hashes.
 - Gold: descriptive aggregates and timestamped computation.
 - Quality gate: check the committed poll's Bronze-to-Silver counts, verify `source_snapshot_id` on each nonempty Silver output (not only record counts), and validate all seven Gold marts by RECOMPUTING each aggregation from Silver and comparing the full row multisets in both directions (`exceptAll`) — wrong grouping labels or incorrect per-group distinct metrics fail, not just wrong totals. The committed poll must carry `poll_complete=true` (legacy NULL rows predate the flag and pass; an explicit `false` fails), orphan Bronze snapshot rows from failed polls are surfaced informationally via a NULL-safe `left_anti` join, and the Job task value `committed_poll_id` published by Bronze is cross-checked so tasks never independently resolve 'latest'.
-- Maintenance: OPTIMIZE + VACUUM RETAIN 7 DAYS on Bronze/Silver/Gold only; ops audit logs are not vacuumed. A missing table fails the maintenance task loudly instead of being silently treated as maintained.
+- Maintenance: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on Bronze/Silver/Gold only; ops audit logs are not vacuumed. A missing table fails the maintenance task loudly instead of being silently treated as maintained.
 - Limitations: no automated medical/coding validation, no source SLA, no reliable source event-time latency measure, no regulatory compliance certification.
 
 ## Existing-workspace cleanup isolation

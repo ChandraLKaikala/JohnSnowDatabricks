@@ -151,7 +151,8 @@ def test_maintenance_notebook_only_touches_owned_tables():
     maintenance = (ROOT / "src/05_maintenance.py").read_text()
     assert "Only target_catalog=workspace is allowed" in maintenance
     assert "OPTIMIZE" in maintenance and "VACUUM" in maintenance
-    assert "RETAIN 7 DAYS" in maintenance
+    assert "RETAIN 168 HOURS" in maintenance
+    assert "RETAIN 7 DAYS" not in maintenance, "Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS"
     for table in ("drugsafety360_bronze", "drugsafety360_silver", "drugsafety360_gold"):
         assert table in maintenance
     assert "john_snow_labs" not in maintenance
@@ -159,13 +160,13 @@ def test_maintenance_notebook_only_touches_owned_tables():
     assert "retail_" not in maintenance
     sql = (ROOT / "sql/maintenance.sql").read_text()
     assert "OPTIMIZE workspace.drugsafety360_gold.executive_metrics" in sql
-    assert "VACUUM workspace.drugsafety360_gold.narrative_label_summary RETAIN 7 DAYS" in sql
+    assert "VACUUM workspace.drugsafety360_gold.narrative_label_summary RETAIN 168 HOURS" in sql
+    assert "RETAIN 7 DAYS" not in sql, "Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS"
+    assert sql.count("RETAIN 168 HOURS") == 14
     # Count OPTIMIZE/VACUUM STATEMENTS (one per owned table), not raw
-    # substrings: the header comment mentions each word once ("-- OPTIMIZE
-    # then VACUUM RETAIN 7 DAYS ..."), so a plain sql.count(...) is 15, not
-    # 14. Only lines starting with the keyword (after stripping leading
-    # whitespace) are statements; "-- ..." comment lines never start with
-    # the keyword, so they are excluded either way.
+    # substrings: only lines starting with the keyword (after stripping
+    # leading whitespace) are statements; "-- ..." comment lines never
+    # start with the keyword, so they are excluded either way.
     statements = [line.strip() for line in sql.splitlines()]
     assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 14
     assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
