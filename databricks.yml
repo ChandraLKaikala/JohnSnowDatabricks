@@ -1,5 +1,6 @@
 bundle:
   name: drugsafety360_jsl
+  engine: direct
 
 include:
   - resources/*.yml

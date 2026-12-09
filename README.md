@@ -99,3 +99,7 @@ Silver reads the last completed three-source Bronze ingestion **manifest**, not 
 The earlier dashboard export used a broken dataset contract and unbound measure expressions. The reviewed source-dashboard JSON now uses SQL queryLines, a record_marker COUNT, and matching widget field bindings. The GitHub workflow tests these bindings. Refer to [FULL_PROJECT_AUDIT](docs/FULL_PROJECT_AUDIT.md) for verified findings and remaining risks.
 
 **Important:** the connected workspace now (2026-11-05) holds the verified live deployment: 4 schemas, 16 Delta tables, a successful four-task serverless Job run, 24/24 quality checks passed, and a proven idempotent unchanged-source re-run (`changed=false` × 3 with snapshot IDs reused, no duplicate rows). Do not interpret any of these counts as adverse-event incidence, patient risk, or causality.
+
+## GitHub Actions deployment
+
+See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.

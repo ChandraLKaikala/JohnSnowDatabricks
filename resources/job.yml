@@ -4,6 +4,8 @@ resources:
       name: drugsafety360_refresh
       description: "Historical source-change polling; NOT a real-time adverse-event feed."
       max_concurrent_runs: 1
+      queue:
+        enabled: true
       schedule:
         quartz_cron_expression: "0 0 3 * * ?"
         timezone_id: "UTC"
