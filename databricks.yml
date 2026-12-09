@@ -10,6 +10,11 @@ variables:
     description: Writable catalog for isolated project tables; never the Marketplace catalog
     default: workspace
 
+# The Git folder already provides the dashboard drafts.
+sync:
+  exclude:
+    - dashboards/*.lvdash.json
+
 targets:
   dev:
     default: true
