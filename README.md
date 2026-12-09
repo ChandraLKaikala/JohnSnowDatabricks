@@ -36,7 +36,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `src/02_silver_standardize.py`: normalization, current snapshots and ADR quarantine.
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
 - `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log.
-- `src/05_maintenance.py`: OPTIMIZE + VACUUM RETAIN 7 DAYS on all 14 Bronze/Silver/Gold tables; housekeeping only, no rows or schemas change.
+- `src/05_maintenance.py`: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on all 14 Bronze/Silver/Gold tables; housekeeping only, no rows or schemas change.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and paused serverless Job.
 - `sql/read_only_source_validation.sql`: source SQL checks.
 - `sql/post_deployment_validation.sql`: read-only Silver/Gold/quality reconciliation to run after first deployment.
