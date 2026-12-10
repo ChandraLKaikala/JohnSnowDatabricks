@@ -723,3 +723,24 @@ def test_pin_result_envelope_rejects_ambiguous_receipt_evidence(monkeypatch, man
     })
     with pytest.raises(RuntimeError, match="incomplete"):
         dashboard_pin.verify_published_release("warehouse", "a"*32)
+def test_synthetic_benchmark_refuses_unexpected_phase_behavior(monkeypatch):
+    from synthetic import benchmark as module
+    real_publish = module.publish
+    def wrong_rebuild(db, rows):
+        result = real_publish(db, rows)
+        if result["published"] is False:
+            return {**result, "recomputed": ["adr"]}
+        return result
+    monkeypatch.setattr(module, "publish", wrong_rebuild)
+    with pytest.raises(RuntimeError, match="expected phase contract"):
+        module.benchmark(1)
+
+def test_repeated_benchmark_refuses_different_input_workloads(monkeypatch):
+    from synthetic import benchmark as module
+    first = module.benchmark(1)
+    second = [dict(row) for row in first]
+    second[1]["input_records"] += 1
+    responses = iter((first, second))
+    monkeypatch.setattr(module, "benchmark", lambda _: next(responses))
+    with pytest.raises(RuntimeError, match="workload or recomputation"):
+        module.repeated_benchmark(1, 2)
