@@ -118,6 +118,22 @@ The release-pin verifier retains one statement identity and attempts cancellatio
 Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.
 For repeatable local timing evidence, use `python -m synthetic.benchmark --copies 1000 --repeats 3`. Each repetition starts an independent in-memory SQLite publication and reports initial, unchanged-baseline, changed and unchanged-changed phases with median/min/max and sample timings. At most five repetitions and 5,000 combined copies are accepted; these are local timings, not Databricks DBU measurements.
 
+### Typed Gold queries
+From the repository root, run `python -m synthetic.typed_gold_readback --help`
+to list the seven synthetic Gold marts. For example, run
+`python -m synthetic.typed_gold_readback executive_metrics` to print an
+analytical SQL query for the metrics mart. On an existing SQL warehouse, bind
+the `publication_id` string parameter to the reviewed release ID. The query
+requires one manifest, one successful receipt, and one matching generation
+for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
+text dimensions stay `NULL`. Missing or ambiguous release evidence yields no
+rows. Malformed typed data can fail the query. Use the receipt verifier or
+native recovery runbook when diagnosing empty results or invalid data.
+
+The query reads the fixed synthetic schema with an explicit release ID.
+Publication pointer changes cannot move that selection. Local Spark tests
+reconcile all seven typed outputs with the generated fixture outputs.
+
 ### Consistent release-pin updates
 
 The pin utility rejects non-string release identifiers, mixed existing
@@ -138,20 +154,3 @@ map parsing (including duplicate-key rejection). A missing or cross-source
 baseline generation cannot be silently reused or replaced. These seven
 regression checks concern the local generated-data reference implementation;
 they do not certify a native Delta publication or enable marketplace data.
-
-### Typed Gold queries
-
-From the repository root, run `python -m synthetic.typed_gold_readback --help`
-to list the seven synthetic Gold marts. For example, run
-`python -m synthetic.typed_gold_readback executive_metrics` to print an
-analytical SQL query for the metrics mart. On an existing SQL warehouse, bind
-the `publication_id` string parameter to the reviewed release ID. The query
-requires one manifest, one successful receipt, and one matching generation
-for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
-text dimensions stay `NULL`. Missing or ambiguous release evidence yields no
-rows. Malformed typed data can fail the query. Use the receipt verifier or
-native recovery runbook when diagnosing empty results or invalid data.
-
-The query reads the fixed synthetic schema with an explicit release ID.
-Publication pointer changes cannot move that selection. Local Spark tests
-reconcile all seven typed outputs with the generated fixture outputs.
