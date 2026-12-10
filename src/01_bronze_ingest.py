@@ -155,14 +155,18 @@ poll_run_id = str(uuid.uuid4())
 prepared = []
 run_log = []
 
-# Job/run linkage for the operational log (earlier review finding): every log
-# row records the Job run that produced it. Empty outside a Job context
-# (interactive runs and tests), which is expected.
-try:
-    from dbruntime.databricks_repl_context import get_context as _get_ctx
-    JOB_RUN_ID = str(getattr(_get_ctx(), "jobRunId", "") or "")
-except Exception:
-    JOB_RUN_ID = ""
+# The job supplies its public dynamic value reference through a notebook widget.
+# Interactive authorized runs retain the empty provenance value; unresolved job
+# templates and nonnumeric identities are rejected before any provider read/write.
+def validated_job_run_id(raw):
+    value = raw.strip()
+    if value and not re.fullmatch(r"[0-9]{1,32}", value):
+        raise ValueError("Invalid job_run_id; expected the numeric Databricks job run identity.")
+    return value
+
+
+dbutils.widgets.text("job_run_id", "")
+JOB_RUN_ID = validated_job_run_id(dbutils.widgets.get("job_run_id"))
 
 log_schema = StructType([
     StructField("poll_run_id", StringType()),
@@ -277,12 +281,14 @@ append_log(run_log, complete=True)
 
 # Explicit poll hand-off (earlier review finding): downstream tasks must not
 # independently resolve 'latest'. Silver and the quality gate cross-check this
-# task value against the committed log poll. Outside a Job context (interactive
-# runs and tests) task values are unavailable, so setting them is best-effort.
+# task value against the committed log poll. A scheduled job cannot silently
+# continue if publication of its hand-off fails; interactive runs may lack
+# the Jobs task-values service and retain their committed log for inspection.
 try:
     dbutils.jobs.taskValues.set(key="committed_poll_id", value=poll_run_id)
-except Exception:
-    pass
+except Exception as exc:
+    if JOB_RUN_ID:
+        raise RuntimeError("Failed to publish committed poll hand-off for this job run.") from exc
 
 # COMMAND ----------
 
