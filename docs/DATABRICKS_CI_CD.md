@@ -159,3 +159,6 @@ flag must remain false by default; the schedule remains paused. These checks
 do not start any job, prove account-wide quota availability, or replace a full
 Databricks workflow acceptance run. Offline regression tests are in
 `.github/test_databricks_release_check.py`.
+
+Schedule reporting accepts only history for the requested job. A run counts as
+successful after Databricks reports both termination and success.
