@@ -540,3 +540,15 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_repeated_synthetic_benchmark_reports_comparable_phases_and_bounds():
+    from synthetic.benchmark import repeated_benchmark
+    results = repeated_benchmark(2, 2)
+    assert [row["phase"] for row in results] == ["initial","unchanged_baseline","changed","unchanged_changed"]
+    assert all(row["repetitions"] == len(row["samples_seconds"]) == 2 for row in results)
+    assert results[1]["recomputed"] == results[3]["recomputed"] == []
+    assert results[2]["recomputed"] == ["adr"]
+    assert all(row["min_seconds"] <= row["median_seconds"] <= row["max_seconds"] for row in results)
+    with pytest.raises(ValueError):
+        repeated_benchmark(2000, 5)
