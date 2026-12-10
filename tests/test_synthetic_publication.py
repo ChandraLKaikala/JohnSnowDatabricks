@@ -272,7 +272,11 @@ def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypa
         publisher.abandon_stale_attempts(age_minutes=1)
 
 
-def test_legacy_unchanged_manifest_migrates_typed_details_without_staging(monkeypatch):
+@pytest.mark.parametrize("recorded_case", [
+    "missing_details", "null_details", "already_typed", "invalid_details",
+    "missing_changes", "empty_changes", "incomplete_changes",
+])
+def test_legacy_unchanged_manifest_uses_only_recorded_change_evidence(monkeypatch, recorded_case):
     publisher = delta_publication.DeltaPublication(lambda _: [])
     fixtures = publication.fixture("label-change")
     changes = publication.change_summary(publication.fixture("baseline")["adr"], fixtures["adr"])
@@ -284,6 +288,20 @@ def test_legacy_unchanged_manifest_migrates_typed_details_without_staging(monkey
         "changes": changes,
     }
     activated = []
+    finished = []
+
+    if recorded_case == "null_details":
+        old["change_details"] = None
+    elif recorded_case == "already_typed":
+        old["change_details"] = []
+    elif recorded_case == "invalid_details":
+        old["change_details"] = "invalid"
+    elif recorded_case == "missing_changes":
+        del old["changes"]
+    elif recorded_case == "empty_changes":
+        old["changes"] = {}
+    elif recorded_case == "incomplete_changes":
+        old["changes"] = {"added_associations": [["example", "ingredient", "reaction"]]}
 
     def generation(source):
         rows = fixtures[source]
@@ -299,6 +317,20 @@ def test_legacy_unchanged_manifest_migrates_typed_details_without_staging(monkey
     monkeypatch.setattr(publisher, "generation", generation)
     monkeypatch.setattr(publisher, "stage", lambda *_: pytest.fail("Migration must reuse generations."))
     monkeypatch.setattr(publisher, "activate", lambda *args: activated.append(args))
+    def finish(_, status, manifest_id, report):
+        finished.append((status, manifest_id))
+        return 1
+
+    monkeypatch.setattr(publisher, "finish_attempt", finish)
+    if recorded_case == "already_typed":
+        assert publisher.publish("label-change") == ("unchanged", "legacy")
+        assert finished == [("unchanged", "legacy")] and not activated
+        return
+    if recorded_case in {"invalid_details", "missing_changes", "empty_changes", "incomplete_changes"}:
+        with pytest.raises(RuntimeError, match="change evidence"):
+            publisher.publish("label-change")
+        assert finished == [("failed", "legacy")] and not activated
+        return
     assert publisher.publish("label-change")[0] == "published"
     [(_, prior, _, manifest, report)] = activated
     assert prior == "legacy" and report["migrated_from"] == "legacy"

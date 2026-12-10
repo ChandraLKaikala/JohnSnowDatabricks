@@ -508,7 +508,9 @@ class DeltaPublication:
                     raise RuntimeError(f"Synthetic generation contract mismatch for {source}.")
             checks = {source: validate(source, rows, candidates[source])
                       for source, rows in sources.items()}
-            if not rebuilt and "change_details" in previous:
+            if not rebuilt and previous.get("change_details") is not None:
+                if not isinstance(previous["change_details"], list):
+                    raise RuntimeError("Synthetic baseline has invalid typed change evidence.")
                 if self.active_manifest()[0] != previous_id:
                     raise RuntimeError("Synthetic publication baseline changed during validation.")
                 outcome = "repaired" if repaired else "unchanged"
@@ -541,7 +543,10 @@ class DeltaPublication:
                 }
             else:
                 report["migrated_from"] = previous_id
-                changes = previous.get("changes") or change_summary([], current["adr"])
+                changes = previous.get("changes")
+                fields = ("added_associations", "removed_associations", "label_or_terminology_changes")
+                if not isinstance(changes, dict) or any(not isinstance(changes.get(field), list) for field in fields):
+                    raise RuntimeError("Legacy synthetic release lacks recorded association change evidence.")
             manifest = {
                 **report,
                 "generations": generations,

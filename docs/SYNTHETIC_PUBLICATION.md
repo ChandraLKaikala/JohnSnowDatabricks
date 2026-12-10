@@ -85,8 +85,11 @@ definition. Missing, failed, ambiguous or inaccessible releases leave the
 file unchanged. Review all three updated predicates in the same Git change.
 The draft's queries also require a successful receipt at read time.
 
-During recovery, replaying an older active manifest adds typed detail while
-reusing its validated generations. A missing generation is reconstructed only
+During recovery, replaying an older active manifest adds typed detail from its
+recorded association changes while reusing the validated generations. A missing
+or null typed field can be migrated when the old summary exists. If the summary
+is absent or incomplete, the replay records a failed attempt and leaves the
+previous release active. A missing generation is reconstructed only
 when its content identifier matches the expected fixture. A damaged generation
 or duplicate pointer raises an explicit error. Use `publisher.rollback(manifest_id)`
 to restore a previously published, revalidated synthetic release. The new
