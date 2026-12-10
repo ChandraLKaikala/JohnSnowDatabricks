@@ -93,7 +93,7 @@ The latest audit adds all-source preflight before any Bronze writes, a poll-leve
 
 ### Committed-snapshot protection
 
-Silver reads the last completed three-source Bronze ingestion **manifest**, not an unlogged newer Bronze snapshot from an interrupted run. Each Silver table carries its source snapshot ID, and the quality gate checks these IDs and row counts. See [CODE_REVIEW](docs/CODE_REVIEW.md). This does **not** turn cross-table overwrites into a single atomic transaction.
+Silver reads the last completed three-source Bronze ingestion **manifest**, not an unlogged newer Bronze snapshot from an interrupted run. Before a completed Bronze poll can reuse or commit a snapshot, the retained or newly written payload must match its stored record hash and expected source lineage. Each Silver table carries its source snapshot ID, and the quality gate checks these IDs and row counts. See [CODE_REVIEW](docs/CODE_REVIEW.md). This does **not** turn cross-table overwrites into a single atomic transaction.
 
 
 ## Full code and workspace audit (2026-11-04)

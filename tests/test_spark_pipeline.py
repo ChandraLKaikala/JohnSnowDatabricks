@@ -803,15 +803,18 @@ def test_refresh_state_sequence_supersedes_timestamps_and_rejects_duplicate_head
 
 
 @pytest.mark.integration
-def test_bronze_rejects_same_size_source_mutation_during_write(spark_session, monkeypatch):
+@pytest.mark.parametrize("mutate_hash", [False, True])
+def test_bronze_rejects_same_size_source_mutation_during_write(spark_session, monkeypatch, mutate_hash):
     runtime = _fresh_runtime(spark_session, monkeypatch)
     table = "workspace.drugsafety360_bronze.adr_reference_snapshots"
     save = DataFrameWriter.saveAsTable
 
     def changed_source(writer, name, **kwargs):
         if name == table:
-            writer._df = (writer._df.withColumn("Medicinal_Product", F.lit("Changed at write"))
-                          .withColumn("_record_hash", F.sha2(F.concat(F.col("_record_hash"), F.lit("-changed")), 256)))
+            writer._df = writer._df.withColumn("Medicinal_Product", F.lit("Changed at write"))
+            if mutate_hash:
+                writer._df = writer._df.withColumn(
+                    "_record_hash", F.sha2(F.concat(F.col("_record_hash"), F.lit("-changed")), 256))
         return save(writer, name, **kwargs)
 
     monkeypatch.setattr(DataFrameWriter, "saveAsTable", changed_source)
@@ -882,3 +885,14 @@ def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session
     )
     with pytest.raises(RuntimeError, match="active pointer is missing"):
         gold_publication.read_head(runtime, TEST_GOLD)
+
+@pytest.mark.integration
+def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "bronze")
+    table = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    runtime.tables[table] = runtime.table(table).withColumn("Medicinal_Product", F.lit("Corrupt fixture"))
+    before = runtime.table(table)
+    with pytest.raises(RuntimeError, match="Retained Bronze payload"):
+        _execute_notebook("01_bronze_ingest.py", runtime)
+    assert runtime.table(table) is before
+    assert runtime.table("workspace.drugsafety360_ops.ingestion_log").where("poll_complete = false").count() == 1
