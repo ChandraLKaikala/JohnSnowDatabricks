@@ -66,7 +66,10 @@ if job_poll_id and job_poll_id != committed_poll_id:
     raise RuntimeError(
         f"Job hand-off poll {job_poll_id} does not match the committed "
         f"log poll {committed_poll_id}")
-manifest_rows = log.where(F.col("poll_run_id") == F.lit(committed_poll_id)).collect()
+manifest_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
+                 .limit(len(SOURCES) + 1).collect())
+if len(manifest_rows) != len(SOURCES):
+    raise RuntimeError("Committed Bronze poll changed or contains duplicate entries.")
 active_ids = {row["source_name"]: row["snapshot_id"] for row in manifest_rows}
 if set(active_ids) != set(SOURCES) or any(not sid for sid in active_ids.values()):
     raise RuntimeError("Completed ingestion poll has incomplete or invalid snapshot IDs")

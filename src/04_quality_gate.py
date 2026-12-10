@@ -66,7 +66,10 @@ if job_poll_id and job_poll_id != committed_poll_id:
     raise RuntimeError(
         f"Job hand-off poll {job_poll_id} does not match the committed "
         f"log poll {committed_poll_id}")
-poll_rows = log.where(F.col("poll_run_id") == F.lit(committed_poll_id)).collect()
+poll_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
+             .limit(len(SOURCE_NAMES) + 1).collect())
+if len(poll_rows) != len(SOURCE_NAMES):
+    raise RuntimeError("Committed Bronze poll changed or contains duplicate entries.")
 manifest = {row["source_name"]: row for row in poll_rows}
 if set(manifest) != set(SOURCE_NAMES) or any(not row["snapshot_id"] for row in manifest.values()):
     raise RuntimeError("Completed poll has inconsistent source manifest")

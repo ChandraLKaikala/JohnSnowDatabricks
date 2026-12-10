@@ -14,7 +14,7 @@
 
 | IDs | Evidence and remaining work |
 | --- | --- |
-| D11, D12, D19 | Gold checks the Bronze job hand-off against the Silver intent. Quality excludes failed or structurally incomplete polls when counting abandoned Bronze records. Bronze candidate retries and job-context fallback still warrant additional recovery tests. |
+| D11, D12, D19 | Gold checks the Bronze job hand-off against the Silver intent. Silver and quality bound manifest collection and require exactly one record per expected source. Quality excludes failed or structurally incomplete polls when counting abandoned Bronze records. Bronze candidate retries and job-context fallback still warrant additional recovery tests. |
 | D13 | Provider snapshot mutation between discovery, comparison, and persistence has not been verified. A synthetic version-pinned source integration is still needed. |
 | D15, D16, D32 | Synthetic releases retain schema fingerprints and detect required-field removal. Local tests distinguish dates, decimals, Unicode sequences and nulls in canonical fingerprinting. The licensed source schema and serverless hashing evolution remain unverified. |
 | D17, D29, D31, D33 | CI enforces source/layer transformation fingerprints. Synthetic Delta validates all seven marts, including reused candidates; a warehouse test previously recovered a successful commit after an injected lost acknowledgement. |
