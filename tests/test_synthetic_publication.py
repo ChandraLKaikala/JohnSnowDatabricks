@@ -540,3 +540,14 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_dashboard_renders_adr_associations_without_active_substance(db):
+    source = publication.fixture("baseline")
+    source["adr"][0]["substance"] = None
+    publication.publish(db, source)
+    page = publication.render_dashboard(db)
+    assert '"substance": null' in page
+    assert 'typeof row.substance === "string"' in page
+    filtered = publication.render_dashboard(db, substance="no matching substance")
+    assert '0 matching changes' in filtered
