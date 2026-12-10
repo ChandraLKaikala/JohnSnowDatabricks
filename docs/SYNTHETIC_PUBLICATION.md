@@ -52,6 +52,12 @@ publication attempts. It reads only the synthetic Delta schema. Import the
 definition as a separate dashboard draft if you need it in the workspace.
 Bundle sync excludes both the generated runner and the draft definition.
 
+## Workspace verification
+
+On December 10, 2026 (Central time), the isolated Databricks Delta replay at GitHub commit `f7ce761` used only the two tables in `workspace.drugsafety360_synthetic`. An injected failure after staging left baseline manifest `2ea3037dec234c9395876bcd9840cf68` and all seven marts readable. A retry activated `7fa71007abdf4773b489869a84647f80`, rebuilt ADR only, and reused the chemical and narrative generations. A repeat returned unchanged, and the generation row count stayed stable throughout the replay.
+
+Both saved queries in the matching workspace draft ran on the selected SQL warehouse. The active publication showed one added, one removed, and one revised association. The history query showed four published, two failed, and two unchanged attempts at verification time. The draft remains unpublished. Workspace ACL and Unity Catalog grant metadata were inspected without changes. Query access was verified for the current identity only. [Synthetic Change Intelligence draft](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f45f3f491192bf56fb72e4a69fc8?o=7474657016054534)
+
 ## Deployment limits
 
 The generated sources accept no external input, and the native runner writes
