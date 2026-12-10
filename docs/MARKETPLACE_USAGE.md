@@ -8,7 +8,18 @@ Before processing again, document the applicable accepted terms or written provi
 
 Versioned tables, dashboard publication, retained change comparisons, and live source benchmarks are on hold. A metadata-only release manifest can track version IDs and validation results, but an atomic cutover also needs a supported way for every dashboard query to access those versions within the permitted retention window. Do not persist another provider snapshot or publish another dashboard while rights remain outstanding.
 
-The [generated-data publication check](SYNTHETIC_PUBLICATION.md) runs locally while the Marketplace hold remains active.
+## Required authorization evidence
+
+Record the installed listing ID, the version/date of the accepted terms or written provider grant, the covered workspace/account and permitted users, and the scope for each operation before changing the production job or dashboard.
+
+| Operation | Evidence needed before proceeding |
+| --- | --- |
+| Scheduled source polling | Permission for the job identity to use the installed datasets through automated Databricks reads. |
+| Downstream Delta data | Permission to store row-level Bronze/Silver data, derived Gold aggregates, staged candidates and previous validated generations. |
+| Data and history retention | A permitted retention period or handling rule for active rows, abandoned candidates, historical snapshots, Delta history, backups and derived artifacts, including after access expires or ends. |
+| Dashboard use and distribution | Which derived fields may be shown, which operators or viewers may access them, and whether publication, exporting, redistribution or embedded credentials is allowed. |
+
+Without a documented grant for these operations, keep the production schedule paused, keep new provider copies and dashboard publication disabled, and preserve existing artifacts for a separately authorized disposition decision. A Unity Catalog or dashboard permission proves technical access only. Use [the generated-data publication check](SYNTHETIC_PUBLICATION.md) for isolated testing while the hold remains active.
 
 ## Historical performance baseline
 
