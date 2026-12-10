@@ -190,15 +190,17 @@ def atomic_merge(spark, gold, plan):
         raise RuntimeError("Gold publication was superseded. Replan from the active release.")
 
 
-def verified_active(spark, gold, release_id, generations):
+def verified_active(spark, gold, release_id, generations, sequence):
     head = read_head(spark, gold)
-    if not head or head["release_id"] != release_id or head["generations"] != generations:
+    if (not head or head["release_id"] != release_id or head["generations"] != generations
+            or head["sequence"] != sequence):
         raise RuntimeError("The validated Gold plan no longer matches the active release.")
 
 
 def activate_validated(spark, gold, plan):
     if not plan["gold"]:
-        verified_active(spark, gold, plan["gold_expected_head"], plan["gold_generations"])
+        verified_active(spark, gold, plan["gold_expected_head"], plan["gold_generations"],
+                        plan["gold_expected_sequence"])
         return
     after = plan["gold_release_id"]
     existing = read_head(spark, gold, after)
@@ -210,7 +212,9 @@ def activate_validated(spark, gold, plan):
             if not committed:
                 raise
         existing = read_head(spark, gold, after)
+    expected_sequence = plan["gold_expected_sequence"] + 1
     if (not existing or existing["poll_id"] != plan["poll_id"]
-            or existing["generations"] != plan["gold_generations"]):
+            or existing["generations"] != plan["gold_generations"]
+            or existing["sequence"] != expected_sequence):
         raise RuntimeError("The Gold publication receipt does not match the validated plan.")
-    verified_active(spark, gold, after, plan["gold_generations"])
+    verified_active(spark, gold, after, plan["gold_generations"], expected_sequence)
