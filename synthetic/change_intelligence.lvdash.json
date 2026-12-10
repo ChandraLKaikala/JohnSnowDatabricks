@@ -39,7 +39,7 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## DrugSafety360 Synthetic Change Intelligence\n",
-                "Generated fixtures only. Charts use one pinned validated publication. The history ends at that release even if a newer candidate is staged or activated.\n"
+                "Generated fixtures only. Charts show one pinned publication. Filters apply to the association details.\n"
               ]
             }
           },
@@ -223,6 +223,100 @@
         },
         {
           "widget": {
+            "name": "filter_product",
+            "queries": [
+              {
+                "name": "filter_product",
+                "query": {
+                  "datasetName": "change_details",
+                  "fields": [
+                    {
+                      "name": "product",
+                      "expression": "`product`"
+                    },
+                    {
+                      "name": "product_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "product",
+                    "queryName": "filter_product",
+                    "displayName": "Product"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Product"
+              },
+              "version": 2,
+              "widgetType": "filter-multi-select"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_substance",
+            "queries": [
+              {
+                "name": "filter_substance",
+                "query": {
+                  "datasetName": "change_details",
+                  "fields": [
+                    {
+                      "name": "substance",
+                      "expression": "`substance`"
+                    },
+                    {
+                      "name": "substance_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "substance",
+                    "queryName": "filter_substance",
+                    "displayName": "Active substance"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Active substance"
+              },
+              "version": 2,
+              "widgetType": "filter-multi-select"
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
             "name": "change_details",
             "queries": [
               {
@@ -314,7 +408,7 @@
           },
           "position": {
             "x": 0,
-            "y": 9,
+            "y": 11,
             "width": 12,
             "height": 5
           }
@@ -394,7 +488,7 @@
           },
           "position": {
             "x": 0,
-            "y": 14,
+            "y": 16,
             "width": 12,
             "height": 4
           }

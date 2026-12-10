@@ -118,6 +118,19 @@ The release-pin verifier retains one statement identity and attempts cancellatio
 Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.
 For repeatable local timing evidence, use `python -m synthetic.benchmark --copies 1000 --repeats 3`. Each repetition starts an independent in-memory SQLite publication and reports initial, unchanged-baseline, changed and unchanged-changed phases with median/min/max and sample timings. At most five repetitions and 5,000 combined copies are accepted; these are local timings, not Databricks DBU measurements.
 
+### Association detail filters
+
+The version-controlled AI/BI definition has Product and Active substance
+multi-select controls above the association table. Both bind only to the
+pinned change-detail dataset. The summary and history continue to show the
+full selected release. Clearing both controls restores the full set of
+association details. Repinning preserves both controls and retargets all
+three datasets together.
+
+The widget bindings are tested against the serialized definition. Live UI
+acceptance remains pending a guarded Workspace Git fast-forward and review
+of the existing unpublished draft.
+
 ### Typed Gold queries
 From the repository root, run `python -m synthetic.typed_gold_readback --help`
 to list the seven synthetic Gold marts. For example, run
