@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
+import pytest
+
 from synthetic.dashboard_pin import DASHBOARD, pin_definition, validate_release_id
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,3 +92,23 @@ def test_late_invalid_dataset_does_not_partially_repin_earlier_datasets():
     with pytest.raises(ValueError, match="historical release predicate"):
         pin_definition(definition, "ab" * 16)
     assert definition == original
+
+
+@pytest.mark.parametrize("field,value", [
+    ("listing_id", "unreviewed-listing"),
+    ("workspace_id", "another-workspace"),
+])
+def test_reviewed_grant_cannot_be_reused_for_another_scope(field, value):
+    assert allowed(grant(**{field: value})) is False
+
+
+@pytest.mark.parametrize("operation", sorted(POLICY["REQUIRED_JOB_OPERATIONS"]))
+def test_every_required_operation_must_be_explicitly_covered(operation):
+    assert allowed(grant(permitted_operations=POLICY["REQUIRED_JOB_OPERATIONS"] - {operation})) is False
+
+
+@pytest.mark.parametrize("operator", ["false", "TRUE", "1", "", None])
+def test_valid_grant_still_requires_exact_operator_opt_in(operator):
+    widgets = SimpleNamespace(dropdown=lambda *args: None, get=lambda _: operator)
+    with patch.dict(authorize.__globals__, {"PROVIDER_GRANT": grant()}):
+        assert authorize(widgets) is False

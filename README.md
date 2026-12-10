@@ -105,3 +105,24 @@ The earlier dashboard export used a broken dataset contract and unbound measure 
 ## GitHub Actions deployment
 
 See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
+
+## Generated-data release acceptance and change detail
+
+The provider grant remains unset, the operator flag remains false, and the
+Marketplace schedule remains paused. The generated-data path now includes
+an isolated native acceptance runner, `synthetic/native_acceptance.py`, that
+executes the actual publisher SQL in fresh synthetic-only namespaces. It
+checks staged failure, retry, lost acknowledgement, stale-writer fencing,
+rollback, duplicate pointers and corrupt generations, and records the tested
+commit, loaded-module digests, runtime reference, case outcomes and Delta
+versions. The runner must be executed on the selected Databricks runtime;
+local unit tests and the generic Delta installation test do not establish
+native acceptance. See [the synthetic runbook](docs/SYNTHETIC_PUBLICATION.md).
+
+Generated scenarios also cover duplicate multiplicity, quarantine and missing
+terminology, and additive schema changes. New publications retain exact
+added/removed rows and before/after field evidence for all three sources.
+Missing identity fields remain unpaired, and absent fields remain distinct
+from explicit nulls. The local change explorer shows this evidence. Existing
+historical manifests and the pinned Databricks dashboard keep their original
+content until a separately reviewed publication or repin.
