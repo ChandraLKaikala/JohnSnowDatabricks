@@ -578,3 +578,14 @@ def test_synthetic_fixture_rejects_unknown_scenario_instead_of_silent_baseline()
     with pytest.raises(ValueError, match="built-in synthetic"):
         publication.fixture("misspelled-baseline")
     assert publication.encode({"x": 1, "y": None}) == '{"x":1,"y":null}'
+
+def test_repeated_synthetic_benchmark_reports_comparable_phases_and_bounds():
+    from synthetic.benchmark import repeated_benchmark
+    results = repeated_benchmark(2, 2)
+    assert [row["phase"] for row in results] == ["initial","unchanged_baseline","changed","unchanged_changed"]
+    assert all(row["repetitions"] == len(row["samples_seconds"]) == 2 for row in results)
+    assert results[1]["recomputed"] == results[3]["recomputed"] == []
+    assert results[2]["recomputed"] == ["adr"]
+    assert all(row["min_seconds"] <= row["median_seconds"] <= row["max_seconds"] for row in results)
+    with pytest.raises(ValueError):
+        repeated_benchmark(2000, 5)
