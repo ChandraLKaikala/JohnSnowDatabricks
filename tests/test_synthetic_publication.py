@@ -408,7 +408,7 @@ def test_sqlite_unchanged_publication_revalidates_corrupt_active_mart(db):
     gold["frequency_mix"] = []
     with db:
         db.execute("UPDATE generations SET gold_rows=? WHERE id=?", (publication.encode(gold), adr_id))
-    with pytest.raises(ValueError, match="Gold content reconciliation failed for adr"):
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent"):
         publication.publish(db, publication.fixture("baseline"))
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
 
@@ -498,6 +498,8 @@ def test_pinning_unverified_release_preserves_file(tmp_path, monkeypatch, respon
 
     def respond(*args):
         calls.append(args)
+        if response.get("status", {}).get("state") == "SUCCEEDED":
+            return {"manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, **response}
         return response
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
@@ -528,7 +530,9 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
         assert target.read_bytes() == old
         if method == "post":
             return {"statement_id": statement_id, "status": {"state": "PENDING"}}
-        return {"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "1"]]}}
+        return {"status": {"state": "SUCCEEDED"},
+                "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
+                "result": {"data_array": [["1", "1"]]}}
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
     monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
@@ -687,3 +691,56 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
     assert ("Example B", "Compound B", "Reaction C") in manifest["changes"]["removed_associations"]
     assert manifest["change_details"]
     assert set(manifest["changes"]["source_changes"]) == set(publication.MARTS)
+
+def test_changed_local_publication_blocks_corrupt_previous_generation_before_staging(db):
+    baseline = publication.publish(db, publication.fixture("baseline"))
+    ids = json.loads(publication.active_manifest(db)["generations"])
+    old = publication.generation(db, ids["adr"])
+    gold = json.loads(old["gold_rows"])
+    gold["frequency_mix"] = []
+    with db:
+        db.execute("UPDATE generations SET gold_rows=? WHERE id=?",
+                   (publication.encode(gold), ids["adr"]))
+    original_count = db.execute("SELECT COUNT(*) FROM generations").fetchone()[0]
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent"):
+        publication.publish(db, publication.fixture("label-change"))
+    assert publication.active_manifest(db)["id"] == baseline["manifest"]
+    assert db.execute("SELECT COUNT(*) FROM generations").fetchone()[0] == original_count
+    assert db.execute("SELECT status FROM observations ORDER BY rowid DESC LIMIT 1").fetchone()[0] == "failed"
+@pytest.mark.parametrize("manifest,extra", [
+    (None, {}),
+    ({"truncated": False, "total_row_count": 2, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": 1, "total_chunk_count": 2}, {}),
+    ({"total_row_count": 1, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": True, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, {"next_chunk_internal_link": "/another"}),
+])
+def test_pin_result_envelope_rejects_ambiguous_receipt_evidence(monkeypatch, manifest, extra):
+    from synthetic import dashboard_pin
+    monkeypatch.setattr(dashboard_pin, "cli_api", lambda *a: {
+        "status": {"state": "SUCCEEDED"}, "manifest": manifest,
+        "result": {"data_array": [["1", "1"]], **extra},
+    })
+    with pytest.raises(RuntimeError, match="incomplete"):
+        dashboard_pin.verify_published_release("warehouse", "a"*32)
+def test_synthetic_benchmark_refuses_unexpected_phase_behavior(monkeypatch):
+    from synthetic import benchmark as module
+    real_publish = module.publish
+    def wrong_rebuild(db, rows):
+        result = real_publish(db, rows)
+        if result["published"] is False:
+            return {**result, "recomputed": ["adr"]}
+        return result
+    monkeypatch.setattr(module, "publish", wrong_rebuild)
+    with pytest.raises(RuntimeError, match="expected phase contract"):
+        module.benchmark(1)
+
+def test_repeated_benchmark_refuses_different_input_workloads(monkeypatch):
+    from synthetic import benchmark as module
+    first = module.benchmark(1)
+    second = [dict(row) for row in first]
+    second[1]["input_records"] += 1
+    responses = iter((first, second))
+    monkeypatch.setattr(module, "benchmark", lambda _: next(responses))
+    with pytest.raises(RuntimeError, match="workload or recomputation"):
+        module.repeated_benchmark(1, 2)

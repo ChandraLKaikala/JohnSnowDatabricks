@@ -33,15 +33,20 @@ def validate_release_id(release_id):
 
 def pin_definition(definition, release_id):
     validate_release_id(release_id)
-    datasets = definition["datasets"]
-    if {dataset["name"] for dataset in datasets} != PINNED_DATASETS or len(datasets) != len(PINNED_DATASETS):
+    datasets = definition.get("datasets") if isinstance(definition, dict) else None
+    if (not isinstance(datasets, list) or len(datasets) != len(PINNED_DATASETS)
+            or any(not isinstance(dataset, dict) or not isinstance(dataset.get("name"), str) for dataset in datasets)
+            or {dataset["name"] for dataset in datasets} != PINNED_DATASETS):
         raise ValueError("Expected exactly the three synthetic release datasets.")
 
     # Validate every predicate before mutating any dataset.
     replacements = []
     previous_markers = set()
     for dataset in datasets:
-        query = "".join(dataset["queryLines"])
+        lines = dataset.get("queryLines")
+        if not isinstance(lines, list) or not lines or any(not isinstance(line, str) for line in lines):
+            raise ValueError("Expected explicit dashboard query lines")
+        query = "".join(lines)
         matches = RELEASE_MARKER.findall(query)
         if len(matches) != 1:
             raise ValueError(f"Expected one historical release predicate in {dataset['name']}.")
@@ -112,8 +117,18 @@ def verify_published_release(warehouse_id, release_id):
         raise
     if state != "SUCCEEDED":
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
-    result = response.get("result") or {}
-    if (response.get("manifest") or {}).get("truncated") or result.get("next_chunk_index") is not None:
+    manifest = response.get("manifest")
+    result = response.get("result")
+    # The receipt query returns one aggregate row in one inline chunk. Missing
+    # or inconsistent manifest metadata cannot establish receipt uniqueness.
+    if (not isinstance(manifest, dict) or not isinstance(result, dict)
+            or manifest.get("truncated") is not False
+            or type(manifest.get("total_row_count")) is not int
+            or manifest["total_row_count"] != 1
+            or type(manifest.get("total_chunk_count")) is not int
+            or manifest["total_chunk_count"] != 1
+            or result.get("next_chunk_index") is not None
+            or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
     rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
@@ -132,7 +147,17 @@ def verify_published_release(warehouse_id, release_id):
 
 def pin_dashboard(path, warehouse_id, release_id):
     verify_published_release(warehouse_id, release_id)
-    current = json.loads(path.read_text(encoding="utf-8"))
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Dashboard pin requires an ordinary file")
+    original = path.read_bytes()
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate dashboard JSON key")
+            result[key] = value
+        return result
+    current = json.loads(original.decode("utf-8"), object_pairs_hook=unique_pairs)
     updated = pin_definition(current, release_id)
     handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     temporary = Path(name)
@@ -140,6 +165,8 @@ def pin_dashboard(path, warehouse_id, release_id):
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             file.write(json.dumps(updated, indent=2, ensure_ascii=False) + "\n")
         temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+        if path.is_symlink() or path.read_bytes() != original:
+            raise RuntimeError("Dashboard changed during repin; refusing to overwrite")
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)

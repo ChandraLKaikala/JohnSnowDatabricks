@@ -287,15 +287,31 @@ def generation(db, generation_id):
     return db.execute("SELECT * FROM generations WHERE id=?", (generation_id,)).fetchone()
 
 
+def generation_map(manifest):
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate generation key")
+            result[key] = value
+        return result
+
+    try:
+        mapping = json.loads(manifest["generations"], object_pairs_hook=unique_keys)
+    except (ValueError, TypeError, KeyError, IndexError) as error:
+        raise RuntimeError("Invalid synthetic generation map") from error
+    if (not isinstance(mapping, dict) or set(mapping) != set(MARTS)
+            or any(not isinstance(v, str) or not v.strip() for v in mapping.values())
+            or len(set(mapping.values())) != len(MARTS)):
+        raise RuntimeError("Invalid synthetic generation map")
+    return mapping
+
+
 def published_gold(db, manifest=None):
     manifest = active_manifest(db) if manifest is None else manifest
     if manifest is None:
         return {}
-    mart_versions = json.loads(manifest["generations"])
-    if (not isinstance(mart_versions, dict) or set(mart_versions) != set(MARTS)
-            or any(not isinstance(v, str) or not v for v in mart_versions.values())
-            or len(set(mart_versions.values())) != len(MARTS)):
-        raise RuntimeError("Invalid synthetic generation map")
+    mart_versions = generation_map(manifest)
     published = {}
     for source, version in mart_versions.items():
         candidate = generation(db, version)
@@ -347,7 +363,25 @@ def source_schema(rows):
     return {key: sorted(types) for key, types in fields.items()}
 
 
+def validate_source_inputs(sources, versions):
+    if not isinstance(sources, dict) or set(sources) != set(MARTS):
+        raise ValueError("Supply the three source datasets and their transform versions.")
+    if (not isinstance(versions, dict) or set(versions) != set(MARTS)
+            or any(type(value) is not str or not value.strip() for value in versions.values())):
+        raise ValueError("Supply three nonempty transformation version strings.")
+    for source, rows in sources.items():
+        # Materialized sequences can be traversed repeatedly without losing rows.
+        if not isinstance(rows, (list, tuple)):
+            raise ValueError(f"Expected materialized synthetic rows for {source}.")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError(f"Expected synthetic row objects for {source}.")
+            if any(type(key) is not str or not key.strip() for key in row):
+                raise ValueError(f"Invalid synthetic field name for {source}.")
+
+
 def publish(db, sources, versions=VERSIONS):
+    validate_source_inputs(sources, versions)
     schemas = {source: source_schema(rows) for source, rows in sources.items()}
     previous = db.execute(
         "SELECT schemas FROM observations WHERE status IN ('published','unchanged') ORDER BY rowid DESC LIMIT 1"
@@ -376,16 +410,24 @@ def publish(db, sources, versions=VERSIONS):
 
 
 def publish_staged(db, sources, versions, poll_id, drift):
-    if sources.keys() != MARTS.keys() or versions.keys() != MARTS.keys():
-        raise ValueError("Supply the three source datasets and their transform versions.")
+    validate_source_inputs(sources, versions)
     baseline = active_manifest(db)
-    active_ids = json.loads(baseline["generations"]) if baseline else {}
+    if baseline is not None:
+        # Changed-source publication must not silently supersede corrupt Gold
+        # or calculate change evidence from a damaged prior generation.
+        try:
+            published_gold(db, baseline)
+        except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError("Previous synthetic publication is inconsistent; review before refresh") from exc
+    active_ids = generation_map(baseline) if baseline else {}
     next_ids = {}
     # Staged generations are committed individually. Readers still resolve the
     # previous manifest even if this run stops after any staged write.
     for source, rows in sources.items():
         signature = fingerprint(rows)
         previous = generation(db, active_ids[source]) if source in active_ids else None
+        if source in active_ids and (previous is None or previous["source"] != source):
+            raise RuntimeError("Missing or mismatched synthetic generation")
         if (previous and previous["fingerprint"] == signature
                 and previous["transform_version"] == versions[source]):
             next_ids[source] = previous["id"]

@@ -303,3 +303,44 @@ def test_source_preflight_checks_all_schemas_before_counting():
     frames["fixture.two"]=Frame(["x"])
     scope["verify_sources"](spark,"fixture",{"one":["x"],"two":["x"]})
     assert calls == [("limit",1),"count",("limit",1),"count"]
+
+
+def test_bronze_job_linkage_uses_public_dynamic_parameter():
+    source = (ROOT / "src/01_bronze_ingest.py").read_text()
+    tree = ast.parse(source)
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                    and n.name == "validated_job_run_id")
+    namespace = {"re": re}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "<job-id>", "exec"), namespace)
+    validate = namespace["validated_job_run_id"]
+    assert validate("") == ""
+    assert validate(" 123456 ") == "123456"
+    for invalid in ("{{job.run_id}}", "other", "-1", "1.5"):
+        try:
+            validate(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Accepted invalid job identity")
+    job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
+    bronze = next(task for task in job["tasks"] if task["task_key"] == "bronze_ingest")
+    assert bronze["notebook_task"]["base_parameters"]["job_run_id"] == "{{job.run_id}}"
+    assert "dbruntime.databricks_repl_context" not in source
+    handoff = next(node for node in tree.body if isinstance(node, ast.Try)
+                   and any(isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
+                           and x.func.attr == "set" for x in ast.walk(node)))
+    class BrokenTaskValues:
+        def set(self, **kwargs):
+            raise RuntimeError("task values unavailable")
+    from types import SimpleNamespace
+    namespace.update(dbutils=SimpleNamespace(jobs=SimpleNamespace(taskValues=BrokenTaskValues())),
+                     poll_run_id="poll", JOB_RUN_ID="")
+    code = compile(ast.Module(body=[handoff], type_ignores=[]), "<handoff>", "exec")
+    exec(code, namespace)
+    namespace["JOB_RUN_ID"] = "123456"
+    try:
+        exec(code, namespace)
+    except RuntimeError as exc:
+        assert "committed poll hand-off" in str(exc)
+    else:
+        raise AssertionError("Scheduled job swallowed hand-off failure")

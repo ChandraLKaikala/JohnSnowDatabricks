@@ -131,3 +131,24 @@ job, adopt it with
 Then run `databricks bundle plan -t dev`. The adopted `dev` schedule stays paused at midnight America/Chicago pending a documented grant. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
 
 The workflow access check requires the currently reviewed first-party action families as well as full commit pins, and inspects all expression strings for secret-context references, including case variations and indirect expressions. Any new action family requires an explicit reviewed allowlist change. Only the protected release step may receive the two expected Databricks secret expressions.
+The read-only schedule check reports `HISTORY_NOT_EVALUATED` when the bounded history contains duplicate run IDs, future timestamps, malformed required metadata, or exceeds the requested limit. It does not certify success or a missed schedule from ambiguous evidence.
+The saved-plan check independently rejects any mutating action on classic clusters or SQL warehouses, including updates to an existing warehouse. A compatible configuration alone is not enough to authorize an unexpected compute mutation.
+The release checkout is explicitly bound to the triggering commit SHA. The workflow contract rejects alternative repositories, credentials, checkout paths, duplicate checkouts, and shallow history during validation. This keeps the recorded release commit aligned with the source actually used for the deployment plan.
+The protected project's single-writer contract is now checked both in the resolved bundle and in read-only live job settings after deployment. An omitted, invalid or greater-than-one `max_concurrent_runs` fails verification; a serialized writer is required for the existing recovery and publication protocols.
+The resolved serverless environment check rejects duplicate environment identifiers before they can shadow one another, and rejects repeated normalized package names in each dependency list. Conflicting pins are not left to pip resolution order.
+The protected job must declare a positive job deadline and a positive deadline for every unique task. The resolved target is checked before planning; the live readback must have exactly the planned task keys, deadlines and timeout-retry flags. Added, duplicate, missing, or unbounded tasks cannot pass the readback.
+Read-only resource verification confirms the identity returned by the Jobs, Pipelines or Apps API, not merely the ID supplied to the CLI. Malformed JSON, duplicate JSON keys, mismatched IDs and absent configuration metadata fail closed without printing the raw response.
+The static retention safety check reconstructs literal SQL fragments in interpolated and concatenated SQL calls. A dynamic table identifier does not conceal a short or dynamically specified VACUUM retention interval. This is a source-pattern check, not a proof of every runtime SQL path.
+The Free Edition source guard also covers literal dynamic access to classic Spark attributes, classic-module subimports, and explicit GPU transfers such as `model.cuda()` or `model.to('cuda')`. CPU transfers and ordinary attribute inspection remain allowed. Static checks cannot certify arbitrary runtime reflection.
+Saved release evidence is parsed as strict UTF-8 JSON with unique keys and finite JSON constants. Ambiguous, malformed, non-object, or larger-than-16-MiB release files stop verification without logging their contents. The limit is an explicit conservative bound for these small Free Edition projects.
+## Live job execution contract
+
+The post-deployment read-only smoke check compares the bound job with the
+resolved bundle configuration: exact unique task keys, dependency edges,
+run conditions, job and task timeouts, explicit retry counts, timeout retry
+policy, queue enablement, and maximum concurrent runs. A mismatch fails the
+release check rather than reporting success. The provider authorization
+flag must remain false by default; the schedule remains paused. These checks
+do not start any job, prove account-wide quota availability, or replace a full
+Databricks workflow acceptance run. Offline regression tests are in
+`.github/test_databricks_release_check.py`.

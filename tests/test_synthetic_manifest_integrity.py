@@ -4,7 +4,7 @@ import pytest
 from synthetic.delta_publication import DeltaPublication, GENERATIONS, STATE
 from synthetic.publication import VERSIONS
 
-VALID = {source: "a" * 64 for source in VERSIONS}
+VALID = {source: str(index + 1) * 64 for index, source in enumerate(VERSIONS)}
 
 def test_missing_slot_is_never_bootstrap():
     with pytest.raises(RuntimeError, match="no active pointer"):

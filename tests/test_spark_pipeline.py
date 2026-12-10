@@ -849,10 +849,14 @@ def test_native_gold_checks_reused_release_against_current_pointer(monkeypatch):
 
     release_id = "1" * 32
     generation_map = {mart: release_id for mart in gold_publication.MART_NAMES}
-    plan = {"gold": [], "gold_expected_head": release_id, "gold_generations": generation_map}
-    head = {"release_id": release_id, "generations": generation_map}
+    plan = {"gold": [], "gold_expected_head": release_id, "gold_generations": generation_map,
+            "gold_expected_sequence": 3}
+    head = {"release_id": release_id, "generations": generation_map, "sequence": 3}
     monkeypatch.setattr(gold_publication, "read_head", lambda *_: head)
     gold_publication.activate_validated(None, TEST_GOLD, plan)
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: {**head, "sequence": 4})
+    with pytest.raises(RuntimeError, match="no longer matches the active release"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)
     monkeypatch.setattr(gold_publication, "read_head", lambda *_: {**head, "release_id": "2" * 32})
     with pytest.raises(RuntimeError, match="no longer matches the active release"):
         gold_publication.activate_validated(None, TEST_GOLD, plan)
@@ -865,8 +869,8 @@ def test_native_gold_recovery_does_not_reactivate_a_superseded_receipt(monkeypat
     next_id = "2" * 32
     casts = {mart: release_id for mart in gold_publication.MART_NAMES}
     plan = {"gold": ["adr_reference"], "gold_release_id": release_id,
-            "gold_generations": casts, "poll_id": "poll"}
-    stored = {"release_id": release_id, "poll_id": "poll", "generations": casts}
+            "gold_generations": casts, "poll_id": "poll", "gold_expected_sequence": 2}
+    stored = {"release_id": release_id, "poll_id": "poll", "generations": casts, "sequence": 3}
 
     def manifest(_, __, requested=None):
         return stored if requested else {**stored, "release_id": next_id}
@@ -1022,3 +1026,59 @@ def test_partial_bronze_write_is_not_committed_and_retry_recovers(spark_session,
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("passed = false").count() == 0
+def test_refresh_plan_rejects_incomplete_or_inconsistent_membership():
+    from refresh_state import SILVER_MARTS, TRANSFORM_VERSIONS, validate_plan_membership, verify_transform_versions
+    from gold_publication import GOLD_MARTS, MART_NAMES
+    release = "a" * 32
+    old = "b" * 32
+    snapshots = {source: source + "_snapshot" for source in SILVER_MARTS}
+    selected = ["adr_reference"]
+    plan = {"poll_id": "fixture", "versions": TRANSFORM_VERSIONS,
+            "snapshots": snapshots, "silver": selected, "gold": selected,
+            "gold_release_id": release, "gold_expected_head": old, "gold_expected_sequence": 1,
+            "gold_generations": {mart: release if mart in GOLD_MARTS["adr_reference"] else old
+                                 for mart in MART_NAMES}}
+    assert verify_transform_versions(plan) == plan
+    for changed in ({"snapshots": {}}, {"snapshots": {**snapshots, "adr_reference": " "}},
+                    {"gold": ["adr_reference", "adr_reference"]}, {"gold": []},
+                    {"silver": ["unknown"]}, {"gold_expected_sequence": True},
+                    {"gold_expected_head": None},
+                    {"gold_generations": {**plan["gold_generations"], "executive_metrics": old}}):
+        with pytest.raises(RuntimeError):
+            validate_plan_membership({**plan, **changed})
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mixed_schema", [False, True])
+def test_legacy_refresh_state_rejects_ambiguous_head_and_missing_time(spark_session, mixed_schema):
+    from refresh_state import latest_state
+
+    runtime = _Runtime(spark_session)
+    table = "workspace.drugsafety360_ops.refresh_state"
+    fields = "poll_id string, status string, plan string, timestamp_text string"
+    state = spark_session.createDataFrame([
+        ("poll", "started", '{"poll_id":"poll","version":1}', "2026-01-01 01:00:00"),
+        ("poll", "started", '{"poll_id":"poll","version":2}', "2026-01-01 01:00:00"),
+    ], fields).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
+    if mixed_schema:
+        state = state.withColumn("event_sequence", F.lit(None).cast("long"))
+    runtime.tables[table] = state
+    with pytest.raises(RuntimeError, match="Conflicting.*legacy"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.limit(1).withColumn("observed_at", F.lit(None).cast("timestamp"))
+    with pytest.raises(RuntimeError, match="lacks an observation timestamp"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.where(F.col("plan").contains('"version":1'))
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"poll_id": "poll", "version": 1})
+
+def test_native_gold_recovery_rejects_receipt_at_wrong_sequence(monkeypatch):
+    import gold_publication
+
+    release = "1" * 32
+    generations = {mart: release for mart in gold_publication.MART_NAMES}
+    plan = {"gold": ["adr_reference"], "gold_release_id": release, "poll_id": "poll",
+            "gold_generations": generations, "gold_expected_sequence": 7}
+    receipt = {"release_id": release, "poll_id": "poll", "generations": generations, "sequence": 9}
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: receipt)
+    monkeypatch.setattr(gold_publication, "atomic_merge", lambda *_: pytest.fail("Must not rewrite receipt."))
+    with pytest.raises(RuntimeError, match="receipt does not match"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)
