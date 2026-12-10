@@ -42,6 +42,16 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+## Job runtime limits
+
+The bundle caps each run at 50 minutes and keeps the existing one-run
+concurrency and queue. DrugSafety360 allows 15 minutes each for Bronze, Silver, and Gold, 10
+minutes for quality checks, and 20 minutes for maintenance. Existing bounded
+retries still apply to eligible task errors. Timeout retry is disabled.
+When Databricks reports a timeout, inspect the failed task and its recovery
+state before resuming. The deployment smoke check verifies the live job and
+task deadlines and timeout retry settings.
+
 ## Plan and recovery
 
 Run the workflow on `main` with **operation** set to `plan` for an
