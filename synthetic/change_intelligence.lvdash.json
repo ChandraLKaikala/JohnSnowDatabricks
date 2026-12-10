@@ -2,27 +2,27 @@
   "datasets": [
     {
       "name": "publication",
-      "displayName": "Active synthetic publication",
+      "displayName": "Pinned synthetic publication",
       "queryLines": [
-        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at, (SELECT MAX(recorded_at) FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt' AND get_json_object(payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id WHERE active.kind = 'active' AND active.id = 'slot'"
+        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT manifest.id AS publication_id, manifest.released_at AS activated_at, (SELECT MAX(attempt.recorded_at) FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS bound WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= bound.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(attempt.payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM selected AS manifest"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
     },
     {
       "name": "attempts",
-      "displayName": "Recent synthetic publication attempts",
+      "displayName": "Synthetic publication attempts through release",
       "queryLines": [
-        "SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts FROM ( SELECT payload FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt' ORDER BY recorded_at DESC, id DESC LIMIT 100 ) GROUP BY 1"
+        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts FROM (SELECT attempt.payload FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS manifest WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= manifest.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired', 'failed', 'abandoned') ORDER BY attempt.recorded_at DESC, attempt.id DESC LIMIT 100) GROUP BY 1"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
     },
     {
       "name": "change_details",
-      "displayName": "Active typed change details",
+      "displayName": "Pinned typed change details",
       "queryLines": [
-        "SELECT change.kind AS change_kind, change.product AS product, change.substance AS substance, change.reaction AS reaction, change.field AS changed_field, array_join(transform(change.before, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS before_values, array_join(transform(change.after, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS after_values FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id LATERAL VIEW explode(from_json(get_json_object(manifest.payload, '$.change_details'), 'array<struct<kind:string,product:string,substance:string,reaction:string,field:string,before:array<struct<value:string,count:bigint>>,after:array<struct<value:string,count:bigint>>>>')) AS change WHERE active.kind = 'active' AND active.id = 'slot'"
+        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT change.kind AS change_kind, change.product AS product, change.substance AS substance, change.reaction AS reaction, change.field AS changed_field, array_join(transform(change.before, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS before_values, array_join(transform(change.after, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS after_values FROM selected AS manifest LATERAL VIEW explode(from_json(get_json_object(manifest.payload, '$.change_details'), 'array<struct<kind:string,product:string,substance:string,reaction:string,field:string,before:array<struct<value:string,count:bigint>>,after:array<struct<value:string,count:bigint>>>>')) AS change"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -39,7 +39,7 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## DrugSafety360 Synthetic Change Intelligence\n",
-                "Generated fixtures only. Counts use the active validated publication. Failed attempts appear in the history while the previous publication stays active.\n"
+                "Generated fixtures only. Charts use one pinned validated publication. The history ends at that release even if a newer candidate is staged or activated.\n"
               ]
             }
           },
@@ -208,7 +208,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Most recent 100 publication attempts"
+                "title": "Publication attempts through pinned release"
               },
               "version": 3,
               "widgetType": "bar"

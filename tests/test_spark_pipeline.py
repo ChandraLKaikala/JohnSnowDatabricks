@@ -811,3 +811,49 @@ def test_bronze_rejects_selected_schema_change_without_writing(spark_session, mo
     assert runtime.table(bronze) is before
     log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
     assert log.where("poll_complete = false").count() == 1
+
+
+def test_native_gold_checks_reused_release_against_current_pointer(monkeypatch):
+    import gold_publication
+
+    release_id = "1" * 32
+    generation_map = {mart: release_id for mart in gold_publication.MART_NAMES}
+    plan = {"gold": [], "gold_expected_head": release_id, "gold_generations": generation_map}
+    head = {"release_id": release_id, "generations": generation_map}
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: head)
+    gold_publication.activate_validated(None, TEST_GOLD, plan)
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: {**head, "release_id": "2" * 32})
+    with pytest.raises(RuntimeError, match="no longer matches the active release"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)
+
+
+def test_native_gold_recovery_does_not_reactivate_a_superseded_receipt(monkeypatch):
+    import gold_publication
+
+    release_id = "1" * 32
+    next_id = "2" * 32
+    casts = {mart: release_id for mart in gold_publication.MART_NAMES}
+    plan = {"gold": ["adr_reference"], "gold_release_id": release_id,
+            "gold_generations": casts, "poll_id": "poll"}
+    stored = {"release_id": release_id, "poll_id": "poll", "generations": casts}
+
+    def manifest(_, __, requested=None):
+        return stored if requested else {**stored, "release_id": next_id}
+
+    monkeypatch.setattr(gold_publication, "read_head", manifest)
+    monkeypatch.setattr(gold_publication, "atomic_merge", lambda *_: pytest.fail("Replayed historical receipt."))
+    with pytest.raises(RuntimeError, match="no longer matches the active release"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)
+
+
+@pytest.mark.integration
+def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session):
+    import gold_publication
+
+    runtime = _Runtime(spark_session)
+    runtime.tables[f"{TEST_GOLD}.{gold_publication.MANIFEST}"] = spark_session.createDataFrame(
+        [("release", "a" * 32, "a" * 32, 1, "{}", "poll")],
+        "kind string, id string, release_id string, sequence long, generations string, poll_id string",
+    )
+    with pytest.raises(RuntimeError, match="active pointer is missing"):
+        gold_publication.read_head(runtime, TEST_GOLD)

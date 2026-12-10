@@ -135,8 +135,14 @@ def test_native_dashboard_reads_only_synthetic_publication_state():
         assert (dataset["catalog"], dataset["schema"]) == ("workspace", "drugsafety360_synthetic")
         query = " ".join(dataset["queryLines"])
         assert set(re.findall(r"\bworkspace\.[a-z0-9_.]+", query)) == {delta_publication.STATE}
-    active = " ".join(datasets[0]["queryLines"])
-    assert "manifest.id = active.manifest_id" in active
+    pins = []
+    for dataset in datasets:
+        query = "".join(dataset["queryLines"])
+        [pin] = re.findall(r"manifest\.id = '([0-9a-f]{32})'", query)
+        assert "receipt.manifest_id = manifest.id" in query
+        assert "active.manifest_id" not in query
+        pins.append(pin)
+    assert len(set(pins)) == 1
 
 
 def test_typed_changes_preserve_null_values_and_integer_multiplicity():
@@ -341,3 +347,16 @@ def test_quarantine_reconciles_alternate_reasons_and_missing_codes():
     assert result["source_rows"] == result["current_rows"] + result["quarantined_rows"] == 3
     assert result["missing_terminology_rows"] == 1
     assert result["quarantine_reasons"] == {"missing_product": 1, "missing_reaction": 1}
+
+
+def test_synthetic_dashboard_repins_every_dataset_to_one_reviewed_release():
+    from synthetic.dashboard_pin import DASHBOARD, PINNED_DATASETS, pin_definition
+
+    definition = json.loads(DASHBOARD.read_text(encoding="utf-8"))
+    assert {dataset["name"] for dataset in definition["datasets"]} == PINNED_DATASETS
+    new_id = "ab" * 16
+    repinned = pin_definition(definition, new_id)
+    assert all(f"manifest.id = '{new_id}'" in "".join(dataset["queryLines"])
+               for dataset in repinned["datasets"])
+    with pytest.raises(ValueError, match="lowercase hex"):
+        pin_definition(definition, "publication-from-provider-data")

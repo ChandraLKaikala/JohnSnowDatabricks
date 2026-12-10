@@ -32,6 +32,10 @@ def parse_manifest(row):
         for value in generations.values()
     ):
         raise RuntimeError("Gold publication manifest has an invalid generation map.")
+    if (not isinstance(row["release_id"], str) or not re.fullmatch("[0-9a-f]{32}", row["release_id"])
+            or type(row["sequence"]) is not int or row["sequence"] < 1
+            or not isinstance(row["poll_id"], str) or not row["poll_id"].strip()):
+        raise RuntimeError("Gold publication manifest has an invalid release identity.")
     return {"release_id": row["release_id"], "sequence": row["sequence"],
             "generations": generations, "poll_id": row["poll_id"]}
 
@@ -48,7 +52,14 @@ def read_head(spark, gold, release_id=None):
     rows = state.where(selection).limit(2).collect()
     if len(rows) > 1:
         raise RuntimeError("Gold publication control has conflicting records.")
-    return parse_manifest(rows[0]) if rows else None
+    if not rows:
+        if release_id is None and state.where(F.col("kind") == "release").limit(1).count():
+            raise RuntimeError("Gold publication history exists but the active pointer is missing.")
+        return None
+    manifest = parse_manifest(rows[0])
+    if release_id is not None and manifest["release_id"] != release_id:
+        raise RuntimeError("Gold publication history has conflicting release identities.")
+    return manifest
 
 
 def build_gold_plan(spark, gold, affected_sources):
@@ -143,6 +154,9 @@ def atomic_merge(spark, gold, plan):
                       AND release_id={latest} AND sequence={sequence - 1}
                 )
             )
+            AND NOT EXISTS (
+                SELECT 1 FROM {table} WHERE kind='release' AND id={sql_text(target)}
+            )
         ) AS entry
         ON target.kind=entry.kind AND target.id=entry.id
         WHEN MATCHED AND entry.kind='active' THEN UPDATE SET
@@ -160,8 +174,15 @@ def atomic_merge(spark, gold, plan):
         raise RuntimeError("Gold publication was superseded. Replan from the active release.")
 
 
+def verified_active(spark, gold, release_id, generations):
+    head = read_head(spark, gold)
+    if not head or head["release_id"] != release_id or head["generations"] != generations:
+        raise RuntimeError("The validated Gold plan no longer matches the active release.")
+
+
 def activate_validated(spark, gold, plan):
     if not plan["gold"]:
+        verified_active(spark, gold, plan["gold_expected_head"], plan["gold_generations"])
         return
     after = plan["gold_release_id"]
     existing = read_head(spark, gold, after)
@@ -176,3 +197,4 @@ def activate_validated(spark, gold, plan):
     if (not existing or existing["poll_id"] != plan["poll_id"]
             or existing["generations"] != plan["gold_generations"]):
         raise RuntimeError("The Gold publication receipt does not match the validated plan.")
+    verified_active(spark, gold, after, plan["gold_generations"])
