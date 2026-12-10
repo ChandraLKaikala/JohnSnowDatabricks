@@ -106,11 +106,16 @@ def _generated_fixture_authorization(monkeypatch):
     fixture_grant = license_control.ProviderGrant(
         "local-generated-fixtures-only", license_control.LISTING_ID,
         license_control.WORKSPACE_ID, date.min, date.max,
+        agreement_version="local-fixture-only",
+        identity_scope_reference="local-fixture-only",
+        retention_terms_reference="local-fixture-only",
+        permitted_operations=license_control.REQUIRED_JOB_OPERATIONS,
     )
     monkeypatch.setattr(license_control, "PROVIDER_GRANT", fixture_grant)
 
 
 @pytest.mark.parametrize("state", ["absent", "expired", "other_workspace", "not_yet_effective"])
+
 def test_operator_cannot_override_provider_hold(monkeypatch, state):
     import marketplace_authorization as license_control
 
@@ -127,6 +132,26 @@ def test_operator_cannot_override_provider_hold(monkeypatch, state):
         ),
     }[state]
     monkeypatch.setattr(license_control, "PROVIDER_GRANT", grant)
+    with pytest.raises(PermissionError, match="current provider grant"):
+        _execute_notebook("01_bronze_ingest.py", None)
+
+
+@pytest.mark.parametrize("missing_field", [
+    "agreement_version", "identity_scope_reference", "retention_terms_reference",
+    "automated_read", "bronze_silver_copy", "derived_gold", "snapshot_retention", "maintenance",
+])
+def test_incomplete_grant_cannot_enable_provider_job(monkeypatch, missing_field):
+    from dataclasses import replace
+    import marketplace_authorization as license_control
+
+    grant = license_control.PROVIDER_GRANT
+    assert license_control.marketplace_authorized(_Widgets("true"))
+    if missing_field in license_control.REQUIRED_JOB_OPERATIONS:
+        grant = replace(grant, permitted_operations=grant.permitted_operations - {missing_field})
+    else:
+        grant = replace(grant, **{missing_field: ""})
+    monkeypatch.setattr(license_control, "PROVIDER_GRANT", grant)
+    assert not license_control.marketplace_authorized(_Widgets("true"))
     with pytest.raises(PermissionError, match="current provider grant"):
         _execute_notebook("01_bronze_ingest.py", None)
 
