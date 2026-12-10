@@ -849,10 +849,14 @@ def test_native_gold_checks_reused_release_against_current_pointer(monkeypatch):
 
     release_id = "1" * 32
     generation_map = {mart: release_id for mart in gold_publication.MART_NAMES}
-    plan = {"gold": [], "gold_expected_head": release_id, "gold_generations": generation_map}
-    head = {"release_id": release_id, "generations": generation_map}
+    plan = {"gold": [], "gold_expected_head": release_id, "gold_generations": generation_map,
+            "gold_expected_sequence": 3}
+    head = {"release_id": release_id, "generations": generation_map, "sequence": 3}
     monkeypatch.setattr(gold_publication, "read_head", lambda *_: head)
     gold_publication.activate_validated(None, TEST_GOLD, plan)
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: {**head, "sequence": 4})
+    with pytest.raises(RuntimeError, match="no longer matches the active release"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)
     monkeypatch.setattr(gold_publication, "read_head", lambda *_: {**head, "release_id": "2" * 32})
     with pytest.raises(RuntimeError, match="no longer matches the active release"):
         gold_publication.activate_validated(None, TEST_GOLD, plan)
@@ -865,8 +869,8 @@ def test_native_gold_recovery_does_not_reactivate_a_superseded_receipt(monkeypat
     next_id = "2" * 32
     casts = {mart: release_id for mart in gold_publication.MART_NAMES}
     plan = {"gold": ["adr_reference"], "gold_release_id": release_id,
-            "gold_generations": casts, "poll_id": "poll"}
-    stored = {"release_id": release_id, "poll_id": "poll", "generations": casts}
+            "gold_generations": casts, "poll_id": "poll", "gold_expected_sequence": 2}
+    stored = {"release_id": release_id, "poll_id": "poll", "generations": casts, "sequence": 3}
 
     def manifest(_, __, requested=None):
         return stored if requested else {**stored, "release_id": next_id}
@@ -981,3 +985,17 @@ def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1
+
+
+def test_native_gold_recovery_rejects_receipt_at_wrong_sequence(monkeypatch):
+    import gold_publication
+
+    release = "1" * 32
+    generations = {mart: release for mart in gold_publication.MART_NAMES}
+    plan = {"gold": ["adr_reference"], "gold_release_id": release, "poll_id": "poll",
+            "gold_generations": generations, "gold_expected_sequence": 7}
+    receipt = {"release_id": release, "poll_id": "poll", "generations": generations, "sequence": 9}
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: receipt)
+    monkeypatch.setattr(gold_publication, "atomic_merge", lambda *_: pytest.fail("Must not rewrite receipt."))
+    with pytest.raises(RuntimeError, match="receipt does not match"):
+        gold_publication.activate_validated(None, TEST_GOLD, plan)

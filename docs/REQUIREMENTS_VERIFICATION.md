@@ -47,3 +47,6 @@ The local HTML explorer retains associations with missing active substance in th
 Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
 ### Rollback change evidence
 A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.
+
+
+Gold publication recovery (D29/D33) now binds both reused active releases and existing commit receipts to the planned sequence. A new receipt must equal the expected predecessor sequence plus one; matching identifiers and mart generations alone are insufficient. Synthetic regression coverage verifies wrong-sequence rejection without rewriting a retained receipt. Live activation has not been executed.
