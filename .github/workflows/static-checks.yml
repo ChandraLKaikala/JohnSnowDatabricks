@@ -29,7 +29,7 @@ jobs:
       - name: Guard — required test dependencies must import (no silent skips)
         run: python -c "import pytest, yaml, pyspark; print('test dependencies importable')"
       - name: Validate source-format notebooks and bundle contracts
-        run: python -m pytest tests/test_contract.py tests/test_dashboard_contract.py tests/test_synthetic_publication.py -q
+        run: python -m pytest tests/test_contract.py tests/test_serverless_compatibility.py tests/test_dashboard_contract.py tests/test_synthetic_publication.py -q
       - name: Execute REAL notebook code with synthetic local Spark frames
         env:
           SPARK_LOCAL_IP: 127.0.0.1
