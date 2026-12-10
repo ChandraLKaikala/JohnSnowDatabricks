@@ -45,7 +45,7 @@ Bronze metadata `_snapshot_id`, `_captured_at`, `_record_hash`, `_source_table` 
 ## Operational tables
 
 - `workspace.drugsafety360_ops.ingestion_log` records the poll ID, source, snapshot or failed stage ID, row count, change status, completion flag, selected-column schema fingerprint and error context.
-- `workspace.drugsafety360_ops.quality_check_log` records the check name, observed value, result and run timestamp.
+- `workspace.drugsafety360_ops.quality_check_log` records the check name, observed value, result, run timestamp, committed poll ID and candidate or already active release ID being validated. Legacy rows can lack the new lineage fields.
 - `workspace.drugsafety360_ops.refresh_state` records a committed poll ID, timestamp, status, dependency snapshots and transformation versions, plus the Silver and Gold refresh lists. It contains operational metadata without copies of reference records and tracks recovery, not dashboard publication.
 
 ## Seven Gold tables
