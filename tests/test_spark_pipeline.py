@@ -6,7 +6,7 @@ Delta transactions, Marketplace permissions, or Databricks bundle deployment.
 """
 import os
 from pathlib import Path
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -27,13 +27,18 @@ SOURCE = "john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reac
 
 
 class _Widgets:
+    def __init__(self, marketplace_use_authorized):
+        self.values = {"marketplace_use_authorized": marketplace_use_authorized}
+
     def text(self, name, default):
-        assert name == "target_catalog"
-        assert default == "workspace"
+        self.values.setdefault(name, default)
+
+    def dropdown(self, name, default, choices, label=None):
+        assert default in choices
+        self.values.setdefault(name, default)
 
     def get(self, name):
-        assert name == "target_catalog"
-        return "workspace"
+        return self.values[name]
 
 
 class _Runtime:
@@ -66,7 +71,7 @@ class _Runtime:
         self.created_schemas.append(name)
 
 
-def _execute_notebook(filename, runtime):
+def _execute_notebook(filename, runtime, marketplace_use_authorized="true"):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.
     path = ROOT / "src" / filename
@@ -74,9 +79,57 @@ def _execute_notebook(filename, runtime):
     ns = {
         "__name__": "__notebook_test__",
         "spark": runtime,
-        "dbutils": SimpleNamespace(widgets=_Widgets()),
+        "dbutils": SimpleNamespace(widgets=_Widgets(marketplace_use_authorized)),
     }
     exec(code, ns)
+    return ns
+
+
+@pytest.mark.parametrize("notebook", [
+    "00_source_preflight.py", "01_bronze_ingest.py", "02_silver_standardize.py",
+    "03_gold_analytics.py", "04_quality_gate.py",
+])
+def test_marketplace_authorization_required_before_any_spark_access(notebook):
+    with pytest.raises(PermissionError, match="Marketplace data use is disabled"):
+        _execute_notebook(notebook, None, marketplace_use_authorized="false")
+
+
+def test_maintenance_window_and_file_threshold():
+    commands = []
+    table_sizes = {
+        "workspace.drugsafety360_bronze.small_files": (9, 9 * 1024 * 1024),
+        "workspace.drugsafety360_bronze.large_files": (9, 9 * 16 * 1024 * 1024),
+        "workspace.drugsafety360_bronze.few_files": (2, 1024),
+    }
+
+    def command(sql):
+        commands.append(sql)
+        if sql.startswith("DESCRIBE DETAIL "):
+            files, size = table_sizes[sql.removeprefix("DESCRIBE DETAIL ")]
+            return SimpleNamespace(first=lambda: {"numFiles": files, "sizeInBytes": size})
+
+    runtime = SimpleNamespace(conf=SimpleNamespace(set=lambda *_: None), sql=command,
+                              catalog=SimpleNamespace(tableExists=table_sizes.__contains__))
+    notebook = _execute_notebook("05_maintenance.py", runtime, marketplace_use_authorized="false")
+    assert not commands
+    monday_utc_sunday_ct = datetime(2026, 12, 14, 5, tzinfo=timezone.utc)
+    monday_ct = datetime(2026, 12, 14, 6, tzinfo=timezone.utc)
+    assert not notebook["maintenance_due"](monday_utc_sunday_ct, False)
+    assert notebook["maintenance_due"](monday_ct, False)
+    assert notebook["maintenance_due"](monday_utc_sunday_ct, True)
+
+    missing = "workspace.drugsafety360_bronze.missing"
+    with pytest.raises(RuntimeError, match="missing tables"):
+        notebook["maintain_tables"]([*table_sizes, missing], False)
+    assert not commands
+
+    notebook["maintain_tables"](table_sizes, False)
+    assert [cmd for cmd in commands if cmd.startswith("OPTIMIZE ")] == [
+        "OPTIMIZE workspace.drugsafety360_bronze.small_files"
+    ]
+    assert [cmd for cmd in commands if cmd.startswith("VACUUM ")] == [
+        f"VACUUM {table} RETAIN 168 HOURS" for table in table_sizes
+    ]
 
 
 def _add_sources(runtime):

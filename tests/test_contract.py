@@ -28,6 +28,8 @@ def test_asset_bundle_references():
     assert "/DrugSafety360/.bundle/" not in deployment_root
     assert job["max_concurrent_runs"] == 1
     assert job["schedule"]["pause_status"] == "PAUSED"
+    assert {p["name"]: p["default"] for p in job["parameters"]}["marketplace_use_authorized"] == "false"
+    assert all("resources" not in target for target in bundle["targets"].values())
     assert len(job["tasks"]) == 5
     for task in job["tasks"]:
         assert (ROOT / "resources" / task["notebook_task"]["notebook_path"]).resolve().is_file()

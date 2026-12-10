@@ -3,7 +3,7 @@
 ## 0. Prerequisites (do not skip)
 - Databricks workspace where Unity Catalog lists `john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction` and three tables. If the provider removes a share, stop.
 - Permission to create schemas/tables in the `workspace` catalog; serverless notebook/Job compute must be enabled for your workspace.
-- Review the John Snow Labs Marketplace license for rights to create copied derived Delta tables. **Do not run ingestion before approval under the actual terms.**
+- Confirm listing-specific rights for automated use, downstream copies and retention before running any live notebook. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 - GitHub account and Databricks Git-folder access to https://github.com/ChandraLKaikala/JohnSnowDatabricks.
 - **Preferred:** Databricks bundle editor in the Git folder, which can validate, deploy and run the bundle without a local CLI (requires workspace files and serverless capabilities).
 - **Alternative:** current authenticated Databricks CLI on your machine/CI runner. Simply cloning a Git folder does not automatically deploy the bundle.
@@ -16,7 +16,7 @@
 5. **Do not clone into CareFlow360 or Retail-AI**, and do not move existing jobs based on guesses.
 
 ## 2. Source-only tests first
-Open `src/00_source_preflight.py` as a notebook. Run all cells on permitted serverless compute. Source tables must exist, columns match, and counts be nonzero. If not: stop, check Unity Catalog permissions/catalog name/license.
+After authorization, open `src/00_source_preflight.py`, set `marketplace_use_authorized=true`, and run all cells on permitted serverless compute. Source tables must exist, columns match, and counts be nonzero. If not: stop, check Unity Catalog permissions/catalog name/license.
 
 Run `sql/read_only_source_validation.sql` in SQL editor only to compare rough counts. The source is static/reference data and row counts can change when provider publishes updates. Do not interpret counts as reports of harm.
 
@@ -26,7 +26,7 @@ After verifying copying is permitted, run **one at a time**:
 2. `02_silver_standardize.py` → create `workspace.drugsafety360_silver`.
 3. `03_gold_analytics.py` → create `workspace.drugsafety360_gold`.
 4. `04_quality_gate.py` → append quality logs, fail on structural check violations.
-5. `05_maintenance.py` → optimize the project tables and vacuum obsolete files after the quality gate passes.
+5. `05_maintenance.py` → check the Monday window and Delta file sizes before compaction, then vacuum obsolete files.
 
 Check `target_catalog` widget is `workspace`. Never set it to the provider's read-only Marketplace catalog.
 
@@ -53,7 +53,7 @@ From a **local clone** of the repository (not the Databricks browser SQL editor)
 - `databricks bundle deploy -t dev` — deploy code and Job.
 - `databricks bundle run drugsafety360_refresh -t dev` — run five dependent tasks.
 
-The `dev` target enables the daily midnight America/Chicago schedule. For a first-time isolated check that must stay paused, use the alternate `free` target after reviewing its plan. In the existing workspace, deploy to the adopted `dev` job to preserve its identity. Verify a scheduled run in Jobs & Pipelines independently of a successful manual run. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
+Both targets keep the daily midnight America/Chicago schedule paused. Deploy to the adopted `dev` job to preserve its identity. After the applicable authorization is documented and the job is re-enabled, verify a scheduled run in Jobs & Pipelines independently of a successful manual run. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
 
 ## 5. Verify real tables; do not trust only the UI
 In Databricks SQL, run:

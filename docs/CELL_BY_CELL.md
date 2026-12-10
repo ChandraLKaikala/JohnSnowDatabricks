@@ -148,13 +148,15 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - Raises `RuntimeError` if mandatory assertions fail so the scheduled Job is marked failed.
 - Review failures before rerunning; don't bypass failures just to produce green status.
 
+The source preflight, Bronze, Silver, Gold and quality notebooks all require `marketplace_use_authorized=true` before accessing data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
+
 ## Notebook 05_maintenance.py — Delta housekeeping
 
 ### Cell 1 — Select the project tables
 - Validates the writable catalog and lists the 14 project-owned Bronze, Silver and Gold tables.
 
 ### Cell 2 — Maintain each table
-- Runs `OPTIMIZE` and `VACUUM RETAIN 168 HOURS` after the quality gate. The two ops logs are outside this maintenance list.
+- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` on the 14 owned tables. The two ops logs are outside this list.
 - Reports exact row counts only when the `report_row_counts` widget is enabled.
 
 ### Cell 3 — Report the outcome
