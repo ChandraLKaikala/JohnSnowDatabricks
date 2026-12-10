@@ -24,6 +24,33 @@ def literal(value):
 
 
 
+def strict_object(payload):
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate JSON key")
+            result[key] = value
+        return result
+    value = json.loads(payload, object_pairs_hook=unique_pairs)
+    if not isinstance(value, dict):
+        raise ValueError("Expected JSON object")
+    return value
+
+
+def manifest_payload(payload):
+    try:
+        manifest = strict_object(payload)
+        generations = manifest["generations"]
+        if (not isinstance(generations, dict) or set(generations) != set(VERSIONS)
+                or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+                       for value in generations.values())):
+            raise ValueError("Invalid generation references")
+        return manifest
+    except (TypeError, ValueError, KeyError):
+        raise RuntimeError("Synthetic manifest has invalid generation references.") from None
+
+
 class MissingGeneration(RuntimeError):
     """A referenced immutable generation is absent."""
 
@@ -85,16 +112,7 @@ class DeltaPublication:
             raise RuntimeError("The active synthetic pointer references a missing manifest.")
         if receipt_id is None:
             raise RuntimeError("The active synthetic manifest has no successful publication receipt.")
-        try:
-            manifest = json.loads(payload)
-            generations = manifest["generations"]
-            if (not isinstance(generations, dict) or set(generations) != set(VERSIONS)
-                    or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
-                           for value in generations.values())):
-                raise ValueError("Invalid generation references")
-        except (TypeError, ValueError, KeyError):
-            raise RuntimeError("The active synthetic manifest has invalid generation references.") from None
-        return manifest_id, manifest
+        return manifest_id, manifest_payload(payload)
 
     def abandon_stale_attempts(self, *, age_minutes=60, limit=25):
         if type(age_minutes) is not int or not 15 <= age_minutes <= 1440:
@@ -110,10 +128,28 @@ class DeltaPublication:
             ORDER BY recorded_at, id
             LIMIT {limit}
         """)
+        # Validate the entire bounded receipt page before changing any receipt.
+        pending = []
+        seen = set()
+        if len(rows) > limit:
+            raise RuntimeError("Stale receipt page exceeds its budget.")
+        for row in rows:
+            if len(row) != 3:
+                raise RuntimeError("Malformed stale receipt.")
+            attempt, prior_id, payload = row
+            try:
+                report = strict_object(payload)
+            except (TypeError, ValueError) as error:
+                raise RuntimeError("Malformed stale receipt.") from error
+            if (not isinstance(attempt, str) or not attempt.strip() or attempt in seen
+                    or report.get("status") != "started"):
+                raise RuntimeError("Malformed or duplicate stale receipt.")
+            seen.add(attempt)
+            pending.append((attempt, prior_id, report))
         abandoned = []
-        for attempt, prior_id, payload in rows:
+        for attempt, prior_id, report in pending:
             result = self.finish_attempt(attempt, "abandoned", prior_id, {
-                **json.loads(payload),
+                **report,
                 "reason": "stale unfinished attempt",
                 "active_id_at_reconciliation": active_id,
             })
@@ -145,6 +181,8 @@ class DeltaPublication:
             raise MissingGeneration("Referenced synthetic generation is missing.")
         if len(rows) != 1:
             raise RuntimeError("Duplicate immutable synthetic generation identifier.")
+        if len(rows[0]) != 5 or any(type(value) is not str for value in rows[0]):
+            raise RuntimeError("Malformed immutable synthetic generation row.")
         candidate = dict(zip(
             ("source", "fingerprint", "transform_version", "silver_rows", "gold_rows"), rows[0]
         ))
@@ -268,7 +306,7 @@ class DeltaPublication:
         """)
         if len(rows) != 1:
             raise RuntimeError("Rollback target must be one previously published synthetic manifest.")
-        target = json.loads(rows[0][0])
+        target = manifest_payload(rows[0][0])
         sources = fixture(target["scenario"])
         checks, current = {}, {}
         for source, records in sources.items():
@@ -303,11 +341,26 @@ class DeltaPublication:
                     "changes": changes, "change_details": typed_changes(changes)}
         return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
 
-    def unreferenced_generations(self, *, limit=25):
-        """Preview candidates only after validating retained manifest metadata."""
+    def unreferenced_generations(self, *, limit=25, minimum_age_hours=None):
+        """Read-only preview; optional age is evidenced by a retained Delta snapshot."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Select 1 to 100 preview candidates.")
+        if minimum_age_hours is not None and (type(minimum_age_hours) is not int
+                                               or not 24 <= minimum_age_hours <= 168):
+            raise ValueError("Choose a preview age of 24 to 168 hours.")
         self.active_manifest()
+        age_join = ""
+        open_receipt_check = "0"
+        if minimum_age_hours is not None:
+            # Historical existence is evidence of age, not permission to delete.
+            # Missing or expired time travel raises rather than guessing an age.
+            age_join = f"""INNER JOIN (
+                SELECT DISTINCT id FROM {GENERATIONS}
+                TIMESTAMP AS OF current_timestamp() - INTERVAL {minimum_age_hours} HOURS
+            ) AS old ON generation.id=old.id"""
+            open_receipt_check = f"""(SELECT count(*) FROM {STATE} WHERE kind='attempt'
+                AND (get_json_object(payload, '$.status') IS NULL
+                     OR get_json_object(payload, '$.status')='started'))"""
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
         rows = self.run_sql(f"""
             WITH manifests AS (
@@ -324,17 +377,24 @@ class DeltaPublication:
                 SELECT explode(map_values(refs)) AS generation_id FROM manifests
             ), candidates AS (
                 SELECT generation.id FROM {GENERATIONS} AS generation
+                {age_join}
                 LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
                 GROUP BY generation.id HAVING count(*) = 1
                 ORDER BY generation.id LIMIT {limit}
             )
-            SELECT invalid.n + duplicates.n AS invalid_manifests, candidates.id
+            SELECT invalid.n + duplicates.n + {open_receipt_check} AS invalid_manifests, candidates.id
             FROM invalid CROSS JOIN duplicates LEFT JOIN candidates ON true
             ORDER BY candidates.id
         """)
         if not rows or any(row[0] is None or int(row[0]) != 0 for row in rows):
             raise RuntimeError("Synthetic generation preview blocked by ambiguous or invalid manifest history.")
-        return [row[1] for row in rows if row[1] is not None]
+        candidates = [row[1] for row in rows if row[1] is not None]
+        if minimum_age_hours is not None and (
+                len(candidates) > limit or len(set(candidates)) != len(candidates)
+                or any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)
+                       for value in candidates)):
+            raise RuntimeError("Malformed age-qualified candidate inventory.")
+        return candidates
 
     def publish(self, scenario, *, fail_before_activation=False):
         if scenario not in SCENARIOS:
@@ -387,10 +447,13 @@ class DeltaPublication:
             if rebuilt:
                 prior = {}
                 for source, version in previous.get("generations", {}).items():
-                    prior[source] = (
-                        current[source] if version == generations[source]
-                        else json.loads(self.generation(version)["silver_rows"])["current"]
-                    )
+                    if version == generations[source]:
+                        prior[source] = current[source]
+                    else:
+                        old_candidate = self.generation(version)
+                        if old_candidate["source"] != source:
+                            raise RuntimeError("Synthetic baseline generation has mismatched source.")
+                        prior[source] = json.loads(old_candidate["silver_rows"])["current"]
                 changes = change_summary(prior.get("adr", []), current["adr"])
                 changes["source_changes"] = {
                     source: record_changes(source, prior.get(source, []), rows)
