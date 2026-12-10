@@ -1022,3 +1022,23 @@ def test_partial_bronze_write_is_not_committed_and_retry_recovers(spark_session,
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("passed = false").count() == 0
+def test_refresh_plan_rejects_incomplete_or_inconsistent_membership():
+    from refresh_state import SILVER_MARTS, TRANSFORM_VERSIONS, validate_plan_membership, verify_transform_versions
+    from gold_publication import GOLD_MARTS, MART_NAMES
+    release = "a" * 32
+    old = "b" * 32
+    snapshots = {source: source + "_snapshot" for source in SILVER_MARTS}
+    selected = ["adr_reference"]
+    plan = {"poll_id": "fixture", "versions": TRANSFORM_VERSIONS,
+            "snapshots": snapshots, "silver": selected, "gold": selected,
+            "gold_release_id": release, "gold_expected_head": old, "gold_expected_sequence": 1,
+            "gold_generations": {mart: release if mart in GOLD_MARTS["adr_reference"] else old
+                                 for mart in MART_NAMES}}
+    assert verify_transform_versions(plan) == plan
+    for changed in ({"snapshots": {}}, {"snapshots": {**snapshots, "adr_reference": " "}},
+                    {"gold": ["adr_reference", "adr_reference"]}, {"gold": []},
+                    {"silver": ["unknown"]}, {"gold_expected_sequence": True},
+                    {"gold_expected_head": None},
+                    {"gold_generations": {**plan["gold_generations"], "executive_metrics": old}}):
+        with pytest.raises(RuntimeError):
+            validate_plan_membership({**plan, **changed})
