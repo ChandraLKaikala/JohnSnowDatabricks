@@ -332,10 +332,18 @@ def validate(source, expected_input, candidate):
 
 
 def source_schema(rows):
+    """Track observed types and distinguish partial field absence from explicit null."""
     fields = defaultdict(set)
+    presence = Counter()
+    row_count = 0
     for row in rows:
+        row_count += 1
         for key, value in row.items():
             fields[key].add(type(value).__name__)
+            presence[key] += 1
+    for key, types in fields.items():
+        if presence[key] < row_count:
+            types.add("<missing>")
     return {key: sorted(types) for key, types in fields.items()}
 
 

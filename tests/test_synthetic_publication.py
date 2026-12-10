@@ -616,3 +616,10 @@ def test_local_reader_rejects_cross_source_generation(db):
     manifest["generations"] = json.dumps(ids)
     with pytest.raises(RuntimeError, match="mismatched synthetic generation"):
         publication.published_gold(db, manifest)
+
+def test_source_schema_distinguishes_partial_absence_from_null():
+    complete = [{"a": 1, "b": None}, {"a": 2, "b": "x"}]
+    partial = [{"a": 1, "b": None}, {"a": 2, "b": "x"}, {"a": 3}]
+    assert publication.source_schema(complete)["b"] == ["NoneType", "str"]
+    assert publication.source_schema(partial)["b"] == ["<missing>", "NoneType", "str"]
+    assert publication.source_schema(partial)["a"] == ["int"]
