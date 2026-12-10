@@ -34,3 +34,12 @@ The Jobs API reported these task execution seconds for three successful December
 | 785134983891756 | 55 | 19 | 21 | 28 | 102 |
 
 The median maintenance task took 102 seconds. For six daily runs out of seven, the new weekly window skips all table-level maintenance SQL. On Monday, Delta file metadata determines which tables are eligible for compaction. Synthetic tests verify the command decisions. Actual post-change Databricks timings require an authorized run, so the table above is a baseline only. [Databricks job runs](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277)
+
+### Fail-closed grant representation
+
+The reviewed release control denies authorization if the grant is absent or
+not a ProviderGrant, references are missing or not text, the effective and
+expiry values are not calendar dates, or the operations are not an immutable
+set of nonempty strings. The UTC half-open validity interval and required
+operation coverage remain in force. Regression tests use fabricated grants
+only; the checked-in provider grant remains unset and the schedule paused.

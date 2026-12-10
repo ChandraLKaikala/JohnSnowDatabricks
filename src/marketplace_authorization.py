@@ -35,15 +35,22 @@ PROVIDER_GRANT: ProviderGrant | None = None
 def marketplace_authorized(widgets):
     widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
     grant = PROVIDER_GRANT
+    if widgets.get("marketplace_use_authorized") != "true" or type(grant) is not ProviderGrant:
+        return False
+    references = (grant.reference, grant.agreement_version,
+                  grant.identity_scope_reference, grant.retention_terms_reference)
+    if not all(type(value) is str and value.strip() for value in references):
+        return False
+    # datetime is a date subclass, but a grant is expressed in UTC calendar dates.
+    if type(grant.effective_on) is not date or type(grant.expires_on) is not date:
+        return False
+    if (type(grant.permitted_operations) is not frozenset
+            or not all(type(operation) is str and operation.strip()
+                       for operation in grant.permitted_operations)):
+        return False
     today = datetime.now(timezone.utc).date()
     return (
-        widgets.get("marketplace_use_authorized") == "true"
-        and grant is not None
-        and bool(grant.reference.strip())
-        and bool(grant.agreement_version.strip())
-        and bool(grant.identity_scope_reference.strip())
-        and bool(grant.retention_terms_reference.strip())
-        and REQUIRED_JOB_OPERATIONS <= grant.permitted_operations
+        REQUIRED_JOB_OPERATIONS <= grant.permitted_operations
         and grant.listing_id == LISTING_ID
         and grant.workspace_id == WORKSPACE_ID
         and grant.effective_on <= today < grant.expires_on
