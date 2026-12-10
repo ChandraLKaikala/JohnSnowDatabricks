@@ -1,0 +1,5 @@
+# Physical maintenance and source preflight
+
+Maintenance now inventories the actual immutable Gold generation tables, not the logical consumer names. The notebook and manual read-only SQL agree on all 14 physical tables; the publication manifest and Ops audit logs are intentionally excluded. Exact owned names, distinct inventory entries, explicit booleans, timezone-aware maintenance windows, integer file/byte metadata, internally consistent empty-table metadata and stable Delta table IDs are required. Spark session configuration occurs only after the provider hold and maintenance window checks. Recheck table identity and compaction thresholds before mutations; this does not provide an atomic cross-table writer lock.
+
+Preflight validates all declared source identifiers and field contracts before opening tables, rejects ambiguous case-insensitive column names, and rejects impossible count evidence. The provider grant remains unset and schedules remain paused; no provider data was read, no logical snapshot deletion was added, and no live maintenance was performed. Physical maintenance still needs explicit consumer-retention approval and live acceptance.

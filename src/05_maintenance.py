@@ -28,8 +28,7 @@ if catalog != "workspace" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog
 BRONZE = f"{catalog}.drugsafety360_bronze"
 SILVER = f"{catalog}.drugsafety360_silver"
 GOLD = f"{catalog}.drugsafety360_gold"
-# Pin UTC so maintenance timestamps are reproducible across environments.
-spark.conf.set("spark.sql.session.timeZone", "UTC")
+# Configure Spark only after authorization and the maintenance-window check.
 
 # Cell 1 (continued): the full owned-table list, in Bronze -> Silver -> Gold
 # order. Ops tables (ingestion_log, quality_check_log) are append-only audit
@@ -42,13 +41,13 @@ TABLES = [
     f"{SILVER}.adr_reference_quarantine",
     f"{SILVER}.chemical_evidence_current",
     f"{SILVER}.narrative_labels_current",
-    f"{GOLD}.executive_metrics",
-    f"{GOLD}.product_reference_summary",
-    f"{GOLD}.product_reaction_associations",
-    f"{GOLD}.frequency_mix",
-    f"{GOLD}.source_flags_mix",
-    f"{GOLD}.chemical_evidence_summary",
-    f"{GOLD}.narrative_label_summary",
+    f"{GOLD}.executive_metrics_generations",
+    f"{GOLD}.product_reference_summary_generations",
+    f"{GOLD}.product_reaction_associations_generations",
+    f"{GOLD}.frequency_mix_generations",
+    f"{GOLD}.source_flags_mix_generations",
+    f"{GOLD}.chemical_evidence_summary_generations",
+    f"{GOLD}.narrative_label_summary_generations",
 ]
 
 # COMMAND ----------
@@ -68,28 +67,50 @@ SMALL_FILE_BYTES = 16 * 1024 * 1024
 
 
 def maintenance_due(now, forced):
+    if type(forced) is not bool or not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("Maintenance requires an aware timestamp and explicit boolean override")
     return forced or now.astimezone(ZoneInfo("America/Chicago")).weekday() == 0
 
 
+def owned_delta_detail(table_fqn):
+    detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
+    if (detail is None or detail["format"] != "delta"
+            or type(detail["numFiles"]) is not int or detail["numFiles"] < 0
+            or type(detail["sizeInBytes"]) is not int or detail["sizeInBytes"] < 0
+            or (detail["numFiles"] == 0 and detail["sizeInBytes"] != 0)
+            or not isinstance(detail["id"], str) or not detail["id"].strip()):
+        raise RuntimeError(f"Invalid owned Delta metadata for {table_fqn}")
+    return detail["id"], detail["numFiles"], detail["sizeInBytes"]
+
+
 def maintain_tables(tables, report_row_counts, consumer_retention_verified=False):
+    if type(report_row_counts) is not bool or type(consumer_retention_verified) is not bool:
+        raise ValueError("Maintenance flags must be explicit booleans")
+    tables = list(tables)
+    if not tables or any(not isinstance(table, str) or table not in TABLES for table in tables):
+        raise ValueError("Maintenance requires exact owned physical table names")
+    if len(tables) != len(set(tables)):
+        raise ValueError("Duplicate maintenance table")
     missing = [table for table in tables if not spark.catalog.tableExists(table)]
     if missing:
         raise RuntimeError(f"Maintenance incomplete: missing tables: {missing}")
+    metadata = {table: owned_delta_detail(table) for table in tables}
 
-    metadata = {}
-    for table_fqn in tables:
-        detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
-        if (detail is None or detail["format"] != "delta"
-                or detail["numFiles"] is None or detail["numFiles"] < 0
-                or detail["sizeInBytes"] is None or detail["sizeInBytes"] < 0):
-            raise RuntimeError(f"Invalid owned Delta metadata for {table_fqn}")
-        metadata[table_fqn] = (detail["numFiles"], detail["sizeInBytes"])
+    def recheck(table, identity):
+        current = owned_delta_detail(table)
+        if current[0] != identity:
+            raise RuntimeError(f"Owned Delta table identity changed: {table}")
+        return current
+
     optimized = vacuumed = 0
-    for table_fqn, (files, size_bytes) in metadata.items():
+    for table_fqn, (identity, files, size_bytes) in metadata.items():
         if files >= MIN_FILES_FOR_COMPACTION and size_bytes < files * SMALL_FILE_BYTES:
-            spark.sql(f"OPTIMIZE {table_fqn}")
-            optimized += 1
+            _, files_now, bytes_now = recheck(table_fqn, identity)
+            if files_now >= MIN_FILES_FOR_COMPACTION and bytes_now < files_now * SMALL_FILE_BYTES:
+                spark.sql(f"OPTIMIZE {table_fqn}")
+                optimized += 1
         if consumer_retention_verified:
+            recheck(table_fqn, identity)
             spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
             vacuumed += 1
         row_counts = (f" rows={spark.table(table_fqn).count():,}" if report_row_counts else "")
@@ -109,6 +130,7 @@ now = datetime.now(ZoneInfo("UTC"))
 if not marketplace_authorized(dbutils.widgets):
     print("Maintenance skipped: Marketplace data-use authorization is disabled.")
 elif maintenance_due(now, dbutils.widgets.get("run_maintenance_now") == "true"):
+    spark.conf.set("spark.sql.session.timeZone", "UTC")
     maintain_tables(TABLES, dbutils.widgets.get("report_row_counts") == "true",
                     dbutils.widgets.get("verified_consumer_retention") == "true")
 else:

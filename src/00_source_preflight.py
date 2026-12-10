@@ -33,16 +33,34 @@ EXPECTED = {
 
 # COMMAND ----------
 def verify_sources(spark, source_schema, expected, exact_counts=False):
+    import re
+    identifier = r"[A-Za-z_][A-Za-z0-9_]*"
+    if (not isinstance(source_schema, str)
+            or not re.fullmatch(identifier + r"(?:\." + identifier + r")?", source_schema)):
+        raise ValueError("Invalid source schema identifier")
+    if type(exact_counts) is not bool or not isinstance(expected, dict) or not expected:
+        raise ValueError("Expected a nonempty source contract and explicit count mode")
+    for source_name, required in expected.items():
+        if (not isinstance(source_name, str) or not re.fullmatch(identifier, source_name)
+                or not isinstance(required, (list, tuple)) or not required
+                or any(not isinstance(name, str) or not re.fullmatch(identifier, name) for name in required)
+                or len({name.casefold() for name in required}) != len(required)):
+            raise ValueError("Invalid source field contract")
     prepared = []
     for source_name, required in expected.items():
         table_name = f"{source_schema}.{source_name}"
         frame = spark.table(table_name)
+        if (any(not isinstance(name, str) or not name.strip() for name in frame.columns)
+                or len({name.casefold() for name in frame.columns}) != len(frame.columns)):
+            raise RuntimeError(f"{table_name}: ambiguous source columns")
         missing = sorted(set(required) - set(frame.columns))
         if missing:
             raise RuntimeError(f"{table_name}: missing required columns: {missing}")
         prepared.append((table_name, frame))
     for table_name, frame in prepared:
         count = frame.count() if exact_counts else frame.limit(1).count()
+        if type(count) is not int or count < 0 or (not exact_counts and count > 1):
+            raise RuntimeError(f"{table_name}: invalid source count evidence")
         if count == 0:
             raise RuntimeError(f"{table_name}: empty source; stop before writing downstream")
         rows = f"{count:,}" if exact_counts else "nonempty (exact count not requested)"

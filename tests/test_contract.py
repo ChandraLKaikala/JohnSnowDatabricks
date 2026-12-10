@@ -193,8 +193,8 @@ def test_maintenance_notebook_only_touches_owned_tables():
     assert "careflow360" not in maintenance.lower()
     assert "retail_" not in maintenance
     sql = (ROOT / "sql/maintenance.sql").read_text()
-    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.executive_metrics" in sql
-    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.narrative_label_summary" in sql
+    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.executive_metrics_generations" in sql
+    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.narrative_label_summary_generations" in sql
     statements = [line.strip() for line in sql.splitlines()
                   if line.strip() and not line.lstrip().startswith("--")]
     assert len(statements) == 14 and all(line.startswith("DESCRIBE DETAIL ") for line in statements)
