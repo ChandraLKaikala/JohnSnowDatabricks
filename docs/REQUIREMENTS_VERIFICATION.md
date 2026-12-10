@@ -36,3 +36,6 @@
 | D41, D53 | The synthetic draft separates activation time from the last successful source check and surfaces publication identity and quality checks. |
 | D42, D45, D46, D58 | Synthetic change metrics count duplicate additions/removals and detect correlated label combinations even when each field distribution is unchanged. Quality retains missing terminology counts and overlapping quarantine reasons. Frequency distributions are included in change metadata. |
 | D43, D44, D49, D50 | Both generated publication paths record exact added and removed row occurrences per source, and classify matched ADR, chemical and generated narrative identity groups as value or multiplicity changes. Legacy narrative rows without a key remain unpaired. The local HTML report filters ADR detail by product and active substance. The existing Databricks draft remains pinned with its prior ADR detail queries; native filters and any approved provider expansion remain open. |
+
+### SQLite read integrity
+Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.

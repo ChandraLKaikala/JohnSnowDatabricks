@@ -540,3 +540,21 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_local_reader_rejects_missing_pointer_with_retained_history(db):
+    publication.publish(db, publication.fixture("baseline"))
+    with db:
+        db.execute("DELETE FROM active")
+    with pytest.raises(RuntimeError, match="pointer is missing"):
+        publication.published_gold(db)
+
+
+def test_local_reader_rejects_cross_source_generation(db):
+    publication.publish(db, publication.fixture("baseline"))
+    manifest = dict(publication.active_manifest(db))
+    ids = json.loads(manifest["generations"])
+    ids["adr"], ids["chemical"] = ids["chemical"], ids["adr"]
+    manifest["generations"] = json.dumps(ids)
+    with pytest.raises(RuntimeError, match="mismatched synthetic generation"):
+        publication.published_gold(db, manifest)
