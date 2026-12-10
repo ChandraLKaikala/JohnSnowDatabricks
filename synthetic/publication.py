@@ -22,6 +22,12 @@ MARTS = {
     "narrative": ("narrative_label_summary",),
 }
 VERSIONS = {source: "1" for source in MARTS}
+SCENARIOS = ("baseline", "label-change", "chemical-change", "all-source-baseline", "all-source-change")
+SOURCE_KEYS = {
+    "adr": ("product", "substance", "reaction"),
+    "chemical": ("chemical", "disease"),
+    "narrative": ("annotation_id",),
+}
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS generations (
@@ -65,11 +71,16 @@ def fixture(scenario):
     ]
     chem = [dict(chemical="C1", disease="D1", annotated="Direct", verified="Direct", ambiguous=False)]
     narr = [dict(relation="Personal", description="Example classification", ambiguous=False)]
-    if scenario == "label-change":
+    if scenario in {"label-change", "all-source-change"}:
         adr[0].update(term="Preferred A, revised", frequency="Rare")
         adr[1].update(reaction="Reaction C", term="Preferred C", pt="102")
-    if scenario == "chemical-change":
+    if scenario in {"chemical-change", "all-source-change"}:
         chem.append(dict(chemical="C2", disease="D1", annotated="Direct", verified="Possible", ambiguous=False))
+    if scenario in {"all-source-baseline", "all-source-change"}:
+        narr[0]["annotation_id"] = "fixture-annotation-1"
+    if scenario == "all-source-change":
+        chem[0]["verified"] = "Possible"
+        narr[0]["description"] = "Revised generated classification"
     return {"adr": adr, "chemical": chem, "narrative": narr}
 
 
@@ -149,6 +160,39 @@ def build_marts(source, silver):
         ),
         "frequency_mix": grouped(rows, ("frequency",), count),
         "source_flags_mix": grouped(rows, ("warning", "trial", "postmarketing"), count),
+    }
+
+
+
+def record_changes(source, before, after):
+    """Reconcile exact row occurrences and compare only known identity groups."""
+    key = SOURCE_KEYS[source]
+
+    def identity_groups(rows):
+        return groups([row for row in rows if all(row.get(field) not in (None, "") for field in key)], key)
+
+    old_rows, new_rows = Counter(map(encode, before)), Counter(map(encode, after))
+    old_groups, new_groups = identity_groups(before), identity_groups(after)
+    revised = []
+    for identity in sorted(old_groups.keys() & new_groups.keys(), key=encode):
+        old = Counter(map(encode, old_groups[identity]))
+        new = Counter(map(encode, new_groups[identity]))
+        if old != new:
+            revised.append({
+                "key": dict(zip(key, identity)),
+                "before_count": old.total(),
+                "after_count": new.total(),
+                "change": "values" if old.keys() != new.keys() else "multiplicity",
+            })
+    return {
+        "before_rows": len(before),
+        "after_rows": len(after),
+        "added_rows": (new_rows - old_rows).total(),
+        "removed_rows": (old_rows - new_rows).total(),
+        "identity_fields": list(key),
+        "before_rows_without_identity": len(before) - sum(map(len, old_groups.values())),
+        "after_rows_without_identity": len(after) - sum(map(len, new_groups.values())),
+        "revised_groups": revised,
     }
 
 
@@ -329,17 +373,22 @@ def publish_staged(db, sources, versions, poll_id, drift):
             db.execute("INSERT INTO generations VALUES(?,?,?,?,?,?)",
                        (next_ids[source], source, signature, versions[source], encode(silver), encode(gold)))
 
-    if next_ids == active_ids:
-        with db:
-            db.execute("UPDATE observations SET status='unchanged' WHERE id=?", (poll_id,))
-        return {"manifest": baseline["id"], "recomputed": [], "published": False}
-
     checks = {source: validate(source, rows, generation(db, next_ids[source]))
               for source, rows in sources.items()}
-    before = (json.loads(generation(db, active_ids["adr"])["silver_rows"])["current"]
-              if "adr" in active_ids else [])
-    after = json.loads(generation(db, next_ids["adr"])["silver_rows"])["current"]
-    changes = change_summary(before, after)
+    if next_ids == active_ids:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if active_manifest(db)["id"] != baseline["id"]:
+                raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
+            db.execute("UPDATE observations SET status='unchanged' WHERE id=?", (poll_id,))
+        return {"manifest": baseline["id"], "recomputed": [], "published": False}
+    before = {source: json.loads(generation(db, version)["silver_rows"])["current"]
+              for source, version in active_ids.items()}
+    after = {source: json.loads(generation(db, version)["silver_rows"])["current"]
+             for source, version in next_ids.items()}
+    changes = change_summary(before.get("adr", []), after["adr"])
+    changes["source_changes"] = {source: record_changes(source, before.get(source, []), rows)
+                                 for source, rows in after.items()}
     changes["transform_versions"] = versions
     changes["schema_drift"] = drift
     new_manifest = uuid.uuid4().hex
@@ -359,7 +408,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
             "published": True}
 
 
-def render_dashboard(db):
+def render_dashboard(db, *, product=None, substance=None):
     manifest = active_manifest(db)
     if manifest is None:
         raise ValueError("Publish a synthetic fixture before rendering the dashboard.")
@@ -368,10 +417,19 @@ def render_dashboard(db):
          "schema": json.loads(row["schemas"]), "detail": json.loads(row["detail"])}
         for row in db.execute("SELECT * FROM observations ORDER BY rowid DESC LIMIT 10")
     ]
+    changes = json.loads(manifest["changes"])
+    all_details = typed_changes(changes)
+    adr_details = [
+        row for row in all_details
+        if (not product or row["product"].casefold() == product.casefold())
+        and (not substance or row["substance"].casefold() == substance.casefold())
+    ]
+    filters = {"product": product, "substance": substance}
+    control = render_adr_filters(all_details, adr_details, filters)
     sections = [("Source lineage", json.loads(manifest["generations"])),
                 ("Recent source checks and schema changes", observations),
                 ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
-                ("Association and label changes", json.loads(manifest["changes"])),
+                ("Source changes", changes.get("source_changes", {})),
                 ("Publication quality history", [
                     {"manifest": row["id"], "published_at_utc": row["published_at"],
                      "checks": json.loads(row["checks"])}
@@ -388,19 +446,72 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1
 section{background:white;border:1px solid #c7d9df;border-radius:.5rem;padding:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 <h1>DrugSafety360 synthetic change explorer</h1>"""
             f"<p>Active publication {escape(manifest['id'])} · {escape(manifest['published_at'])} UTC</p>"
-            f"<main>{cards}</main></html>")
+            f"<main>{control}{cards}</main></html>")
+
+
+
+def render_adr_filters(all_details, selected_details, filters):
+    def options(field):
+        values = sorted({row[field] for row in all_details}, key=str.casefold)
+        listed = [{"label": value, "value": value} for value in values]
+        requested = filters[field]
+        if requested and not any(row["value"].casefold() == requested.casefold() for row in listed):
+            listed.append({"label": requested, "value": requested})
+        return "".join(
+            f'<option value="{escape(row["value"])}"'
+            + (" selected" if requested and row["value"].casefold() == requested.casefold() else "")
+            + f'>{escape(row["label"])}</option>'
+            for row in listed
+        )
+
+    payload = json.dumps(all_details).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
+    selected = escape(json.dumps(selected_details, indent=2))
+    return (
+        '<section><h2>ADR association changes</h2><p>'
+        '<label for="adr-product">Product</label> '
+        '<select id="adr-product"><option value="">All products</option>'
+        f'{options("product")}</select> '
+        '<label for="adr-substance">Active substance</label> '
+        '<select id="adr-substance"><option value="">All substances</option>'
+        f'{options("substance")}</select></p>'
+        f'<p><output id="adr-count" aria-live="polite">{len(selected_details)} matching changes</output></p>'
+        f'<pre id="adr-details">{selected}</pre>'
+        f'<script type="application/json" id="adr-data">{payload}</script>'
+        """<script>
+        const details = JSON.parse(document.getElementById("adr-data").textContent);
+        const product = document.getElementById("adr-product");
+        const substance = document.getElementById("adr-substance");
+        const output = document.getElementById("adr-details");
+        const count = document.getElementById("adr-count");
+        function filterDetails() {
+            const selected = details.filter(row =>
+                (!product.value || row.product.toLowerCase() === product.value.toLowerCase()) &&
+                (!substance.value || row.substance.toLowerCase() === substance.value.toLowerCase())
+            );
+            output.textContent = JSON.stringify(selected, null, 2);
+            count.textContent = `${selected.length} matching changes`;
+        }
+        product.addEventListener("change", filterDetails);
+        substance.addEventListener("change", filterDetails);
+        </script></section>"""
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
-    parser.add_argument("--scenario", required=True, choices=("baseline", "label-change", "chemical-change"))
+    parser.add_argument("--scenario", required=True, choices=SCENARIOS)
     parser.add_argument("--dashboard", type=Path, help="Optional HTML summary of the latest successful publication")
+    parser.add_argument("--product", help="Exact product filter for ADR change details")
+    parser.add_argument("--substance", help="Exact active substance filter for ADR change details")
     args = parser.parse_args()
+    if (args.product or args.substance) and not args.dashboard:
+        parser.error("ADR detail filters require --dashboard")
     with closing(connect(args.database)) as db:
         print(json.dumps(publish(db, fixture(args.scenario))))
         if args.dashboard:
-            args.dashboard.write_text(render_dashboard(db), encoding="utf-8")
+            args.dashboard.write_text(render_dashboard(db, product=args.product, substance=args.substance),
+                                      encoding="utf-8")
 
 
 if __name__ == "__main__":

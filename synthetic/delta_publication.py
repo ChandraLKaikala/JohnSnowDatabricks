@@ -6,14 +6,13 @@ import json
 from uuid import uuid4
 
 from synthetic.publication import (
-    VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
-    normalize, source_schema, typed_changes, validate,
+    SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
+    normalize, record_changes, source_schema, typed_changes, validate,
 )
 
 SCHEMA_NAME = "workspace.drugsafety360_synthetic"
 GENERATIONS = f"{SCHEMA_NAME}.source_generations"
 STATE = f"{SCHEMA_NAME}.publication_state"
-SCENARIOS = ("baseline", "label-change", "chemical-change")
 
 
 def literal(value):
@@ -316,20 +315,32 @@ class DeltaPublication:
             checks = {source: validate(source, rows, candidates[source])
                       for source, rows in sources.items()}
             if not rebuilt and "change_details" in previous:
+                if self.active_manifest()[0] != previous_id:
+                    raise RuntimeError("Synthetic publication baseline changed during validation.")
                 outcome = "repaired" if repaired else "unchanged"
-                self.finish_attempt(attempt, outcome, previous_id, {**report, "repaired": repaired})
+                affected = self.finish_attempt(attempt, outcome, previous_id, {**report, "repaired": repaired})
+                if affected != 1:
+                    raise RuntimeError("Synthetic unchanged attempt receipt was already finalized.")
                 return outcome, previous_id
 
-            previous_adr = (
-                json.loads(self.generation(previous["generations"]["adr"])["silver_rows"])["current"]
-                if previous_id else []
-            )
-            current_adr = json.loads(candidates["adr"]["silver_rows"])["current"]
+            current = {source: json.loads(candidate["silver_rows"])["current"]
+                       for source, candidate in candidates.items()}
             previous_schemas = previous.get("schemas", {})
-            if not rebuilt:
+            if rebuilt:
+                prior = {}
+                for source, version in previous.get("generations", {}).items():
+                    prior[source] = (
+                        current[source] if version == generations[source]
+                        else json.loads(self.generation(version)["silver_rows"])["current"]
+                    )
+                changes = change_summary(prior.get("adr", []), current["adr"])
+                changes["source_changes"] = {
+                    source: record_changes(source, prior.get(source, []), rows)
+                    for source, rows in current.items()
+                }
+            else:
                 report["migrated_from"] = previous_id
-            changes = (change_summary(previous_adr, current_adr) if rebuilt
-                       else previous.get("changes") or change_summary([], current_adr))
+                changes = previous.get("changes") or change_summary([], current["adr"])
             manifest = {
                 **report,
                 "generations": generations,

@@ -13,6 +13,24 @@ python -m synthetic.publication --database "$output/reference.sqlite" --scenario
 
 The first run builds all seven marts. The changed fixture rebuilds only ADR Silver and Gold, records one added and one removed product/reaction association, and reports label and terminology changes. The final run leaves the active publication unchanged and records a new source check. The `chemical-change` scenario independently checks chemical-only recomputation from a baseline. Open the generated HTML to view the active manifest, source and schema checks, snapshot reconciliation, and quality history.
 
+To exercise comparisons across all three generated sources, publish
+`all-source-baseline` followed by `all-source-change`. Both publication
+paths record added and removed row occurrences independently for ADR,
+chemical and narrative data. Revised groups use exact normalized record
+combinations. The identity fields are product/substance/reaction for ADR,
+chemical/disease for chemical annotations and explicit fixture annotation
+IDs for named narrative examples. Older narrative rows without those IDs
+still report additions or removals without guessing which records were
+modified. Revision groups and added or removed occurrences measure
+different properties and should not be added together.
+
+The local HTML report includes exact product and active-substance filters
+for ADR change detail. Choose values in the report or set its initial
+selection with `--product 'Example A' --substance 'Compound A' --dashboard
+path.html`. The source totals describe the full pinned publication. The
+existing Databricks draft and its release ID are unchanged by the local
+filter.
+
 A source fingerprint preserves row multiplicity. Each source has a transformation version. A change to either rebuilds that source's output only. Every candidate is reconciled against its Silver rows and the grouped Gold outputs before activation. Readers pin one publication manifest and ignore staged artifacts. The tests inject a partial-write failure and then rerun the same input. They also verify that a second reader continues to see the last successful publication until validation completes.
 
 ## Run the isolated Databricks Delta version
