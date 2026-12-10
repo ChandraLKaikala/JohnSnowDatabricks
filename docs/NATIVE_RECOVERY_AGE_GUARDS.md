@@ -1,0 +1,5 @@
+# Native recovery and age evidence
+
+Active and rollback manifests reject duplicate JSON keys and malformed generation maps. Immutable generation rows require all five string fields. A stale-receipt page is validated before any receipt mutation, and changed-source comparison rejects a cross-source historical generation.
+
+The synthetic-only read-only preview accepts minimum_age_hours=24..168. It requires the generation to exist in a retained Delta time-travel snapshot, excludes every retained manifest reference, blocks when an open or unreadable attempt exists, and rejects invalid candidate IDs. Missing historical evidence fails closed. See [Delta time travel syntax](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-qry-select-table-reference). This does not certify continuous age after manual deletion/reinsertion, and it is not a deletion operation or a lock. A reviewed maintenance window, provider authorization (for provider data), separate retention decision and native acceptance are still needed. No historical data was deleted.

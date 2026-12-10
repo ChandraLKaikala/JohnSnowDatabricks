@@ -663,11 +663,12 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
         versions = {}
         for name, rows in sources.items():
             silver = publication.normalize(name, rows)
-            version = scenario + "-" + name
-            candidates[version] = {"source": name, "fingerprint": publication.fingerprint(rows),
-                                  "transform_version": publication.VERSIONS[name],
-                                  "silver_rows": publication.encode(silver),
-                                  "gold_rows": publication.encode(publication.build_marts(name, silver))}
+            candidate = {"source": name, "fingerprint": publication.fingerprint(rows),
+                         "transform_version": publication.VERSIONS[name],
+                         "silver_rows": publication.encode(silver),
+                         "gold_rows": publication.encode(publication.build_marts(name, silver))}
+            version = publication.fingerprint([candidate])
+            candidates[version] = candidate
             versions[name] = version
         return {"scenario": scenario, "generations": versions,
                 "schemas": {name: publication.source_schema(rows) for name, rows in sources.items()}}
