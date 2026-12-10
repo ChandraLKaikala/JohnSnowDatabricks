@@ -275,13 +275,11 @@ class DeltaPublication:
         return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
 
     def unreferenced_generations(self, *, limit=25):
-        """Preview candidates without modifying the generation table or history."""
+        """Preview candidates only after validating retained manifest metadata."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Select 1 to 100 preview candidates.")
         self.active_manifest()
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
-        # Evaluate integrity and references in one read snapshot. A malformed
-        # historical manifest must never make a referenced generation look unused.
         rows = self.run_sql(f"""
             WITH manifests AS (
                 SELECT id, from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
@@ -290,92 +288,7 @@ class DeltaPublication:
                 SELECT count(*) AS n FROM manifests
                 WHERE refs IS NULL OR size(refs) <> {len(VERSIONS)}
                    OR array_sort(map_keys(refs)) <> array({expected_sources})
-                   OR exists(map_values(refs), value -> value IS NULL OR NOT value RLIKE '^[0-9a-f]{{64}}
-
-    def publish(self, scenario, *, fail_before_activation=False):
-        if scenario not in SCENARIOS:
-            raise ValueError("Select one of the built-in synthetic scenarios.")
-        attempt = uuid4().hex
-        previous_id, previous = self.active_manifest()
-        sources = fixture(scenario)
-        contracts = {
-            source: (fingerprint(records), VERSIONS[source])
-            for source, records in sources.items()
-        }
-        generations = dict(previous.get("generations", {}))
-        schemas = {source: source_schema(records) for source, records in sources.items()}
-        rebuilt = []
-        report = {"scenario": scenario, "rebuilt": rebuilt, "previous_id": previous_id}
-        self.start_attempt(attempt, previous_id, report)
-        try:
-            candidates = {}
-            repaired = []
-            for source, records in sources.items():
-                if tuple(previous.get("contracts", {}).get(source, ())) != contracts[source]:
-                    generations[source] = self.stage(source, records)
-                    rebuilt.append(source)
-                try:
-                    candidates[source] = self.generation(generations[source])
-                except MissingGeneration:
-                    restored = self.stage(source, records)
-                    if restored != generations[source]:
-                        raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
-                    candidates[source] = self.generation(restored)
-                    repaired.append(source)
-            for source, candidate in candidates.items():
-                if (candidate["source"] != source
-                        or (candidate["fingerprint"], candidate["transform_version"]) != contracts[source]):
-                    raise RuntimeError(f"Synthetic generation contract mismatch for {source}.")
-            checks = {source: validate(source, rows, candidates[source])
-                      for source, rows in sources.items()}
-            if not rebuilt and "change_details" in previous:
-                if self.active_manifest()[0] != previous_id:
-                    raise RuntimeError("Synthetic publication baseline changed during validation.")
-                outcome = "repaired" if repaired else "unchanged"
-                affected = self.finish_attempt(attempt, outcome, previous_id, {**report, "repaired": repaired})
-                if affected != 1:
-                    raise RuntimeError("Synthetic unchanged attempt receipt was already finalized.")
-                return outcome, previous_id
-
-            current = {source: json.loads(candidate["silver_rows"])["current"]
-                       for source, candidate in candidates.items()}
-            previous_schemas = previous.get("schemas", {})
-            if rebuilt:
-                prior = {}
-                for source, version in previous.get("generations", {}).items():
-                    prior[source] = (
-                        current[source] if version == generations[source]
-                        else json.loads(self.generation(version)["silver_rows"])["current"]
-                    )
-                changes = change_summary(prior.get("adr", []), current["adr"])
-                changes["source_changes"] = {
-                    source: record_changes(source, prior.get(source, []), rows)
-                    for source, rows in current.items()
-                }
-            else:
-                report["migrated_from"] = previous_id
-                changes = previous.get("changes") or change_summary([], current["adr"])
-            manifest = {
-                **report,
-                "generations": generations,
-                "checks": checks,
-                "changes": changes,
-                "change_details": typed_changes(changes),
-                "contracts": contracts,
-                "schemas": schemas,
-                "schema_fingerprints": {source: fingerprint([schema]) for source, schema in schemas.items()},
-                "changed_schemas": [
-                    source for source in previous_schemas if schemas[source] != previous_schemas[source]
-                ],
-            }
-            manifest_id = uuid4().hex
-            if fail_before_activation:
-                raise RuntimeError("Injected synthetic publication failure before activation.")
-        except Exception:
-            self.finish_attempt(attempt, "failed", previous_id, report)
-            raise
-        return self.commit_publication(attempt, previous_id, manifest_id, manifest, report)
-)
+                   OR exists(map_values(refs), value -> value IS NULL OR NOT value RLIKE '^[0-9a-f]{{64}}$')
             ), duplicates AS (
                 SELECT count(*) AS n FROM (SELECT id FROM manifests GROUP BY id HAVING count(*) <> 1)
             ), referenced AS (
