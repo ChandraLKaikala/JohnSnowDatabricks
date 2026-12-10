@@ -5,6 +5,7 @@ intercepts saveAsTable / CREATE SCHEMA; therefore it tests transformations, not
 Delta transactions, Marketplace permissions, or Databricks bundle deployment.
 """
 import os
+import json
 from pathlib import Path
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
@@ -69,6 +70,25 @@ class _Runtime:
         name = command[len(prefix):]
         assert name.startswith("workspace.drugsafety360_"), name
         self.created_schemas.append(name)
+
+
+
+TEST_GOLD = "workspace.drugsafety360_gold"
+
+
+def _candidate(runtime, mart):
+    from gold_publication import candidate_mart
+    from refresh_state import latest_state
+
+    _, plan = latest_state(runtime, "workspace.drugsafety360_ops")
+    return candidate_mart(runtime, TEST_GOLD, plan, mart)
+
+
+def _published(runtime, mart):
+    from gold_publication import published_mart, read_head
+
+    head = read_head(runtime, TEST_GOLD)
+    return published_mart(runtime, TEST_GOLD, mart, head["release_id"])
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -247,7 +267,32 @@ def _fresh_runtime(spark, monkeypatch):
     runtime = _Runtime(spark)
     _add_sources(runtime)
 
+    import gold_publication
+
     original_mode = DataFrameWriter.mode
+    original_option = DataFrameWriter.option
+    generation_transactions = set()
+
+    def _record_option(self, key, value):
+        if key == "txnAppId":
+            self._synthetic_generation = value
+        return original_option(self, key, value)
+
+    def _merge(spark_runtime, gold, plan):
+        table = f"{gold}.{gold_publication.MANIFEST}"
+        active = gold_publication.read_head(spark_runtime, gold)
+        if (active["release_id"] if active else None) != plan["gold_expected_head"]:
+            raise RuntimeError("Gold publication was superseded.")
+        values = (plan["gold_release_id"], plan["gold_expected_sequence"] + 1,
+                  json.dumps(plan["gold_generations"]), plan["poll_id"])
+        frame = spark.createDataFrame([("active", "slot", *values), ("release", values[0], *values)],
+                                      "kind string, id string, release_id string, sequence long,"
+                                      "generations string, poll_id string")
+        if table in runtime.tables:
+            frame = frame.unionByName(runtime.tables[table].where("kind = 'release'"))
+        runtime.tables[table] = frame
+
+    monkeypatch.setattr(gold_publication, "atomic_merge", _merge)
 
     def _record_mode(self, save_mode):
         self._synthetic_save_mode = save_mode.lower()
@@ -256,6 +301,9 @@ def _fresh_runtime(spark, monkeypatch):
     def _save_to_synthetic_catalog(self, name, **kwargs):
         assert name.startswith("workspace.drugsafety360_"), f"Unexpected write: {name}"
         mode = getattr(self, "_synthetic_save_mode", "error")
+        transaction = getattr(self, "_synthetic_generation", None)
+        if transaction in generation_transactions:
+            return
         # Collect to remove lazy lineage. This is the only mock: actual Spark
         # expressions, groupBy, joins, filters and aggregates execute normally.
         rows = self._df.collect()
@@ -267,7 +315,10 @@ def _fresh_runtime(spark, monkeypatch):
         else:
             assert mode in ("append", "overwrite"), (name, mode)
             runtime.tables[name] = frame
+        if transaction:
+            generation_transactions.add(transaction)
 
+    monkeypatch.setattr(DataFrameWriter, "option", _record_option)
     monkeypatch.setattr(DataFrameWriter, "mode", _record_mode)
     monkeypatch.setattr(DataFrameWriter, "saveAsTable", _save_to_synthetic_catalog)
     return runtime
@@ -307,7 +358,7 @@ def _run_end_to_end_sweep(runtime, spark):
         assert chem.first()["verified_relation"] == "No Relation"
 
         _execute_notebook("03_gold_analytics.py", runtime)
-        gold = runtime.table("workspace.drugsafety360_gold.executive_metrics")
+        gold = _candidate(runtime, "executive_metrics")
         row = gold.first()
         assert row["reference_rows"] == 3
         assert row["distinct_products"] == 2
@@ -315,9 +366,11 @@ def _run_end_to_end_sweep(runtime, spark):
         for mart in ("product_reference_summary", "product_reaction_associations",
                      "frequency_mix", "source_flags_mix", "chemical_evidence_summary",
                      "narrative_label_summary"):
-            assert runtime.table("workspace.drugsafety360_gold." + mart).count() >= 1
+            assert _candidate(runtime, mart).count() >= 1
 
         _execute_notebook("04_quality_gate.py", runtime)
+        from gold_publication import read_head, published_mart
+        original_release = read_head(runtime, TEST_GOLD)["release_id"]
         quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
         assert quality.count() >= 6
         assert quality.where("passed = false").count() == 0
@@ -343,17 +396,21 @@ def _run_end_to_end_sweep(runtime, spark):
             name: runtime.table(name) for name in (
                 "workspace.drugsafety360_silver.chemical_evidence_current",
                 "workspace.drugsafety360_silver.narrative_labels_current",
-                "workspace.drugsafety360_gold.chemical_evidence_summary",
-                "workspace.drugsafety360_gold.narrative_label_summary",
+                "workspace.drugsafety360_gold.chemical_evidence_summary_generations",
+                "workspace.drugsafety360_gold.narrative_label_summary_generations",
             )
         }
         _execute_notebook("02_silver_standardize.py", runtime)
         _execute_notebook("03_gold_analytics.py", runtime)
         assert all(runtime.table(name) is before for name, before in unaffected.items())
-        updated = runtime.table("workspace.drugsafety360_gold.executive_metrics").first()
+        updated = _candidate(runtime, "executive_metrics").first()
         assert updated["reference_rows"] == 4  # 5 source records less 1 quarantined
         assert updated["distinct_products"] == 3
+        assert _published(runtime, "executive_metrics").first()["reference_rows"] == 3
         _execute_notebook("04_quality_gate.py", runtime)
+        assert _published(runtime, "executive_metrics").first()["reference_rows"] == 4
+        pinned = published_mart(runtime, TEST_GOLD, "executive_metrics", original_release)
+        assert pinned.first()["reference_rows"] == 3
         quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
         assert quality.count() >= 12
         assert quality.where("passed = false").count() == 0
@@ -404,7 +461,7 @@ def _run_end_to_end_sweep(runtime, spark):
         assert len(ids) == 1 and ids[0] != "UNCOMMITTED_ORPHAN"
         _execute_notebook("03_gold_analytics.py", runtime)
         _execute_notebook("04_quality_gate.py", runtime)
-        assert runtime.table("workspace.drugsafety360_gold.executive_metrics").first()["reference_rows"] == 4
+        assert _candidate(runtime, "executive_metrics").first()["reference_rows"] == 4
 
         # A same-size Silver table with the WRONG snapshot ID must fail.
         silver_name = "workspace.drugsafety360_silver.adr_reference_current"
@@ -417,7 +474,7 @@ def _run_end_to_end_sweep(runtime, spark):
 
         # Fault injection: if one Gold mart is truncated, the quality Job MUST
         # record failed checks before raising, not give a false passing result.
-        frequency_name = "workspace.drugsafety360_gold.frequency_mix"
+        frequency_name = "workspace.drugsafety360_gold.frequency_mix_generations"
         frequency_before = runtime.table(frequency_name)
         runtime.tables[frequency_name] = frequency_before.where("frequency_category != 'Common'")
         with pytest.raises(RuntimeError, match="gold_frequency_mix_matches_silver"):
@@ -493,14 +550,14 @@ def test_silver_quarantines_invalid_rows_and_never_copies_patient_text(spark_ses
 @pytest.mark.integration
 def test_gold_marts_reconcile_to_silver(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "gold")
-    row = runtime.table("workspace.drugsafety360_gold.executive_metrics").first()
+    row = _candidate(runtime, "executive_metrics").first()
     assert row["reference_rows"] == 3
     assert row["distinct_products"] == 2
     assert row["class_warning_rows"] == 1
     for mart in ("product_reference_summary", "product_reaction_associations",
                  "frequency_mix", "source_flags_mix", "chemical_evidence_summary",
                  "narrative_label_summary"):
-        assert runtime.table("workspace.drugsafety360_gold." + mart).count() >= 1
+        assert _candidate(runtime, mart).count() >= 1
 
 
 @pytest.mark.integration
@@ -538,7 +595,7 @@ def test_changed_snapshot_appends_new_bronze_version_and_refreshes_gold(spark_se
     assert new_log.select("poll_run_id").distinct().count() == 2
     _execute_notebook("02_silver_standardize.py", runtime)
     _execute_notebook("03_gold_analytics.py", runtime)
-    updated = runtime.table("workspace.drugsafety360_gold.executive_metrics").first()
+    updated = _candidate(runtime, "executive_metrics").first()
     assert updated["reference_rows"] == 4  # 5 source records less 1 quarantined
     assert updated["distinct_products"] == 3
 
@@ -604,6 +661,7 @@ def test_silver_ignores_uncommitted_orphan_snapshot(spark_session, monkeypatch):
     ids = [r[0] for r in accepted.select("source_snapshot_id").distinct().collect()]
     assert len(ids) == 1 and ids[0] != "UNCOMMITTED_ORPHAN"
     # The informational orphan check must NOT fail the gate.
+    _execute_notebook("03_gold_analytics.py", runtime)
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where(
@@ -625,13 +683,15 @@ def test_quality_gate_fails_on_wrong_snapshot_and_truncated_gold(spark_session, 
     runtime.tables[silver_name] = original_silver
     # Fault injection: one truncated Gold mart must record failed checks
     # before raising, not give a false passing result.
-    frequency_name = "workspace.drugsafety360_gold.frequency_mix"
+    frequency_name = "workspace.drugsafety360_gold.frequency_mix_generations"
     frequency_before = runtime.table(frequency_name)
     runtime.tables[frequency_name] = frequency_before.where("frequency_category != 'Common'")
     with pytest.raises(RuntimeError, match="gold_frequency_mix_matches_silver"):
         _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("passed = false").count() >= 1
+    from gold_publication import read_head
+    assert read_head(runtime, TEST_GOLD) is None
 
 
 @pytest.mark.integration
@@ -653,7 +713,7 @@ def test_refresh_skips_unchanged_and_repairs_incomplete_downstream(spark_session
 
     # Simulate a partial downstream failure between refresh intent and quality.
     # The same source IDs on the next poll must not cause a skip.
-    frequency = "workspace.drugsafety360_gold.frequency_mix"
+    frequency = "workspace.drugsafety360_gold.frequency_mix_generations"
     runtime.tables[frequency] = preserved[frequency].where("frequency_category != 'Common'")
     _execute_notebook("01_bronze_ingest.py", runtime)
     _execute_notebook("02_silver_standardize.py", runtime)
@@ -662,7 +722,7 @@ def test_refresh_skips_unchanged_and_repairs_incomplete_downstream(spark_session
     assert status == "started"
     assert recovery["snapshots"] == plan["snapshots"]
     assert set(recovery["gold"]) == set(recovery["silver"]) == set(recovery["snapshots"])
-    assert runtime.table(frequency).where("frequency_category = 'Common'").count() == 1
+    assert _candidate(runtime, "frequency_mix").where("frequency_category = 'Common'").count() == 1
     _execute_notebook("04_quality_gate.py", runtime)
     assert latest_state(runtime, "workspace.drugsafety360_ops")[0] == "succeeded"
 
@@ -670,7 +730,13 @@ def test_refresh_skips_unchanged_and_repairs_incomplete_downstream(spark_session
 def test_transform_version_changes_only_the_affected_layer(monkeypatch):
     import refresh_state
 
+    import gold_publication
+
     runtime = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: True))
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: {
+        "release_id": "a" * 32, "sequence": 1,
+        "generations": {mart: "a" * 32 for mart in gold_publication.MART_NAMES},
+    })
     snapshots = {name: f"{name}_snapshot" for name in refresh_state.SILVER_MARTS}
     previous = refresh_state.refresh_plan(runtime, "workspace", "first", snapshots, None)
     versions = {name: values.copy() for name, values in refresh_state.TRANSFORM_VERSIONS.items()}
@@ -690,3 +756,22 @@ def test_gold_and_quality_reject_a_stale_silver_transform_plan(monkeypatch):
         refresh_state.started_plan(None, "ops")
     with pytest.raises(RuntimeError, match="Transformation versions changed"):
         refresh_state.plan_for_quality(None, "ops", "poll")
+
+
+@pytest.mark.integration
+def test_refresh_state_sequence_supersedes_timestamps_and_rejects_duplicate_head(spark_session):
+    from refresh_state import latest_state
+
+    runtime = _Runtime(spark_session)
+    table = "workspace.drugsafety360_ops.refresh_state"
+    fields = "poll_id string, status string, plan string, event_sequence long, timestamp_text string"
+    state = spark_session.createDataFrame(
+        [("old", "succeeded", '{"sequence":1}', 1, "2027-01-01 01:00:00"),
+         ("new", "started", '{"sequence":2}', 2, "2026-01-01 01:00:00")],
+        fields,
+    ).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
+    runtime.tables[table] = state
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"sequence": 2})
+    runtime.tables[table] = state.unionByName(state.where("event_sequence = 2"))
+    with pytest.raises(RuntimeError, match="Conflicting"):
+        latest_state(runtime, "workspace.drugsafety360_ops")

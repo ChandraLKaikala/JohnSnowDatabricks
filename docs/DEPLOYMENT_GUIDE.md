@@ -90,3 +90,17 @@ CI checks Python syntax and configuration, and exercises notebook transformation
 The source explorer is preserved as `dashboards/jsl_source_explorer.json`. It queries the three provider tables directly. The plain JSON filename preserves the definition without registering another Workspace dashboard on Git pull.
 
 Before using the reference to recreate a preview, confirm the Marketplace terms, intended viewers' access to the source, and the dashboard's SQL warehouse permissions. Validate each chart and its interpretation before considering publication.
+
+
+## Versioned Gold rollout after provider authorization
+
+The paused bundle includes the Gold publication path. Before re-enabling the
+job, review the grant for staged private copies, previous validated releases,
+retention and named reader access. The first authorized run creates the
+typed generation tables and validates all seven marts before activating a
+release. Existing dashboard queries continue reading their current legacy
+tables at this point. Validate a pinned release with
+[`sql/read_pinned_gold_release.sql`](../sql/read_pinned_gold_release.sql) and
+record the selected release ID before moving any consumer. The legacy
+maintenance task leaves the new generation tables untouched pending a
+provider-aligned retention policy.

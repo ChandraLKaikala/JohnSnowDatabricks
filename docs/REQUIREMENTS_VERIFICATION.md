@@ -7,7 +7,7 @@
 | D08, D59 | Both targets pause the existing daily trigger and default the operator flag to false. The independent grant check rejects absent, expired, not-yet-effective, and mismatched grants, even if the operator sets the flag to true. |
 | D09 | The installed listing and workspace are identified in the release control. The provider has not answered the written request. Exact agreement/version, effective dates, allowed retention, and disclosure terms remain unverified. |
 | D10, D48 | Synthetic code accepts generated fixture scenarios and uses only the reserved synthetic schema. The draft uses only that schema. Association changes represent historical reference records and cannot establish incidence, causality or patient risk. |
-| D24, D25 | Generated-data Gold uses atomic validated publication and immutable candidates. The paused provider workflow still uses separate Gold table writes. A live compatible cutover and retention design remain pending the applicable grant. |
+| D24, D25 | The production bundle now has typed Gold generation staging and a single validated manifest transaction. A generated-data warehouse rehearsal activated two releases, retained the first for a pinned reader, and rejected a stale writer. Existing provider tables and readers stay frozen through the hold. The first provider-backed release, licensed retention, dashboard switching and live provider validation remain pending the applicable grant. |
 | D52 | The synthetic draft and all queries were verified with the current identity, without publishing or granting access. Viewer role and warehouse sharing require separate verification before publication. |
 
 ## Recovery and validation
@@ -18,7 +18,7 @@
 | D13 | Provider snapshot mutation between discovery, comparison, and persistence has not been verified. A synthetic version-pinned source integration is still needed. |
 | D15, D16, D32 | Synthetic releases retain schema fingerprints and detect required-field removal. Local tests distinguish dates, decimals, Unicode sequences and nulls in canonical fingerprinting. The licensed source schema and serverless hashing evolution remain unverified. |
 | D17, D29, D31, D33 | CI enforces source/layer transformation fingerprints. Synthetic Delta validates all seven marts, including reused candidates; a warehouse test previously recovered a successful commit after an injected lost acknowledgement. |
-| D18 | Licensed refresh state still sorts by timestamp with deterministic tie-break fields. A separately persisted sequence requires a compatibility-tested migration. |
+| D18 | New refresh state appends carry a single-writer sequence and reject duplicate head sequences. Older entries lacking a sequence retain the prior timestamp fallback. Sequence and tie handling are tested with generated Spark frames; provider execution remains paused. |
 | D20, D21, D27 | Synthetic recovery reconstructs a missing generation from the exact fixture and transform contract, and rejects corrupted or duplicate generation IDs. A damaged generation is not rewritten. Licensed partial downstream recovery still rebuilds conservatively. |
 | D28, D34 | Synthetic rollback requires one previously published manifest and revalidates its immutable generations before activating a new pointer. Duplicate pointers and missing manifests fail closed. Automated duplicate-pointer repair remains deferred. |
 | D30, D38 | The Delta merge checks the expected pointer and open receipt. On December 10, 2026, two synthetic publishers raced from the same prior pointer on the existing warehouse. Exactly one won; an independent reader still saw the prior active pointer and all seven marts while both staged. The label-change publication was restored at manifest `7603b299d05040db916ce9ada1c76e5e`. |
@@ -31,7 +31,7 @@
 
 | IDs | Evidence and remaining work |
 | --- | --- |
-| D37, D54 | The generated benchmark accepts up to 8,000 input rows per scenario. A local 8,000-row replay observed about 0.13 seconds for the baseline and 0.03 seconds unchanged. These are SQLite measurements, not Databricks or maintenance benchmarks. |
+| D37, D54 | The local generated runner accepts up to 8,000 input rows. A separate isolated SQL warehouse test staged 8,400 generated records across seven typed Delta tables in 6.12 seconds and activated the first pointer in 4.28 seconds. One generated mart took 0.71 seconds for file metadata, 1.83 seconds for compaction, and 4.56 seconds for VACUUM dry run. These are single-run wall-clock samples on the existing warehouse, with no provider data. The ephemeral test schema was removed. |
 | D39, D40 | Generated scenarios include terminology changes and duplicate/multiplicity tests. The isolated native workflow runs manually on the existing warehouse. |
 | D41, D53 | The synthetic draft separates activation time from the last successful source check and surfaces publication identity and quality checks. |
 | D42, D45, D46, D58 | Synthetic change metrics count duplicate additions/removals and detect correlated label combinations even when each field distribution is unchanged. Quality retains missing terminology counts and overlapping quarantine reasons. Frequency distributions are included in change metadata. |

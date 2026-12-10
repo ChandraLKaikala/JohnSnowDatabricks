@@ -58,3 +58,13 @@ Bronze metadata `_snapshot_id`, `_captured_at`, `_record_hash`, `_source_table` 
 7. `narrative_label_summary`: relation category/ambiguity → annotation rows.
 
 These outputs are **not** adverse-event rate tables or real-time patient monitoring facts.
+
+
+### Versioned Gold storage contract
+
+Each typed `<mart>_generations` table keeps the existing mart columns and adds
+`_publication_generation_id`. The `publication_manifest` control table stores
+the seven generation IDs for each release and one active slot. Consumers
+select a specific release ID from the control table, then reuse it for every
+mart. These objects start empty and are created only by an authorized run.
+The existing unversioned mart tables and dashboard remain preserved.

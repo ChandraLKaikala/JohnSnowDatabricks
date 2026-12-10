@@ -9,6 +9,7 @@
 import re
 from pyspark.sql import functions as F
 from refresh_state import plan_for_quality, record_state
+from gold_publication import activate_validated, candidate_mart
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
 from marketplace_authorization import require_marketplace_authorization
@@ -196,7 +197,7 @@ record("committed_poll_complete_flag", observed_flag_rows, poll_flags_good)
 # aggregation and compared to the Gold table as a full row multiset in BOTH
 # directions (exceptAll), so any label, grouping or value difference fails.
 def mart_mismatches(mart_name, recomputed):
-    gold_table = spark.table(f"{GOLD}.{mart_name}")
+    gold_table = candidate_mart(spark, GOLD, plan, mart_name)
     return (recomputed.exceptAll(gold_table).count()
             + gold_table.exceptAll(recomputed).count())
 
@@ -204,7 +205,7 @@ adr_silver = spark.table(f"{SILVER}.adr_reference_current")
 chem_silver = spark.table(f"{SILVER}.chemical_evidence_current")
 narr_silver = spark.table(f"{SILVER}.narrative_labels_current")
 
-metrics = spark.table(f"{GOLD}.executive_metrics")
+metrics = candidate_mart(spark, GOLD, plan, "executive_metrics")
 metric_count = metrics.count()
 record("single_executive_metrics_row", metric_count, metric_count == 1)
 if metric_count == 1:
@@ -296,5 +297,6 @@ schema = StructType([
 failures = [name for name, _, ok in checks if not ok]
 if failures:
     raise RuntimeError(f"DrugSafety360 quality gate FAILED: {failures}")
+activate_validated(spark, GOLD, plan)
 record_state(spark, OPS, "succeeded", plan)
 print(f"Quality gate passed: {len(checks)} technical checks.")

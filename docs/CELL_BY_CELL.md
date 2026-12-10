@@ -174,3 +174,13 @@ The source preflight, Bronze, Silver, Gold and quality notebooks all require `ma
 8. Show Maintenance and its output. Then show the deployed `dev` job's daily midnight America/Chicago schedule and distinguish manual and scheduled runs in the history.
 
 See `docs/DEPLOYMENT_GUIDE.md` for detailed commands and `docs/TROUBLESHOOTING.md` for failure modes.
+
+
+### Gold publication and the quality boundary
+
+Gold cell 1 uses the Silver intent to pin immutable candidate generations.
+Cells 2–4 append only the marts selected for the new release. The existing
+published generation IDs stay readable during staging. Quality cell 3
+reconciles all seven planned generations. Cell 4 writes its quality evidence
+before atomically committing the validated release and head pointer. If
+quality fails, a reader can continue using its previous pinned release.
