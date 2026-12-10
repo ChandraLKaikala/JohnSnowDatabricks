@@ -20,6 +20,19 @@ TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749
                       'gold': '3c238b3a3800bfa1535913e57365babdd848190587a5e4713c8704e6fe2faa53'}}
 
 
+def parse_state(row):
+    if row["status"] not in {"started", "succeeded"}:
+        raise RuntimeError("Invalid refresh state status.")
+    try:
+        plan = json.loads(row["plan"])
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Invalid refresh state plan.") from exc
+    if (not isinstance(plan, dict) or not isinstance(row["poll_id"], str)
+            or not row["poll_id"].strip() or plan.get("poll_id") != row["poll_id"]):
+        raise RuntimeError("Refresh state poll identity does not match its plan.")
+    return row["status"], plan
+
+
 def latest_state(spark, ops):
     name = f"{ops}.refresh_state"
     if not spark.catalog.tableExists(name):
@@ -28,7 +41,7 @@ def latest_state(spark, ops):
     legacy_order = [F.desc("observed_at"), F.desc("status"), F.desc("poll_id")]
     if "event_sequence" not in state.columns:
         row = state.orderBy(*legacy_order).first()
-        return (row["status"], json.loads(row["plan"])) if row else None
+        return parse_state(row) if row else None
 
     latest = state.orderBy(F.desc_nulls_last("event_sequence"), *legacy_order).limit(2).collect()
     if not latest:
@@ -37,7 +50,9 @@ def latest_state(spark, ops):
     if (len(latest) == 2 and row["event_sequence"] is not None
             and latest[1]["event_sequence"] == row["event_sequence"]):
         raise RuntimeError("Conflicting DrugSafety360 refresh-state sequences.")
-    return row["status"], json.loads(row["plan"])
+    if row["event_sequence"] is not None and row["event_sequence"] < 1:
+        raise RuntimeError("Invalid refresh state sequence.")
+    return parse_state(row)
 
 
 def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior):
