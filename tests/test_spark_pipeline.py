@@ -791,12 +791,12 @@ def test_refresh_state_sequence_supersedes_timestamps_and_rejects_duplicate_head
     table = "workspace.drugsafety360_ops.refresh_state"
     fields = "poll_id string, status string, plan string, event_sequence long, timestamp_text string"
     state = spark_session.createDataFrame(
-        [("old", "succeeded", '{"sequence":1}', 1, "2027-01-01 01:00:00"),
-         ("new", "started", '{"sequence":2}', 2, "2026-01-01 01:00:00")],
+        [("old", "succeeded", '{"sequence":1,"poll_id":"old"}', 1, "2027-01-01 01:00:00"),
+         ("new", "started", '{"sequence":2,"poll_id":"new"}', 2, "2026-01-01 01:00:00")],
         fields,
     ).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
     runtime.tables[table] = state
-    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"sequence": 2})
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"sequence": 2, "poll_id": "new"})
     runtime.tables[table] = state.unionByName(state.where("event_sequence = 2"))
     with pytest.raises(RuntimeError, match="Conflicting"):
         latest_state(runtime, "workspace.drugsafety360_ops")
@@ -882,3 +882,12 @@ def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session
     )
     with pytest.raises(RuntimeError, match="active pointer is missing"):
         gold_publication.read_head(runtime, TEST_GOLD)
+
+def test_refresh_state_rejects_inconsistent_identity_and_status():
+    from refresh_state import parse_state
+    row = {"status":"started", "poll_id":"poll", "plan":'{"poll_id":"poll"}'}
+    assert parse_state(row) == ("started", {"poll_id":"poll"})
+    for changed in ({"status":"unknown"}, {"plan":"null"}, {"plan":"{"},
+                    {"plan":'{"poll_id":"other"}'}, {"poll_id":""}):
+        with pytest.raises(RuntimeError):
+            parse_state({**row, **changed})
