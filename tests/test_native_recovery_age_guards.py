@@ -45,7 +45,8 @@ def test_age_preview_requires_retained_snapshot_and_valid_age(monkeypatch):
     assert publisher.unreferenced_generations(minimum_age_hours=48) == ["a"*64]
     assert "TIMESTAMP AS OF current_timestamp() - INTERVAL 48 HOURS" in calls[0]
     assert "LEFT ANTI JOIN referenced" in calls[0]
-    assert "status')='started'" in calls[0]
+    assert "status') NOT IN" in calls[0]
+    assert "generation.gold_rows = old.gold_rows" in calls[0]
     for age in (True, 23, 169, "48"):
         with pytest.raises(ValueError, match="preview age"):
             publisher.unreferenced_generations(minimum_age_hours=age)
