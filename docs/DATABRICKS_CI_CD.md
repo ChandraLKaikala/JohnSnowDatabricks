@@ -28,7 +28,8 @@ The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnS
 ## Free Edition and release checks
 
 The workflow checks reachable Git history and the checkout for credentials
-with a checksum-pinned scanner. Credential values, findings, and reports
+with a checksum-pinned scanner. The deployment also verifies the
+Databricks CLI release checksum before it receives workspace credentials. Credential values, findings, and reports
 stay out of GitHub Actions logs and artifacts. A detected match stops the
 workflow for local redacted review. The dependency audit checks the resolved
 test packages against public advisories.
@@ -51,6 +52,22 @@ retries still apply to eligible task errors. Timeout retry is disabled.
 When Databricks reports a timeout, inspect the failed task and its recovery
 state before resuming. The deployment smoke check verifies the live job and
 task deadlines and timeout retry settings.
+
+## Delta migration acceptance
+
+CI uses temporary generated Delta tables to verify a clean install, repeat
+setup, an additive column, a legacy reader projection, an incompatible
+writer rejection, version restore, and recovery from a partial publication.
+Capture the Delta version and verify the existing readers and writers before
+an incompatible production change. Approve the migration with a tested
+recovery path for the affected tables. Pause or coordinate affected writers
+before a state-changing restore. Reverting the Git commit only rolls back
+source files and resource settings.
+
+Use a dedicated GitHub environment with an explicit `main` branch rule.
+Give its deployment identity access to the bound bundle state and resources
+it manages. The Jobs API authentication check proves access to the workspace.
+Review effective workspace roles and grants separately.
 
 ## Plan and recovery
 
