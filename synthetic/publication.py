@@ -216,7 +216,7 @@ def typed_changes(changes):
         *(details("revised", entry["association"], field,
                   observed(values["before"]), observed(values["after"]))
           for entry in changes["label_or_terminology_changes"]
-          for field, values in entry["values"].items()),
+          for field, values in sorted(entry["values"].items())),
     ]
 
 
