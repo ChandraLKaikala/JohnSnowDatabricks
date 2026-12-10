@@ -129,3 +129,15 @@ maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
 Then run `databricks bundle plan -t dev`. The adopted `dev` schedule stays paused at midnight America/Chicago pending a documented grant. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+
+## Live job execution contract
+
+The post-deployment read-only smoke check compares the bound job with the
+resolved bundle configuration: exact unique task keys, dependency edges,
+run conditions, job and task timeouts, explicit retry counts, timeout retry
+policy, queue enablement, and maximum concurrent runs. A mismatch fails the
+release check rather than reporting success. The provider authorization
+flag must remain false by default; the schedule remains paused. These checks
+do not start any job, prove account-wide quota availability, or replace a full
+Databricks workflow acceptance run. Offline regression tests are in
+`.github/test_databricks_release_check.py`.

@@ -116,17 +116,46 @@ def databricks_get(kind, identity):
 
 
 def check_job_timeouts(live, expected, resource):
-    job_timeout = expected.get("timeout_seconds", 0)
-    if live.get("timeout_seconds", 0) != job_timeout:
+    """Reject drift in the bound job's execution contract, not just its schedule."""
+    if live.get("timeout_seconds", 0) != expected.get("timeout_seconds", 0):
         sys.exit(f"Live job timeout differs from the deployment target: {resource}")
-    live_tasks = {task["task_key"]: task for task in live["tasks"]}
-    for task in expected["tasks"]:
-        key = task["task_key"]
-        actual = live_tasks.get(key)
-        if actual is None or actual.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
+    if "max_concurrent_runs" in expected and live.get("max_concurrent_runs") != expected["max_concurrent_runs"]:
+        sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
+    if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
+        sys.exit(f"Live job queue differs from the deployment target: {resource}")
+
+    def index_tasks(settings):
+        tasks = settings["tasks"]
+        indexed = {task["task_key"]: task for task in tasks}
+        if len(indexed) != len(tasks):
+            sys.exit(f"Duplicate task keys in job execution contract: {resource}")
+        return indexed
+
+    actual_tasks, expected_tasks = index_tasks(live), index_tasks(expected)
+    if actual_tasks.keys() != expected_tasks.keys():
+        sys.exit(f"Live task graph or timeout contract differs from the deployment target: {resource}")
+
+    def dependencies(task):
+        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
+
+    for key, task in expected_tasks.items():
+        actual = actual_tasks[key]
+        if dependencies(actual) != dependencies(task) or actual.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS"):
+            sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
+        if actual.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
         if actual.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
+        if "max_retries" in task and actual.get("max_retries") != task["max_retries"]:
+            sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
+    # The provider job's explicit authorization flag is part of its safety contract.
+    expected_flags = [p.get("default") for p in expected.get("parameters", [])
+                      if p.get("name") == "marketplace_use_authorized"]
+    if expected_flags:
+        actual_flags = [p.get("default") for p in live.get("parameters", [])
+                        if p.get("name") == "marketplace_use_authorized"]
+        if expected_flags != ["false"] or actual_flags != ["false"]:
+            sys.exit(f"Provider authorization must default to false: {resource}")
 
 
 def smoke_check(summary, config):
