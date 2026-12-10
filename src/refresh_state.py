@@ -17,8 +17,13 @@ GOLD_MARTS = {
     "chemical_annotations": ("chemical_evidence_summary",),
     "narrative_labels": ("narrative_label_summary",),
 }
-# Bump the source and layer affected whenever a transformation changes.
-TRANSFORM_VERSIONS = {name: {"silver": "1", "gold": "1"} for name in SILVER_MARTS}
+# CI verifies each transformation's AST fingerprint against these identifiers.
+TRANSFORM_VERSIONS = {'adr_reference': {'silver': '9fa63f9821edd0c84e1871c3829f6402c82306740ecfdbe069d6a0f6ef8c9c84',
+                   'gold': '285fd75c56ec3c895bbde2ecf801de4586955388d8fb1b9c2fd1d212a22d3b55'},
+ 'chemical_annotations': {'silver': 'a0dbbf885ce1f57a4fe58a3670ee34a93baeb977da92ab3469a3dc385af9096b',
+                          'gold': 'd39f2d210f366acd76c194079b06f8a9e0c4fcfbe1c2757290acb313a8e4e49a'},
+ 'narrative_labels': {'silver': '12dca380f675ded4e33dfd787bf18e4823461d5c3fa62e1778d2c6e27bb615f2',
+                      'gold': '64f72a50c5a1f01ff23686964d03f3e308c43184c4997a7db938f02980b3777c'}}
 
 
 def latest_state(spark, ops):
@@ -67,7 +72,7 @@ def started_plan(spark, ops):
 
 
 def verify_transform_versions(plan):
-    if plan["versions"] != TRANSFORM_VERSIONS:
+    if plan.get("versions") != TRANSFORM_VERSIONS:
         raise RuntimeError(
             "Transformation versions changed after Silver planning. Rerun Silver before Gold and quality."
         )

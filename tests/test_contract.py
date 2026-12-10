@@ -204,3 +204,35 @@ def test_maintenance_notebook_only_touches_owned_tables():
     statements = [line.strip() for line in sql.splitlines()]
     assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 14
     assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
+
+
+def test_transform_contract_versions_match_each_source_and_layer():
+    """Fail CI when a transformation changes without refreshing its contract ID."""
+    import hashlib
+
+    sources = ("adr_reference", "chemical_annotations", "narrative_labels")
+    layers = {
+        "silver": ("02_silver_standardize.py", {"latest", "clean", "publish"}),
+        "gold": ("03_gold_analytics.py", {"publish"}),
+    }
+    state = ast.parse((ROOT / "src/refresh_state.py").read_text())
+    assignment = next(
+        node for node in state.body if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "TRANSFORM_VERSIONS"
+                for target in node.targets)
+    )
+    recorded = ast.literal_eval(assignment.value)
+    expected = {source: {} for source in sources}
+    for layer, (file_name, helper_names) in layers.items():
+        notebook = ast.parse((ROOT / "src" / file_name).read_text())
+        helpers = [node for node in notebook.body
+                   if isinstance(node, ast.FunctionDef) and node.name in helper_names]
+        assert {node.name for node in helpers} == helper_names
+        for source in sources:
+            condition = ast.parse(f'{source!r} in plan[{layer!r}]', mode="eval").body
+            body = [item for node in notebook.body if isinstance(node, ast.If)
+                    and ast.dump(node.test) == ast.dump(condition) for item in node.body]
+            assert body, (source, layer)
+            tree = ast.Module(body=[*helpers, *body], type_ignores=[])
+            expected[source][layer] = hashlib.sha256(ast.dump(tree).encode()).hexdigest()
+    assert recorded == expected, f"Refresh TRANSFORM_VERSIONS with {expected!r}"
