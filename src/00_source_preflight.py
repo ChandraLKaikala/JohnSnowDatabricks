@@ -29,19 +29,28 @@ EXPECTED = {
 
 # COMMAND ----------
 # MAGIC %md
-# MAGIC **Cell 2:** Verify that every expected table can be read and the required field names have not changed. Count rows to catch unexpectedly empty shares. This does **not** validate clinical meaning.
+# MAGIC **Cell 2:** Verify that every expected table can be read and the required field names have not changed. Check nonempty shares using a bounded existence query by default; exact counts are optional. This does **not** validate clinical meaning.
 
 # COMMAND ----------
-for source_name, required in EXPECTED.items():
-    table_name = f"{SOURCE_SCHEMA}.{source_name}"
-    frame = spark.table(table_name)
-    missing = sorted(set(required) - set(frame.columns))
-    if missing:
-        raise RuntimeError(f"{table_name}: missing required columns: {missing}")
-    count = frame.count()
-    if count == 0:
-        raise RuntimeError(f"{table_name}: empty source; stop before writing downstream")
-    print(f"OK: {table_name}, rows={count:,}, columns={len(frame.columns)}")
+def verify_sources(spark, source_schema, expected, exact_counts=False):
+    prepared = []
+    for source_name, required in expected.items():
+        table_name = f"{source_schema}.{source_name}"
+        frame = spark.table(table_name)
+        missing = sorted(set(required) - set(frame.columns))
+        if missing:
+            raise RuntimeError(f"{table_name}: missing required columns: {missing}")
+        prepared.append((table_name, frame))
+    for table_name, frame in prepared:
+        count = frame.count() if exact_counts else frame.limit(1).count()
+        if count == 0:
+            raise RuntimeError(f"{table_name}: empty source; stop before writing downstream")
+        rows = f"{count:,}" if exact_counts else "nonempty (exact count not requested)"
+        print(f"OK: {table_name}, rows={rows}, columns={len(frame.columns)}")
+
+
+dbutils.widgets.dropdown("report_exact_source_counts", "false", ["false", "true"])
+verify_sources(spark, SOURCE_SCHEMA, EXPECTED, dbutils.widgets.get("report_exact_source_counts") == "true")
 
 # COMMAND ----------
 # MAGIC %md
