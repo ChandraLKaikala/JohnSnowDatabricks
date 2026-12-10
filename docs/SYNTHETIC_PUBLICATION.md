@@ -75,12 +75,10 @@ Bundle sync excludes both the generated runner and the draft definition.
 The checked-in draft pins the same validated synthetic release across all
 three datasets. The attempts chart and last successful source check stop at
 the pinned release's committed receipt. A newer active publication does not
-change those results. To move the draft to another completed release, verify
-its published receipt, then run
-`python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id>`
+change those results. To move the draft to another completed release, run the read-only receipt preflight using your existing warehouse:
+`python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id> --warehouse-id <existing-warehouse-id>`
 from the repository root and review all three updated query predicates in the
-same Git change. SQL requires a successful publication receipt, so a failed
-candidate ID produces no dashboard rows.
+same Git change. The command refuses missing, duplicate, unpublished, or unverified releases before changing the draft. The dashboard SQL independently requires a published receipt.
 
 During recovery, replaying an older active manifest adds typed detail while
 reusing its validated generations. A missing generation is reconstructed only
