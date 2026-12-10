@@ -134,6 +134,28 @@ The query reads the fixed synthetic schema with an explicit release ID.
 Publication pointer changes cannot move that selection. Local Spark tests
 reconcile all seven typed outputs with the generated fixture outputs.
 
+To measure repeated readback on a selected Spark runtime, use an explicitly
+reviewed release whose seven marts all contain rows:
+
+```python
+from synthetic.readback_benchmark import benchmark_readback
+
+report = benchmark_readback(
+    lambda query, parameters: spark.sql(query, args=parameters).collect(),
+    reviewed_release_id,
+    runtime_reference=f"spark:{spark.version}",
+    repeats=3,
+)
+```
+
+The read-only benchmark returns one aggregate signature per mart and sample.
+It reports row counts, two deterministic checksums and wall-clock timings, and
+rejects a changed, empty or unavailable result. The timing includes result
+delivery and may include runtime warmup or caching. An existing SQL warehouse
+adapter can supply the same named parameter and use a `warehouse:<id>` reference.
+These measurements cover reads of generated data. They do not measure provider
+runtime, physical maintenance, or Databricks consumption units.
+
 ### Consistent release-pin updates
 
 The pin utility rejects non-string release identifiers, mixed existing

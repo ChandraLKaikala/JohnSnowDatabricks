@@ -32,6 +32,7 @@
 | IDs | Evidence and remaining work |
 | --- | --- |
 | D37, D54 | The local generated runner accepts up to 8,000 input rows. A separate isolated SQL warehouse test staged 8,400 generated records across seven typed Delta tables in 6.12 seconds and activated the first pointer in 4.28 seconds. One generated mart took 0.71 seconds for file metadata, 1.83 seconds for compaction, and 4.56 seconds for VACUUM dry run. These are single-run wall-clock samples on the existing warehouse, with no provider data. The ephemeral test schema was removed. |
+| D54 | The repeated typed readback benchmark times all seven synthetic marts from one reviewed release and rejects changed row counts or checksums. Generated local Spark tests exercise the exact SELECT statements. Latest Databricks-native readback and maintenance measurements remain pending. |
 | D39, D40 | Generated scenarios include terminology changes and duplicate/multiplicity tests. The isolated native workflow runs manually on the existing warehouse. |
 | D41, D53 | The synthetic draft separates activation time from the last successful source check and surfaces publication identity and quality checks. |
 | D42, D45, D46, D58 | Synthetic change metrics count duplicate additions/removals and detect correlated label combinations even when each field distribution is unchanged. Quality retains missing terminology counts and overlapping quarantine reasons. Frequency distributions are included in change metadata. |
