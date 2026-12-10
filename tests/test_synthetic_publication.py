@@ -540,3 +540,17 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_dashboard_limits_publication_history_without_deleting_evidence(db):
+    publication.publish(db, publication.fixture("baseline"))
+    active = publication.active_manifest(db)
+    with db:
+        for index in range(25):
+            db.execute("INSERT INTO manifests(id,generations,checks,changes) VALUES(?,?,?,?)",
+                       (f"history-entry-{index:02}", active["generations"], active["checks"], active["changes"]))
+    page = publication.render_dashboard(db)
+    assert "Publication quality history (latest 20)" in page
+    assert "history-entry-24" in page and "history-entry-05" in page
+    assert "history-entry-04" not in page
+    assert db.execute("SELECT count(*) FROM manifests").fetchone()[0] == 26

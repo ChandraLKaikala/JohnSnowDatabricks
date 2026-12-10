@@ -430,10 +430,10 @@ def render_dashboard(db, *, product=None, substance=None):
                 ("Recent source checks and schema changes", observations),
                 ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
                 ("Source changes", changes.get("source_changes", {})),
-                ("Publication quality history", [
+                ("Publication quality history (latest 20)", [
                     {"manifest": row["id"], "published_at_utc": row["published_at"],
                      "checks": json.loads(row["checks"])}
-                    for row in db.execute("SELECT * FROM manifests ORDER BY rowid DESC")
+                    for row in db.execute("SELECT id,published_at,checks FROM manifests ORDER BY rowid DESC LIMIT 20")
                 ]),
                 ("Published Gold counts", {mart: len(rows) for mart, rows in published_gold(db, manifest).items()})]
     cards = "".join(f"<section><h2>{escape(title)}</h2><pre>{escape(json.dumps(data, indent=2))}</pre></section>"
