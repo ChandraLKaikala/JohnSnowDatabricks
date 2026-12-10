@@ -540,3 +540,15 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_native_rollback_rejects_duplicate_successful_receipts(monkeypatch):
+    calls = []
+    def query(sql):
+        calls.append(sql)
+        return [["{}"], ["{}"]]
+    publisher = delta_publication.DeltaPublication(query)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
+    with pytest.raises(RuntimeError, match="previously published synthetic manifest"):
+        publisher.rollback("ambiguous")
+    assert len(calls) == 1 and "JOIN" in calls[0] and "LIMIT 2" in calls[0]
