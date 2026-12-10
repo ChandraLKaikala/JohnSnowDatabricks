@@ -191,7 +191,7 @@ def test_maintenance_window_and_file_threshold():
         commands.append(sql)
         if sql.startswith("DESCRIBE DETAIL "):
             files, size = table_sizes[sql.removeprefix("DESCRIBE DETAIL ")]
-            return SimpleNamespace(first=lambda: {"numFiles": files, "sizeInBytes": size})
+            return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files, "sizeInBytes": size})
 
     runtime = SimpleNamespace(conf=SimpleNamespace(set=lambda *_: None), sql=command,
                               catalog=SimpleNamespace(tableExists=table_sizes.__contains__))
@@ -209,6 +209,9 @@ def test_maintenance_window_and_file_threshold():
     assert not commands
 
     notebook["maintain_tables"](table_sizes, False)
+    assert not [cmd for cmd in commands if cmd.startswith("VACUUM ")]
+    commands.clear()
+    notebook["maintain_tables"](table_sizes, False, consumer_retention_verified=True)
     assert [cmd for cmd in commands if cmd.startswith("OPTIMIZE ")] == [
         "OPTIMIZE workspace.drugsafety360_bronze.small_files"
     ]
@@ -791,12 +794,12 @@ def test_refresh_state_sequence_supersedes_timestamps_and_rejects_duplicate_head
     table = "workspace.drugsafety360_ops.refresh_state"
     fields = "poll_id string, status string, plan string, event_sequence long, timestamp_text string"
     state = spark_session.createDataFrame(
-        [("old", "succeeded", '{"sequence":1}', 1, "2027-01-01 01:00:00"),
-         ("new", "started", '{"sequence":2}', 2, "2026-01-01 01:00:00")],
+        [("old", "succeeded", '{"sequence":1,"poll_id":"old"}', 1, "2027-01-01 01:00:00"),
+         ("new", "started", '{"sequence":2,"poll_id":"new"}', 2, "2026-01-01 01:00:00")],
         fields,
     ).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
     runtime.tables[table] = state
-    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"sequence": 2})
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"sequence": 2, "poll_id": "new"})
     runtime.tables[table] = state.unionByName(state.where("event_sequence = 2"))
     with pytest.raises(RuntimeError, match="Conflicting"):
         latest_state(runtime, "workspace.drugsafety360_ops")
@@ -886,6 +889,7 @@ def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session
     with pytest.raises(RuntimeError, match="active pointer is missing"):
         gold_publication.read_head(runtime, TEST_GOLD)
 
+
 @pytest.mark.integration
 def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "bronze")
@@ -896,3 +900,84 @@ def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_sessi
         _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(table) is before
     assert runtime.table("workspace.drugsafety360_ops.ingestion_log").where("poll_complete = false").count() == 1
+
+
+@pytest.mark.integration
+def test_quality_rejects_same_count_silver_hash_substitution(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    table = "workspace.drugsafety360_silver.adr_reference_current"
+    runtime.tables[table] = runtime.table(table).withColumn(
+        "source_record_hash", F.lit("substituted_hash"))
+    with pytest.raises(RuntimeError, match="bronze_silver_adr_reference_hash_mismatch"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert runtime.table("workspace.drugsafety360_ops.quality_check_log").where(
+        "check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = false").count() == 1
+
+
+def test_native_manifest_rejects_non_object_and_duplicate_json_keys():
+    import gold_publication as gp
+    generations = {mart: "a"*32 for mart in gp.MART_NAMES}
+    row = {"release_id":"a"*32, "sequence":1, "poll_id":"poll",
+           "generations":json.dumps(generations)}
+    assert gp.parse_manifest(row)["generations"] == generations
+    for payload in ("null", "[]", "{", json.dumps(generations)[:-1] + ',"executive_metrics":"' + "b"*32 + '"}'):
+        with pytest.raises(RuntimeError, match="invalid generation"):
+            gp.parse_manifest({**row, "generations":payload})
+
+
+@pytest.mark.integration
+def test_native_gold_active_pointer_requires_matching_receipt(spark_session):
+    import gold_publication as gp
+    runtime = _Runtime(spark_session)
+    table = f"{TEST_GOLD}.{gp.MANIFEST}"
+    identifier = "a"*32
+    payload = json.dumps({mart: identifier for mart in gp.MART_NAMES})
+    fields = "kind string, id string, release_id string, sequence long, generations string, poll_id string"
+    active = ("active", "slot", identifier, 1, payload, "poll")
+    for rows in ([active], [active, ("release", identifier, identifier, 1, payload, "different")]):
+        runtime.tables[table] = spark_session.createDataFrame(rows, fields)
+        with pytest.raises(RuntimeError, match="matching immutable release receipt"):
+            gp.read_head(runtime, TEST_GOLD)
+    runtime.tables[table] = spark_session.createDataFrame(
+        [active, ("release", identifier, identifier, 1, payload, "poll")], fields)
+    assert gp.read_head(runtime, TEST_GOLD)["release_id"] == identifier
+
+
+def test_refresh_state_rejects_inconsistent_identity_and_status():
+    from refresh_state import parse_state
+    row = {"status":"started", "poll_id":"poll", "plan":'{"poll_id":"poll"}'}
+    assert parse_state(row) == ("started", {"poll_id":"poll"})
+    for changed in ({"status":"unknown"}, {"plan":"null"}, {"plan":"{"},
+                    {"plan":'{"poll_id":"other"}'}, {"poll_id":""}):
+        with pytest.raises(RuntimeError):
+            parse_state({**row, **changed})
+
+
+@pytest.mark.integration
+def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log_table = "workspace.drugsafety360_ops.ingestion_log"
+    log = runtime.table(log_table)
+    malformed = (log.withColumn("poll_run_id", F.lit("FAILED_COMPLETE"))
+                 .withColumn("status", F.lit("failed"))
+                 .withColumn("poll_complete", F.lit(True))
+                 .withColumn("checked_at", F.current_timestamp()))
+    runtime.tables[log_table] = malformed
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("02_silver_standardize.py", runtime)
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("04_quality_gate.py", runtime)
+
+
+@pytest.mark.integration
+def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    other_id = log.where("source_name = 'chemical_annotations'").first()["snapshot_id"]
+    name = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    frame = runtime.table(name)
+    orphan = frame.limit(1).withColumn("_snapshot_id", F.lit(other_id))
+    runtime.tables[name] = frame.unionByName(orphan)
+    _execute_notebook("04_quality_gate.py", runtime)
+    quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1

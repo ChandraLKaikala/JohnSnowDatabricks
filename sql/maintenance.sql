@@ -3,6 +3,8 @@
 -- workspace.drugsafety360_*, retaining 7 days of history. Housekeeping
 -- only: no rows, schemas, snapshot IDs or quality results change. Never run
 -- against the Marketplace source catalog or any other project's tables.
+-- Provider authorization is mandatory. Verify all pinned readers, rollback windows and
+-- concurrent writers before any VACUUM; the notebook skips physical cleanup by default.
 -- Run after a successful Bronze -> Silver -> Gold -> Quality job run, or run
 -- src/05_maintenance.py as the job's maintenance task instead.
 

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS active (
 
 def fixture(scenario):
     """Generate reference labels locally. No external input or workspace credentials."""
+    if scenario not in SCENARIOS:
+        raise ValueError("Select one of the built-in synthetic scenarios.")
     adr = [
         dict(product="Example A", substance="Compound A", reaction="Reaction A",
              term="Preferred A", pt="100", soc="200", frequency="Common",
@@ -92,7 +94,7 @@ def encode(value):
             return {"python_decimal": str(item)}
         raise TypeError(f"Unsupported synthetic value type: {type(item).__name__}")
 
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=typed_scalar)
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=typed_scalar, allow_nan=False)
 
 
 def fingerprint(rows):
@@ -272,9 +274,13 @@ def connect(path):
 
 
 def active_manifest(db):
-    return db.execute(
+    row = db.execute(
         "SELECT m.* FROM active a JOIN manifests m ON a.manifest_id=m.id WHERE a.slot=1"
     ).fetchone()
+    if row is None and (db.execute("SELECT 1 FROM active LIMIT 1").fetchone()
+                        or db.execute("SELECT 1 FROM manifests LIMIT 1").fetchone()):
+        raise RuntimeError("Synthetic active publication pointer is missing or invalid")
+    return row
 
 
 def generation(db, generation_id):
@@ -286,10 +292,20 @@ def published_gold(db, manifest=None):
     if manifest is None:
         return {}
     mart_versions = json.loads(manifest["generations"])
-    return {
-        mart: rows for version in mart_versions.values()
-        for mart, rows in json.loads(generation(db, version)["gold_rows"]).items()
-    }
+    if (not isinstance(mart_versions, dict) or set(mart_versions) != set(MARTS)
+            or any(not isinstance(v, str) or not v for v in mart_versions.values())
+            or len(set(mart_versions.values())) != len(MARTS)):
+        raise RuntimeError("Invalid synthetic generation map")
+    published = {}
+    for source, version in mart_versions.items():
+        candidate = generation(db, version)
+        if candidate is None or candidate["source"] != source:
+            raise RuntimeError("Missing or mismatched synthetic generation")
+        gold = json.loads(candidate["gold_rows"])
+        if set(gold) != set(MARTS[source]) or gold != build_marts(source, json.loads(candidate["silver_rows"])):
+            raise RuntimeError("Synthetic published Gold content is inconsistent")
+        published.update(gold)
+    return published
 
 
 def validate(source, expected_input, candidate):
@@ -316,10 +332,18 @@ def validate(source, expected_input, candidate):
 
 
 def source_schema(rows):
+    """Track observed types and distinguish partial field absence from explicit null."""
     fields = defaultdict(set)
+    presence = Counter()
+    row_count = 0
     for row in rows:
+        row_count += 1
         for key, value in row.items():
             fields[key].add(type(value).__name__)
+            presence[key] += 1
+    for key, types in fields.items():
+        if presence[key] < row_count:
+            types.add("<missing>")
     return {key: sorted(types) for key, types in fields.items()}
 
 
@@ -421,8 +445,8 @@ def render_dashboard(db, *, product=None, substance=None):
     all_details = typed_changes(changes)
     adr_details = [
         row for row in all_details
-        if (not product or row["product"].casefold() == product.casefold())
-        and (not substance or row["substance"].casefold() == substance.casefold())
+        if (not product or isinstance(row["product"], str) and row["product"].casefold() == product.casefold())
+        and (not substance or isinstance(row["substance"], str) and row["substance"].casefold() == substance.casefold())
     ]
     filters = {"product": product, "substance": substance}
     control = render_adr_filters(all_details, adr_details, filters)
@@ -430,10 +454,10 @@ def render_dashboard(db, *, product=None, substance=None):
                 ("Recent source checks and schema changes", observations),
                 ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
                 ("Source changes", changes.get("source_changes", {})),
-                ("Publication quality history", [
+                ("Publication quality history (latest 20)", [
                     {"manifest": row["id"], "published_at_utc": row["published_at"],
                      "checks": json.loads(row["checks"])}
-                    for row in db.execute("SELECT * FROM manifests ORDER BY rowid DESC")
+                    for row in db.execute("SELECT id,published_at,checks FROM manifests ORDER BY rowid DESC LIMIT 20")
                 ]),
                 ("Published Gold counts", {mart: len(rows) for mart, rows in published_gold(db, manifest).items()})]
     cards = "".join(f"<section><h2>{escape(title)}</h2><pre>{escape(json.dumps(data, indent=2))}</pre></section>"
@@ -452,7 +476,7 @@ section{background:white;border:1px solid #c7d9df;border-radius:.5rem;padding:1r
 
 def render_adr_filters(all_details, selected_details, filters):
     def options(field):
-        values = sorted({row[field] for row in all_details}, key=str.casefold)
+        values = sorted({row[field] for row in all_details if isinstance(row[field], str) and row[field]}, key=str.casefold)
         listed = [{"label": value, "value": value} for value in values]
         requested = filters[field]
         if requested and not any(row["value"].casefold() == requested.casefold() for row in listed):
@@ -485,8 +509,8 @@ def render_adr_filters(all_details, selected_details, filters):
         const count = document.getElementById("adr-count");
         function filterDetails() {
             const selected = details.filter(row =>
-                (!product.value || row.product.toLowerCase() === product.value.toLowerCase()) &&
-                (!substance.value || row.substance.toLowerCase() === substance.value.toLowerCase())
+                (!product.value || typeof row.product === "string" && row.product.toLowerCase() === product.value.toLowerCase()) &&
+                (!substance.value || typeof row.substance === "string" && row.substance.toLowerCase() === substance.value.toLowerCase())
             );
             output.textContent = JSON.stringify(selected, null, 2);
             count.textContent = `${selected.length} matching changes`;

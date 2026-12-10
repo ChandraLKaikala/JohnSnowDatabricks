@@ -36,3 +36,14 @@
 | D41, D53 | The synthetic draft separates activation time from the last successful source check and surfaces publication identity and quality checks. |
 | D42, D45, D46, D58 | Synthetic change metrics count duplicate additions/removals and detect correlated label combinations even when each field distribution is unchanged. Quality retains missing terminology counts and overlapping quarantine reasons. Frequency distributions are included in change metadata. |
 | D43, D44, D49, D50 | Both generated publication paths record exact added and removed row occurrences per source, and classify matched ADR, chemical and generated narrative identity groups as value or multiplicity changes. Legacy narrative rows without a key remain unpaired. The local HTML report filters ADR detail by product and active substance. The existing Databricks draft remains pinned with its prior ADR detail queries; native filters and any approved provider expansion remain open. |
+
+### Bronze-to-Silver hash multiplicity acceptance
+The quality gate compares committed Bronze record hashes against Silver provenance in both directions, including ADR quarantine and duplicate multiplicities. A same-count substitution or missing hash blocks activation. Synthetic integration test added; workspace execution remains pending. This checks provenance hashes, not arbitrary changes to normalized payload fields that preserve those hashes.
+Native Gold control validation also requires an active pointer to have one matching immutable release receipt (same release identity, sequence, source poll and generation map). Malformed or duplicate JSON keys fail closed. This protects against inconsistent control-table metadata before planning a new release.
+Refresh-state readers validate the status, serialized plan object, and agreement between the ledger poll ID and the embedded plan poll ID. Nonpositive sequenced heads are rejected. A corrupted record cannot be treated as a usable refresh intent or reused success.
+### Nullable synthetic ADR filters
+The local HTML explorer retains associations with missing active substance in the unfiltered view, omits missing values from named filter options, and handles null values in Python and browser filtering. Synthetic regression coverage added; no provider data used.
+### SQLite read integrity
+Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
+### Rollback change evidence
+A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.

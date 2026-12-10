@@ -69,6 +69,10 @@ def committed_sources():
         F.coalesce(F.col("poll_complete"), F.lit(True))
         if "poll_complete" in log.columns else F.lit(True)
     )
+    complete = complete & F.coalesce(
+        (F.col("status") == "succeeded") & F.col("source_name").isin(*SOURCES)
+        & F.col("snapshot_id").isNotNull() & (F.length(F.trim("snapshot_id")) > 0)
+        & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull(), F.lit(False))
     eligible = (log.where(F.col("poll_run_id").isNotNull()).groupBy("poll_run_id")
                 .agg(F.count("*").alias("entries"),
                      F.countDistinct("source_name").alias("sources"),

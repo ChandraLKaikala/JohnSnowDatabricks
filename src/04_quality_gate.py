@@ -41,6 +41,10 @@ log = spark.table(f"{OPS}.ingestion_log").where(F.col("poll_run_id").isNotNull()
 # explicit false always disqualifies the poll.
 complete_flag = (F.lit(True) if "poll_complete" not in set(log.columns)
                  else F.coalesce(F.col("poll_complete"), F.lit(True)))
+complete_flag = complete_flag & F.coalesce(
+        (F.col("status") == "succeeded") & F.col("source_name").isin(*SOURCE_NAMES)
+        & F.col("snapshot_id").isNotNull() & (F.length(F.trim("snapshot_id")) > 0)
+        & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull(), F.lit(False))
 eligible_polls = (log.groupBy("poll_run_id")
          .agg(F.count("*").alias("entries"),
               F.countDistinct("source_name").alias("unique_sources"),
@@ -110,6 +114,12 @@ silver_counts = {
     "chemical_annotations": chemical_count,
     "narrative_labels": narrative_count
 }
+silver_hashes = {
+    "adr_reference": adr.select("source_record_hash").unionByName(
+        quarantine.select("source_record_hash")),
+    "chemical_annotations": chemical.select("source_record_hash"),
+    "narrative_labels": narrative.select("source_record_hash"),
+}
 latest_ids = {}
 for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     snapshot_id, snapshot = committed_bronze_snapshot(name)
@@ -117,6 +127,14 @@ for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     source_rows = snapshot.count()
     record(f"bronze_silver_{name}_rows", abs(source_rows - silver_counts[name]),
            source_rows == silver_counts[name])
+    expected_hashes = snapshot.select(F.col("_record_hash").alias("source_record_hash"))
+    actual_hashes = silver_hashes[name]
+    missing = expected_hashes.exceptAll(actual_hashes).count()
+    unexpected = actual_hashes.exceptAll(expected_hashes).count()
+    null_hashes = (expected_hashes.where(F.col("source_record_hash").isNull()).count()
+                   + actual_hashes.where(F.col("source_record_hash").isNull()).count())
+    mismatches = missing + unexpected + null_hashes
+    record(f"bronze_silver_{name}_hash_mismatch", mismatches, mismatches == 0)
     logged_rows = int(manifest[name]["source_rows"])
     record(f"poll_source_count_{name}", abs(logged_rows - source_rows),
            logged_rows == source_rows)
@@ -157,13 +175,14 @@ record("quarantine_rows_observed", quarantine_count, True)
 # orphan rows are expected artifacts of a failed, recoverable poll.
 committed = (log.join(eligible_polls.select("poll_run_id"), "poll_run_id", "left_semi")
              .where(F.col("snapshot_id").isNotNull())
-             .select(F.col("snapshot_id").alias("_snapshot_id")).distinct())
-histories = [spark.table(f"{BRONZE}.{name}_snapshots").select("_snapshot_id")
+             .select("source_name", F.col("snapshot_id").alias("_snapshot_id")).distinct())
+histories = [spark.table(f"{BRONZE}.{name}_snapshots").select(
+                F.lit(name).alias("source_name"), "_snapshot_id")
              for name in SOURCE_NAMES]
 history = histories[0]
 for source_history in histories[1:]:
     history = history.unionByName(source_history)
-orphan_rows = history.join(committed, "_snapshot_id", "left_anti").count()
+orphan_rows = history.join(committed, ["source_name", "_snapshot_id"], "left_anti").count()
 record("uncommitted_bronze_snapshot_rows_ignored", orphan_rows, True)
 
 # The committed poll must carry the explicit poll_complete transaction flag

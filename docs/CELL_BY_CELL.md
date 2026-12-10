@@ -14,7 +14,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 2 — Validate and count
 - Uses `spark.table` on each table; `frame.columns` detects missing fields.
-- Runs `count()` for a non-empty source check.
+- Checks all selected column names before running existence queries. By default uses `limit(1).count()`; set `report_exact_source_counts=true` only for an authorized diagnostic requiring exact row counts.
 - If a source is missing, empty or unreadable, stop and resolve access before any copying.
 - Expected historical ballpark from Nov 4, 2026: 64,482 / 2,020 / 5,713 rows. These are reference/annotation records, not incidence counts.
 
@@ -33,7 +33,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - If SDK isn't installed or access is blocked, do not run an unauthenticated workaround.
 
 ### Cell 2 — Traverse folder tree
-- Performs a bounded breadth-first traversal with `workspace.list`.
+- Performs a bounded breadth-first traversal with the SDK iterator, without materializing every page. The cap includes rejected entries; only children under the inspected folder are traversed, and truncation is reported explicitly.
 - Catches NotFound/PermissionDenied and reports unreadable folders.
 - Finds notebook/file paths; unlike SQL `information_schema`, this actually addresses workspace files.
 
@@ -184,3 +184,6 @@ published generation IDs stay readable during staging. Quality cell 3
 reconciles all seven planned generations. Cell 4 writes its quality evidence
 before atomically committing the validated release and head pointer. If
 quality fails, a reader can continue using its previous pinned release.
+
+### Maintenance retention gate
+Even after the provider grant and operator approval are satisfied, the default maintenance run only compacts eligible tables. All owned table metadata must describe valid Delta storage before any commands run. Set `verified_consumer_retention=true` only after reviewing licensed retention, every pinned reader and rollback window, and excluding concurrent writers. The seven-day physical file-retention interval is unchanged. This does not authorize deletion of logical snapshots.
