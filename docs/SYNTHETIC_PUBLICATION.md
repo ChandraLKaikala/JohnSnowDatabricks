@@ -1,6 +1,6 @@
 # Run the generated-data publication check
 
-The local command generates reference records internally and publishes them to a SQLite file you choose. It does not accept source files or use Databricks credentials. This keeps all generated artifacts outside Unity Catalog while the Marketplace schedule is paused. The scheduled job and Gold Explorer draft do not read the local publication state. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
+The local command generates reference records internally and publishes them to a SQLite file you choose. It does not accept source files or use Databricks credentials. This keeps all generated artifacts outside Unity Catalog independently of the Marketplace schedule. The scheduled job and Gold Explorer draft do not read the local publication state. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 
 From the repository root, choose a fresh local directory for the database and optional HTML dashboard. For example, on Linux or macOS:
 

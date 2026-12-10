@@ -53,7 +53,7 @@ From a **local clone** of the repository (not the Databricks browser SQL editor)
 - `databricks bundle deploy -t dev` — deploy code and Job.
 - `databricks bundle run drugsafety360_refresh -t dev` — run five dependent tasks.
 
-Both targets keep the daily midnight America/Chicago schedule paused. Deploy to the adopted `dev` job to preserve its identity. After the applicable authorization is documented and the job is re-enabled, verify a scheduled run in Jobs & Pipelines independently of a successful manual run. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
+Deploy to the adopted `dev` job to preserve its identity and the owner-directed midnight America/Chicago schedule. The alternate `free` target stays paused. Verify a scheduled run in Jobs & Pipelines independently of a successful manual run. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
 
 ## 5. Verify real tables; do not trust only the UI
 In Databricks SQL, run:
