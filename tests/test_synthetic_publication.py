@@ -2,10 +2,12 @@
 
 from contextlib import closing
 import json
+from pathlib import Path
+import re
 
 import pytest
 
-from synthetic import publication
+from synthetic import delta_publication, publication
 
 
 @pytest.fixture
@@ -115,3 +117,23 @@ def test_reader_observes_previous_manifest_during_staging(db, tmp_path, monkeypa
     assert published["recomputed"] == ["chemical"]
     assert publication.active_manifest(db)["id"] == published["manifest"]
     assert len(publication.published_gold(db)["chemical_evidence_summary"]) == 2
+
+
+
+def test_native_publication_rejects_external_scenarios():
+    executed = []
+    publisher = delta_publication.DeltaPublication(executed.append)
+    with pytest.raises(ValueError, match="built-in synthetic"):
+        publisher.publish("workspace.provider_table")
+    assert executed == []
+
+
+def test_native_dashboard_reads_only_synthetic_publication_state():
+    definition = Path(delta_publication.__file__).with_name("change_intelligence.lvdash.json")
+    datasets = json.loads(definition.read_text(encoding="utf-8"))["datasets"]
+    for dataset in datasets:
+        assert (dataset["catalog"], dataset["schema"]) == ("workspace", "drugsafety360_synthetic")
+        query = " ".join(dataset["queryLines"])
+        assert set(re.findall(r"\bworkspace\.[a-z0-9_.]+", query)) == {delta_publication.STATE}
+    active = " ".join(datasets[0]["queryLines"])
+    assert "manifest.id = active.manifest_id" in active
