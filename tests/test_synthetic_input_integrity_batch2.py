@@ -66,8 +66,10 @@ def test_writer_rejects_cross_source_baseline_even_on_changed_input(db):
     with db:
         db.execute("UPDATE manifests SET generations=? WHERE id=?",
                    (json.dumps(ids), baseline["manifest"]))
-    with pytest.raises(RuntimeError, match="mismatched synthetic generation"):
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent") as error:
         publication.publish(db, publication.fixture("label-change"))
+    assert isinstance(error.value.__cause__, RuntimeError)
+    assert "mismatched synthetic generation" in str(error.value.__cause__)
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
 
 
@@ -81,6 +83,8 @@ def test_duplicate_generation_map_keys_rejected_by_reader_and_writer(db):
                    (duplicate, baseline["manifest"]))
     with pytest.raises(RuntimeError, match="Invalid synthetic generation map"):
         publication.published_gold(db)
-    with pytest.raises(RuntimeError, match="Invalid synthetic generation map"):
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent") as error:
         publication.publish(db, publication.fixture("baseline"))
+    assert isinstance(error.value.__cause__, RuntimeError)
+    assert "Invalid synthetic generation map" in str(error.value.__cause__)
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
