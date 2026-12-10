@@ -80,7 +80,7 @@ change those results. To move the draft, run
 from the repository root with the authenticated Databricks CLI and read
 access to the synthetic publication table. The utility uses a parameterized
 read-only SQL query on that existing warehouse to verify one matching
-manifest and a successful publication receipt before replacing the local
+manifest and exactly one successful publication receipt before replacing the local
 definition. Missing, failed, ambiguous or inaccessible releases leave the
 file unchanged. Review all three updated predicates in the same Git change.
 The draft's queries also require a successful receipt at read time.

@@ -55,13 +55,18 @@ def cli_api(method, path, body=None):
             command, input=json.dumps(body) if body is not None else None,
             text=True, capture_output=True, check=True, timeout=45,
         )
-        return json.loads(result.stdout)
+        response = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         raise RuntimeError("The Databricks CLI could not verify the synthetic release.") from None
+    if not isinstance(response, dict):
+        raise RuntimeError("Unexpected response from the Databricks CLI.")
+    return response
 
 
 def verify_published_release(warehouse_id, release_id):
     validate_release_id(release_id)
+    if not re.fullmatch("[A-Za-z0-9_-]{1,128}", warehouse_id):
+        raise ValueError("Provide a valid existing SQL warehouse ID.")
     deadline = time.monotonic() + 120
     response = cli_api("post", STATEMENTS, {
         "warehouse_id": warehouse_id,
@@ -87,16 +92,18 @@ def verify_published_release(warehouse_id, release_id):
     if state != "SUCCEEDED":
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
     rows = response.get("result", {}).get("data_array", [])
-    if len(rows) != 1 or len(rows[0]) != 2:
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")
-    try:
-        manifests, receipts = map(int, rows[0])
-    except (ValueError, TypeError):
-        raise RuntimeError("Invalid counts from the synthetic release verification query.") from None
+    if any(not (type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal())
+           for value in rows[0]):
+        raise RuntimeError("Invalid counts from the synthetic release verification query.")
+    manifests, receipts = map(int, rows[0])
     if manifests != 1:
         raise ValueError("The requested synthetic publication must have exactly one recorded manifest.")
-    if receipts < 1:
+    if receipts == 0:
         raise ValueError("The requested synthetic publication has no successful publication receipt.")
+    if receipts != 1:
+        raise ValueError("The requested synthetic publication must have exactly one successful receipt.")
 
 
 def pin_dashboard(path, warehouse_id, release_id):
