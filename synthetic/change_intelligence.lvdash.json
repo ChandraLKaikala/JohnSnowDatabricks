@@ -1,0 +1,235 @@
+{
+  "datasets": [
+    {
+      "name": "publication",
+      "displayName": "Active synthetic publication",
+      "queryLines": [
+        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at,",
+        "  get_json_object(manifest.payload, '$.scenario') AS scenario,",
+        "  get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources,",
+        "  get_json_object(manifest.payload, '$.checks') AS source_checks,",
+        "  get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas,",
+        "  get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes,",
+        "  size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations,",
+        "  size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations,",
+        "  size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations",
+        "FROM workspace.drugsafety360_synthetic.publication_state AS active",
+        "JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id",
+        "WHERE active.kind = 'active' AND active.id = 'slot'"
+      ],
+      "catalog": "workspace",
+      "schema": "drugsafety360_synthetic"
+    },
+    {
+      "name": "attempts",
+      "displayName": "Recent synthetic publication attempts",
+      "queryLines": [
+        "SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts",
+        "FROM (",
+        "  SELECT payload FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt'",
+        "  ORDER BY recorded_at DESC, id DESC LIMIT 100",
+        ") GROUP BY 1"
+      ],
+      "catalog": "workspace",
+      "schema": "drugsafety360_synthetic"
+    }
+  ],
+  "pages": [
+    {
+      "name": "change_intelligence",
+      "displayName": "Synthetic change intelligence",
+      "layout": [
+        {
+          "widget": {
+            "name": "header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## DrugSafety360 Synthetic Change Intelligence\n",
+                "Generated fixtures only. Counts use the active validated publication. Failed attempts appear in the history while the previous publication stays active.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "added_associations",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "publication",
+                  "fields": [
+                    {
+                      "name": "added_associations",
+                      "expression": "`added_associations`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "added_associations"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Added associations"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "removed_associations",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "publication",
+                  "fields": [
+                    {
+                      "name": "removed_associations",
+                      "expression": "`removed_associations`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "removed_associations"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Removed associations"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "revised_associations",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "publication",
+                  "fields": [
+                    {
+                      "name": "revised_associations",
+                      "expression": "`revised_associations`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "value": {
+                  "fieldName": "revised_associations"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Associations with revised labels or terminology"
+              },
+              "version": 2,
+              "widgetType": "counter"
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "attempt_outcomes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "attempts",
+                  "fields": [
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "attempts",
+                      "expression": "SUM(`attempts`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "x": {
+                  "fieldName": "status",
+                  "displayName": "Outcome",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "attempts",
+                  "displayName": "Attempts",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Most recent 100 publication attempts"
+              },
+              "version": 3,
+              "widgetType": "bar"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ]
+}
