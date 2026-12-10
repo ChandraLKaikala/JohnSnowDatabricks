@@ -113,3 +113,5 @@ management of production retention continue to require the documented
 authorization in [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 
 The synthetic generation preview is read-only. Initialization creates an empty active pointer only when both the publication state and generation tables are empty. A missing or empty pointer with publication history, malformed generation maps, duplicate manifests, and active releases without exactly one successful publication receipt fail closed. Physical deletion requires separate evidence for age and concurrent-writer retention safeguards.
+
+Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.

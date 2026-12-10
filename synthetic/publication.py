@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS active (
 
 def fixture(scenario):
     """Generate reference labels locally. No external input or workspace credentials."""
+    if scenario not in SCENARIOS:
+        raise ValueError("Select one of the built-in synthetic scenarios.")
     adr = [
         dict(product="Example A", substance="Compound A", reaction="Reaction A",
              term="Preferred A", pt="100", soc="200", frequency="Common",
@@ -92,7 +94,7 @@ def encode(value):
             return {"python_decimal": str(item)}
         raise TypeError(f"Unsupported synthetic value type: {type(item).__name__}")
 
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=typed_scalar)
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=typed_scalar, allow_nan=False)
 
 
 def fingerprint(rows):

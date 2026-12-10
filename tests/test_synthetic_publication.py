@@ -540,3 +540,14 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+def test_synthetic_serialization_refuses_nonfinite_values(invalid):
+    with pytest.raises(ValueError):
+        publication.fingerprint([{"value": invalid}])
+
+def test_synthetic_fixture_rejects_unknown_scenario_instead_of_silent_baseline():
+    with pytest.raises(ValueError, match="built-in synthetic"):
+        publication.fixture("misspelled-baseline")
+    assert publication.encode({"x": 1, "y": None}) == '{"x":1,"y":null}'
