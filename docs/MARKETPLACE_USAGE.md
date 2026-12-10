@@ -2,7 +2,9 @@
 
 The installed John Snow Labs **Adverse Drug And Product Reaction** Marketplace listing says use is free for personal and research purposes and points commercial users to the Data Library subscription. The provider's product page presents a Standard EULA for research, private study, and personal use. It restricts automated access and storage, and limits copying and derivative works to the granted scope. The listing's linked commercial EULA requires an active paid license and separately restricts automated use, copying, and retention. The listing's statement about underlying data-source licenses does not establish this account's permission to automate the shared product, retain Delta copies and changes, or publish outputs. The review found no grant covering that complete workflow. [Marketplace listing](https://marketplace.databricks.com/details/d5c4e7d2-59e5-4b05-87bc-fee2038a0f66) · [Product page and Standard EULA](https://www.johnsnowlabs.com/marketplace/drug-and-product-reaction-data-package) · [Commercial EULA, sections 4 and 8](https://www.johnsnowlabs.com/healthcare-data-library-eula/)
 
-On December 10, 2026 (Central time), the workspace owner explicitly directed restoration of the existing `dev` job’s daily midnight America/Chicago schedule. The `dev` bundle sets `marketplace_use_authorized=true` as a workspace operator control. The `free` target stays paused and defaults to `false`. John Snow Labs was asked to confirm the applicable terms and scope in writing. A provider authorization response is pending. The workspace control records the owner’s instruction and does not establish a provider grant.
+The adopted `dev` job retains its daily midnight America/Chicago schedule in a paused state. Both bundle targets default the operator flag `marketplace_use_authorized` to `false`. All data and maintenance notebooks also check the independently reviewed grant in `src/marketplace_authorization.py`. An operator override alone cannot open the gate. The grant must match the installed listing and covered workspace and be effective and unexpired on the current UTC date. No provider grant is configured.
+
+John Snow Labs received a written request for automation, retention and dashboard scope. A response is pending. Document the actual terms and effective dates before changing the reviewed control or re-enabling the schedule.
 
 The existing unpublished Gold Explorer and workspace access remain unchanged. Production versioned Gold, new retention rules, public dashboard publication, and external distribution remain outside this change. Synthetic Spark and isolated Delta remain available for development.
 
@@ -10,7 +12,7 @@ The notebook's seven-day Delta VACUUM window governs obsolete files only. It doe
 
 ## Required authorization evidence
 
-Record the installed listing ID, the version/date of the accepted terms or written provider grant, the covered workspace/account and permitted users, and the scope for each operation when the provider responds.
+Record the installed listing ID, the version/date of the accepted terms or written provider grant, the covered workspace/account and permitted users, and the scope for each operation when the provider responds. Store a nonsecret evidence reference in the reviewed control, with the first disallowed UTC date as `expires_on`. Keep the actual correspondence private.
 
 | Operation | Evidence needed before proceeding |
 | --- | --- |

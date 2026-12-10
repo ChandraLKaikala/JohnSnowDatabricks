@@ -11,12 +11,9 @@ from pyspark.sql import functions as F
 from refresh_state import plan_for_quality, record_state
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
-dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
-if dbutils.widgets.get("marketplace_use_authorized") != "true":
-    raise PermissionError(
-        "Marketplace data use is disabled. Confirm listing-specific authorization "
-        "for automated use and downstream retention before setting marketplace_use_authorized=true."
-    )
+from marketplace_authorization import require_marketplace_authorization
+
+require_marketplace_authorization(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()

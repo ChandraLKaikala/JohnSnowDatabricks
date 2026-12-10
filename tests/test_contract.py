@@ -29,11 +29,7 @@ def test_asset_bundle_references():
     assert job["max_concurrent_runs"] == 1
     assert job["schedule"]["pause_status"] == "PAUSED"
     assert {p["name"]: p["default"] for p in job["parameters"]}["marketplace_use_authorized"] == "false"
-    targets = bundle["targets"]
-    dev_job = targets["dev"]["resources"]["jobs"]["drugsafety360_refresh"]
-    assert dev_job["schedule"] == {"pause_status": "UNPAUSED"}
-    assert dev_job["parameters"] == [{"name": "marketplace_use_authorized", "default": "true"}]
-    assert "resources" not in targets["free"]
+    assert all("resources" not in target for target in bundle["targets"].values())
     assert len(job["tasks"]) == 5
     for task in job["tasks"]:
         assert (ROOT / "resources" / task["notebook_task"]["notebook_path"]).resolve().is_file()

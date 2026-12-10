@@ -4,12 +4,9 @@
 # MAGIC **Cell 1:** Declare the precise John Snow Labs catalog and the columns verified from Unity Catalog. Do not create or modify the shared source.
 
 # COMMAND ----------
-dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
-if dbutils.widgets.get("marketplace_use_authorized") != "true":
-    raise PermissionError(
-        "Marketplace data use is disabled. Confirm listing-specific authorization "
-        "for automated use and downstream retention before setting marketplace_use_authorized=true."
-    )
+from marketplace_authorization import require_marketplace_authorization
+
+require_marketplace_authorization(dbutils.widgets)
 
 SOURCE_SCHEMA = "john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction"
 EXPECTED = {
