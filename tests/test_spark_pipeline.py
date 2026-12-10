@@ -896,3 +896,17 @@ def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_sessi
         _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(table) is before
     assert runtime.table("workspace.drugsafety360_ops.ingestion_log").where("poll_complete = false").count() == 1
+
+
+@pytest.mark.integration
+def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    other_id = log.where("source_name = 'chemical_annotations'").first()["snapshot_id"]
+    name = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    frame = runtime.table(name)
+    orphan = frame.limit(1).withColumn("_snapshot_id", F.lit(other_id))
+    runtime.tables[name] = frame.unionByName(orphan)
+    _execute_notebook("04_quality_gate.py", runtime)
+    quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1
