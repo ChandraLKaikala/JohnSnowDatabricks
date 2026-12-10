@@ -12,6 +12,7 @@ from databricks_release_check import (
     NoRedirect,
     check_authentication,
     check_compatibility,
+    check_job_timeouts,
     check_plan,
 )
 
@@ -108,6 +109,30 @@ class FreeEditionTests(unittest.TestCase):
         self.resources["pipelines"]["gold"]["continuous"] = True
         with self.assertRaisesRegex(SystemExit, "triggered and serverless"):
             check_compatibility({"resources": self.resources})
+
+
+class LiveTimeoutTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = {
+            "timeout_seconds": 3000,
+            "tasks": [{"task_key": "refresh", "timeout_seconds": 900, "retry_on_timeout": False}],
+        }
+
+    def test_matching_timeout_settings_pass(self):
+        check_job_timeouts(self.settings, copy.deepcopy(self.settings), "jobs.example")
+
+    def test_missing_job_timeout_and_drifted_task_timeout_fail(self):
+        for live in (
+            {"tasks": self.settings["tasks"]},
+            {"timeout_seconds": 3000, "tasks": [{"task_key": "refresh", "timeout_seconds": 0}]},
+            {"timeout_seconds": 3000, "tasks": []},
+            {"timeout_seconds": 3000, "tasks": [
+                {"task_key": "refresh", "timeout_seconds": 900, "retry_on_timeout": True},
+            ]},
+        ):
+            with self.subTest(live=live):
+                with self.assertRaisesRegex(SystemExit, "timeout"):
+                    check_job_timeouts(live, self.settings, "jobs.example")
 
 
 class AuthenticationTests(unittest.TestCase):
