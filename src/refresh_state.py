@@ -17,8 +17,13 @@ GOLD_MARTS = {
     "chemical_annotations": ("chemical_evidence_summary",),
     "narrative_labels": ("narrative_label_summary",),
 }
-# Bump the source and layer affected whenever a transformation changes.
-TRANSFORM_VERSIONS = {name: {"silver": "1", "gold": "1"} for name in SILVER_MARTS}
+# CI verifies each transformation's AST fingerprint against these identifiers.
+TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749c2849e90e5746e528daf7002ac385a2245d',
+                   'gold': '552e32ba9950588635ed74181922b8a21fe6bc0191ae491590f62ced414f2b8b'},
+ 'chemical_annotations': {'silver': '319dfb410c0675aa25e6bc368642f3c0551c149fd7d8c8e3099ef4defac52a3f',
+                          'gold': 'bc6e80bd76b807102115aec90eb9f0f052446cc63ff65b499d916ba78df918cc'},
+ 'narrative_labels': {'silver': '2dfb3a85ab3c113be168d77b25a71963f10659351a188f77440a28fe7ddaddaa',
+                      'gold': 'fdc3c4a9c0da0e705c5bc51c0a83934bbbccad4f60d2376e2881d422390056d4'}}
 
 
 def latest_state(spark, ops):
@@ -63,14 +68,23 @@ def started_plan(spark, ops):
     state = latest_state(spark, ops)
     if not state or state[0] != "started":
         raise RuntimeError("No pending Silver refresh for this poll. Run Silver before Gold and quality.")
-    return state[1]
+    return verify_transform_versions(state[1])
+
+
+def verify_transform_versions(plan):
+    if plan.get("versions") != TRANSFORM_VERSIONS:
+        raise RuntimeError(
+            "Transformation versions changed after Silver planning. Rerun Silver before Gold and quality."
+        )
+    return plan
 
 
 def plan_for_quality(spark, ops, poll_id):
     state = latest_state(spark, ops)
     if not state or state[1]["poll_id"] != poll_id:
         raise RuntimeError("No Silver refresh recorded for this committed poll.")
+    plan = verify_transform_versions(state[1])
     if state[0] == "succeeded":
         # A manually repeated quality check can invalidate its earlier success.
-        record_state(spark, ops, "started", state[1])
-    return state[1]
+        record_state(spark, ops, "started", plan)
+    return plan

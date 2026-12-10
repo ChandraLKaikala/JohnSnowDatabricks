@@ -33,22 +33,24 @@ publisher.publish("label-change")
 publisher.active_manifest()
 ```
 
-The active pointer changes in one conditional Delta update after the
-candidate generations pass validation. A repeated scenario reuses its
-existing manifest. An ADR-only change reuses the chemical and narrative
-generations, and the report retains the previous publication ID. Failed
-candidates and individual attempt outcomes remain available for diagnosis.
-The active manifest determines which immutable generations readers see.
+The conditional Delta merge commits the validated manifest, active pointer,
+and published attempt together against the expected previous pointer. Source
+generations are staged immutably and validated by content identifier; all
+seven marts are checked before activation, including reused generations. If
+a commit acknowledgement is lost, the attempt receipt determines whether
+publication succeeded. An unconfirmed receipt remains visible for diagnosis.
+A repeat validates and reuses the existing manifest. An ADR-only change
+reuses the chemical and narrative generations.
 
 On generated data, pass `fail_before_activation=True` when the next scenario
 differs from the active one to exercise recovery. The injected error occurs
-after candidate writes. Read `active_manifest()` and `active_gold()` again to
+after candidate generation writes and before the atomic merge. Read `active_manifest()` and `active_gold()` again to
 verify the previous manifest and all seven marts. Repeat the new scenario
 without failure injection to complete the publication.
 
 The [Synthetic Change Intelligence draft](../synthetic/change_intelligence.lvdash.json)
-contains queries for active label and terminology changes and recent
-publication attempts. It reads only the synthetic Delta schema. Import the
+contains typed rows for added, removed, and revised associations with
+before/after value counts, plus queries for recent publication attempts. It reads only the synthetic Delta schema. Import the
 definition as a separate dashboard draft if you need it in the workspace.
 Bundle sync excludes both the generated runner and the draft definition.
 

@@ -636,3 +636,14 @@ def test_transform_version_changes_only_the_affected_layer(monkeypatch):
     current = refresh_state.refresh_plan(runtime, "workspace", "next", snapshots, ("succeeded", previous))
     assert current["silver"] == []
     assert current["gold"] == ["chemical_annotations"]
+
+
+def test_gold_and_quality_reject_a_stale_silver_transform_plan(monkeypatch):
+    import refresh_state
+
+    plan = {"poll_id": "poll", "versions": {}}
+    monkeypatch.setattr(refresh_state, "latest_state", lambda *_: ("started", plan))
+    with pytest.raises(RuntimeError, match="Transformation versions changed"):
+        refresh_state.started_plan(None, "ops")
+    with pytest.raises(RuntimeError, match="Transformation versions changed"):
+        refresh_state.plan_for_quality(None, "ops", "poll")

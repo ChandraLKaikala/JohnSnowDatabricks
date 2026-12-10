@@ -137,3 +137,71 @@ def test_native_dashboard_reads_only_synthetic_publication_state():
         assert set(re.findall(r"\bworkspace\.[a-z0-9_.]+", query)) == {delta_publication.STATE}
     active = " ".join(datasets[0]["queryLines"])
     assert "manifest.id = active.manifest_id" in active
+
+
+def test_typed_changes_preserve_null_values_and_integer_multiplicity():
+    prior = publication.fixture("baseline")["adr"]
+    current = publication.fixture("label-change")["adr"]
+    current.append(current[0].copy())
+    changes = publication.typed_changes(publication.change_summary(prior, current))
+    assert {row["kind"] for row in changes} == {"added", "removed", "revised"}
+    term = next(row for row in changes if row["field"] == "term")
+    assert term["after"] == [{"value": "Preferred A, revised", "count": 2}]
+    prior[0]["frequency"] = None
+    changes = publication.typed_changes(publication.change_summary(prior, current))
+    frequency = next(row for row in changes if row["field"] == "frequency")
+    assert frequency["before"] == [{"value": None, "count": 1}]
+
+
+def test_atomic_delta_merge_requires_the_expected_pointer_and_attempt():
+    statements = []
+
+    def submit(sql):
+        statements.append(sql)
+        return [[3]]
+
+    publisher = delta_publication.DeltaPublication(submit)
+    publisher.activate("attempt", "old", "new", {"checks": {}}, {})
+    [statement] = statements
+    assert f"MERGE INTO {delta_publication.STATE}" in statement
+    assert "manifest_id <=>" in statement
+    assert "get_json_object(payload, '$.status')='started'" in statement
+    assert "WHEN MATCHED THEN UPDATE" in statement
+    assert "WHEN NOT MATCHED THEN INSERT" in statement
+
+
+def test_ambiguous_delta_response_reconciles_success_without_false_failure(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    candidates = {}
+    receipt = {"status": "started", "manifest_id": None}
+
+    def stage(source, rows):
+        silver = publication.normalize(source, rows)
+        candidates[source] = {
+            "source": source, "fingerprint": publication.fingerprint(rows),
+            "transform_version": publication.VERSIONS[source],
+            "silver_rows": publication.encode(silver),
+            "gold_rows": publication.encode(publication.build_marts(source, silver)),
+        }
+        return source
+
+    def commit_then_disconnect(_, prior_id, manifest_id, manifest, report):
+        assert prior_id is None
+        assert len(manifest["checks"]) == 3
+        assert sum(item["gold_marts_validated"] for item in manifest["checks"].values()) == 7
+        assert manifest["change_details"]
+        receipt.update(status="published", manifest_id=manifest_id)
+        raise TimeoutError("lost acknowledgement")
+
+    def finish(_, status, manifest_id, report):
+        if receipt["status"] == "started":
+            receipt.update(status=status, manifest_id=manifest_id)
+
+    monkeypatch.setattr(publisher, "active_manifest", lambda: (None, {}))
+    monkeypatch.setattr(publisher, "stage", stage)
+    monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
+    monkeypatch.setattr(publisher, "activate", commit_then_disconnect)
+    monkeypatch.setattr(publisher, "finish_attempt", finish)
+    monkeypatch.setattr(publisher, "attempt_result", lambda _: (receipt["status"], receipt["manifest_id"]))
+    assert publisher.publish("baseline") == ("published", receipt["manifest_id"])
+    assert receipt["status"] == "published"

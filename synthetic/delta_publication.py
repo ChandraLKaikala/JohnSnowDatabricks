@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from synthetic.publication import (
     VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
-    normalize, source_schema, validate,
+    normalize, source_schema, typed_changes, validate,
 )
 
 SCHEMA_NAME = "workspace.drugsafety360_synthetic"
@@ -70,12 +70,17 @@ class DeltaPublication:
 
     def generation(self, generation_id):
         rows = self.run_sql(f"""
-            SELECT silver_rows, gold_rows
+            SELECT source, fingerprint, transform_version, silver_rows, gold_rows
             FROM {GENERATIONS} WHERE id = {literal(generation_id)}
         """)
         if len(rows) != 1:
             raise RuntimeError("Expected one immutable synthetic generation.")
-        return dict(zip(("silver_rows", "gold_rows"), rows[0]))
+        candidate = dict(zip(
+            ("source", "fingerprint", "transform_version", "silver_rows", "gold_rows"), rows[0]
+        ))
+        if fingerprint([candidate]) != generation_id:
+            raise RuntimeError("Synthetic generation does not match its content identifier.")
+        return candidate
 
     def stage(self, source, records):
         silver = normalize(source, records)
@@ -91,11 +96,64 @@ class DeltaPublication:
             WHEN NOT MATCHED THEN INSERT (id, source, fingerprint, transform_version, silver_rows, gold_rows)
             VALUES ({values})
         """)
-        return generation_id, validate(source, records, self.generation(generation_id))
+        return generation_id
 
-    def record(self, kind, entry_id, manifest_id, payload):
-        values = ", ".join(literal(value) for value in (kind, entry_id, manifest_id, encode(payload)))
-        self.run_sql(f"INSERT INTO {STATE} SELECT {values}, current_timestamp()")
+    def attempt_result(self, attempt):
+        rows = self.run_sql(f"""
+            SELECT get_json_object(payload, '$.status'), manifest_id
+            FROM {STATE} WHERE kind='attempt' AND id={literal(attempt)}
+        """)
+        if len(rows) != 1:
+            raise RuntimeError("Expected one synthetic publication receipt.")
+        return tuple(rows[0])
+
+    def finish_attempt(self, attempt, status, manifest_id, report):
+        self.run_sql(f"""
+            UPDATE {STATE} SET
+                manifest_id = {literal(manifest_id)},
+                payload = {literal(encode({**report, "status": status}))},
+                recorded_at = current_timestamp()
+            WHERE kind='attempt' AND id={literal(attempt)}
+              AND get_json_object(payload, '$.status')='started'
+        """)
+
+    def activate(self, attempt, previous_id, manifest_id, manifest, report):
+        published = encode({**report, "status": "published"})
+        columns = ("kind", "id", "manifest_id", "payload")
+        candidates = (
+            ("active", "slot", manifest_id, None),
+            ("manifest", manifest_id, manifest_id, encode(manifest)),
+            ("attempt", attempt, manifest_id, published),
+        )
+        source = " UNION ALL ".join(
+            "SELECT " + ", ".join(
+                f"{literal(value)} AS {column}" for column, value in zip(columns, row)
+            )
+            for row in candidates
+        )
+        [result] = self.run_sql(f"""
+            MERGE INTO {STATE} AS target
+            USING (
+                SELECT candidate.*
+                FROM ({source}) AS candidate
+                WHERE EXISTS (
+                    SELECT 1 FROM {STATE}
+                    WHERE kind='active' AND id='slot'
+                      AND manifest_id <=> {literal(previous_id)}
+                ) AND EXISTS (
+                    SELECT 1 FROM {STATE}
+                    WHERE kind='attempt' AND id={literal(attempt)}
+                      AND get_json_object(payload, '$.status')='started'
+                )
+            ) AS entry
+            ON target.kind=entry.kind AND target.id=entry.id
+            WHEN MATCHED THEN UPDATE SET
+                manifest_id=entry.manifest_id, payload=entry.payload, recorded_at=current_timestamp()
+            WHEN NOT MATCHED THEN INSERT (kind, id, manifest_id, payload, recorded_at)
+            VALUES (entry.kind, entry.id, entry.manifest_id, entry.payload, current_timestamp())
+        """)
+        if int(result[0]) != 3:
+            raise RuntimeError("Synthetic publication was superseded. Retry against the active manifest.")
 
     def publish(self, scenario, *, fail_before_activation=False):
         if scenario not in SCENARIOS:
@@ -103,54 +161,81 @@ class DeltaPublication:
         attempt = uuid4().hex
         previous_id, previous = self.active_manifest()
         sources = fixture(scenario)
+        contracts = {
+            source: (fingerprint(records), VERSIONS[source])
+            for source, records in sources.items()
+        }
         generations = dict(previous.get("generations", {}))
         schemas = {source: source_schema(records) for source, records in sources.items()}
-        checks = dict(previous.get("checks", {}))
         rebuilt = []
         report = {"scenario": scenario, "rebuilt": rebuilt, "previous_id": previous_id}
-        manifest_id = previous_id
+        self.run_sql(f"""
+            INSERT INTO {STATE}
+            SELECT 'attempt', {literal(attempt)}, {literal(previous_id)},
+                {literal(encode({**report, "status": "started"}))}, current_timestamp()
+        """)
+        activation_started = False
         try:
             for source, records in sources.items():
-                fingerprint_with_version = fingerprint(records), VERSIONS[source]
-                if tuple(previous.get("contracts", {}).get(source, ())) != fingerprint_with_version:
-                    generations[source], checks[source] = self.stage(source, records)
+                if tuple(previous.get("contracts", {}).get(source, ())) != contracts[source]:
+                    generations[source] = self.stage(source, records)
                     rebuilt.append(source)
+
+            candidates = {source: self.generation(version) for source, version in generations.items()}
+            for source, candidate in candidates.items():
+                if (candidate["source"] != source
+                        or (candidate["fingerprint"], candidate["transform_version"]) != contracts[source]):
+                    raise RuntimeError(f"Synthetic generation contract mismatch for {source}.")
+            checks = {source: validate(source, rows, candidates[source])
+                      for source, rows in sources.items()}
             if not rebuilt:
-                self.record("attempt", attempt, previous_id, {**report, "status": "unchanged"})
+                self.finish_attempt(attempt, "unchanged", previous_id, report)
                 return "unchanged", previous_id
 
             previous_adr = (
                 json.loads(self.generation(previous["generations"]["adr"])["silver_rows"])["current"]
                 if previous_id else []
             )
-            current_adr = json.loads(self.generation(generations["adr"])["silver_rows"])["current"]
+            current_adr = json.loads(candidates["adr"]["silver_rows"])["current"]
             previous_schemas = previous.get("schemas", {})
+            changes = change_summary(previous_adr, current_adr)
             manifest = {
                 **report,
                 "generations": generations,
                 "checks": checks,
-                "changes": change_summary(previous_adr, current_adr),
-                "contracts": {
-                    source: (fingerprint(records), VERSIONS[source])
-                    for source, records in sources.items()
-                },
+                "changes": changes,
+                "change_details": typed_changes(changes),
+                "contracts": contracts,
                 "schemas": schemas,
                 "changed_schemas": [
                     source for source in previous_schemas if schemas[source] != previous_schemas[source]
                 ],
             }
             manifest_id = uuid4().hex
-            self.record("manifest", manifest_id, manifest_id, manifest)
             if fail_before_activation:
                 raise RuntimeError("Injected synthetic publication failure before activation.")
-            [result] = self.run_sql(f"""
-                UPDATE {STATE} SET manifest_id = {literal(manifest_id)}, recorded_at = current_timestamp()
-                WHERE kind = 'active' AND id = 'slot' AND manifest_id <=> {literal(previous_id)}
-            """)
-            if int(result[0]) != 1:
-                raise RuntimeError("Synthetic publication was superseded. Retry against the active manifest.")
+            activation_started = True
+            self.activate(attempt, previous_id, manifest_id, manifest, report)
         except Exception:
-            self.record("attempt", attempt, manifest_id, {**report, "status": "failed"})
+            # Activation and its receipt share one Delta commit. Read back a
+            # lost response before reporting the attempt as a failure.
+            if not activation_started:
+                self.finish_attempt(attempt, "failed", previous_id, report)
+                raise
+            try:
+                self.finish_attempt(attempt, "failed", previous_id, report)
+            except Exception:
+                # A concurrent successful activation may win this update.
+                pass
+            try:
+                outcome, committed = self.attempt_result(attempt)
+            except Exception as read_error:
+                raise RuntimeError(
+                    f"Synthetic activation outcome could not be confirmed for attempt {attempt}."
+                ) from read_error
+            if outcome == "published":
+                return outcome, committed
+            if outcome != "failed":
+                raise RuntimeError(f"Synthetic activation remains unresolved for attempt {attempt}.")
             raise
-        self.record("attempt", attempt, manifest_id, {**report, "status": "published"})
         return "published", manifest_id

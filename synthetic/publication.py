@@ -173,6 +173,28 @@ def change_summary(before, after):
     }
 
 
+
+def typed_changes(changes):
+    """Flatten association and label differences into records with typed counts."""
+    def details(kind, association, field=None, before=None, after=None):
+        product, substance, reaction = association
+        return {"kind": kind, "product": product, "substance": substance, "reaction": reaction,
+                "field": field, "before": before or [], "after": after or []}
+
+    def observed(values):
+        return [{"value": None if value is None else str(value), "count": count}
+                for value, count in values]
+
+    return [
+        *(details("added", key) for key in changes["added_associations"]),
+        *(details("removed", key) for key in changes["removed_associations"]),
+        *(details("revised", entry["association"], field,
+                  observed(values["before"]), observed(values["after"]))
+          for entry in changes["label_or_terminology_changes"]
+          for field, values in entry["values"].items()),
+    ]
+
+
 def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
