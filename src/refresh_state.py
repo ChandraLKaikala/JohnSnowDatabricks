@@ -63,14 +63,23 @@ def started_plan(spark, ops):
     state = latest_state(spark, ops)
     if not state or state[0] != "started":
         raise RuntimeError("No pending Silver refresh for this poll. Run Silver before Gold and quality.")
-    return state[1]
+    return verify_transform_versions(state[1])
+
+
+def verify_transform_versions(plan):
+    if plan["versions"] != TRANSFORM_VERSIONS:
+        raise RuntimeError(
+            "Transformation versions changed after Silver planning. Rerun Silver before Gold and quality."
+        )
+    return plan
 
 
 def plan_for_quality(spark, ops, poll_id):
     state = latest_state(spark, ops)
     if not state or state[1]["poll_id"] != poll_id:
         raise RuntimeError("No Silver refresh recorded for this committed poll.")
+    plan = verify_transform_versions(state[1])
     if state[0] == "succeeded":
         # A manually repeated quality check can invalidate its earlier success.
-        record_state(spark, ops, "started", state[1])
-    return state[1]
+        record_state(spark, ops, "started", plan)
+    return plan

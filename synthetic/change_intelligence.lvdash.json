@@ -17,6 +17,15 @@
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
+    },
+    {
+      "name": "change_details",
+      "displayName": "Active typed change details",
+      "queryLines": [
+        "SELECT change.kind AS change_kind, change.product AS product, change.substance AS substance, change.reaction AS reaction, change.field AS changed_field, array_join(transform(change.before, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS before_values, array_join(transform(change.after, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS after_values FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id LATERAL VIEW explode(from_json(get_json_object(manifest.payload, '$.change_details'), 'array<struct<kind:string,product:string,substance:string,reaction:string,field:string,before:array<struct<value:string,count:bigint>>,after:array<struct<value:string,count:bigint>>>>')) AS change WHERE active.kind = 'active' AND active.id = 'slot'"
+      ],
+      "catalog": "workspace",
+      "schema": "drugsafety360_synthetic"
     }
   ],
   "pages": [
@@ -210,6 +219,103 @@
             "y": 5,
             "width": 12,
             "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "change_details",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "change_details",
+                  "fields": [
+                    {
+                      "name": "change_kind",
+                      "expression": "`change_kind`"
+                    },
+                    {
+                      "name": "product",
+                      "expression": "`product`"
+                    },
+                    {
+                      "name": "substance",
+                      "expression": "`substance`"
+                    },
+                    {
+                      "name": "reaction",
+                      "expression": "`reaction`"
+                    },
+                    {
+                      "name": "changed_field",
+                      "expression": "`changed_field`"
+                    },
+                    {
+                      "name": "before_values",
+                      "expression": "`before_values`"
+                    },
+                    {
+                      "name": "after_values",
+                      "expression": "`after_values`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "change_kind",
+                    "displayName": "Change",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "product",
+                    "displayName": "Product",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "substance",
+                    "displayName": "Substance",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "reaction",
+                    "displayName": "Reaction",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "changed_field",
+                    "displayName": "Field",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "before_values",
+                    "displayName": "Before × count",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "after_values",
+                    "displayName": "After × count",
+                    "type": "string"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Added, removed, and revised associations"
+              },
+              "version": 1,
+              "widgetType": "table"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 5
           }
         }
       ],
