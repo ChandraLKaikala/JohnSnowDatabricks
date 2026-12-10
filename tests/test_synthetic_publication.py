@@ -191,12 +191,14 @@ def test_ambiguous_delta_response_reconciles_success_without_false_failure(monke
         }
         return source
 
-    def commit_then_disconnect(_, prior_id, manifest_id, manifest, report):
+    def commit_then_disconnect(attempt, prior_id, manifest_id, manifest, report):
         assert prior_id is None
         assert len(manifest["checks"]) == 3
         assert sum(item["gold_marts_validated"] for item in manifest["checks"].values()) == 7
         assert manifest["change_details"]
         receipt.update(status="published", manifest_id=manifest_id)
+        publisher.run_sql = lambda _: [[manifest_id, publication.encode(manifest), attempt,
+                                         publication.encode({**report, "status": "published"})]]
         raise TimeoutError("lost acknowledgement")
 
     def finish(_, status, manifest_id, report):
