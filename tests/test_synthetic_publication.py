@@ -540,3 +540,11 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_native_gold_reader_rejects_cross_source_generation(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("manifest", {"generations": {"adr": "wrong"}}))
+    monkeypatch.setattr(publisher, "generation", lambda _: {"source": "chemical"})
+    with pytest.raises(RuntimeError, match="another source"):
+        publisher.active_gold()
