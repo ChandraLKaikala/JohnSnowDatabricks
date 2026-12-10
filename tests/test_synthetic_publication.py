@@ -540,3 +540,31 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+def test_dashboard_pin_cancels_unfinished_statement_after_poll_error(monkeypatch, tmp_path):
+    from synthetic import dashboard_pin
+    target = tmp_path / "draft.json"
+    original = dashboard_pin.DASHBOARD.read_bytes()
+    target.write_bytes(original)
+    calls = []
+    identifier = "a"*32
+    def api(method, endpoint, body=None):
+        calls.append((method, endpoint))
+        if method == "get":
+            raise RuntimeError("poll fixture failure")
+        return {"statement_id": identifier, "status": {"state": "RUNNING"}}
+    monkeypatch.setattr(dashboard_pin, "cli_api", api)
+    monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="poll fixture"):
+        dashboard_pin.pin_dashboard(target, "warehouse", "b"*32)
+    assert calls[-1] == ("post", f"{dashboard_pin.STATEMENTS}/{identifier}/cancel")
+    assert target.read_bytes() == original
+
+def test_dashboard_pin_rejects_partial_verification_result(monkeypatch):
+    from synthetic import dashboard_pin
+    monkeypatch.setattr(dashboard_pin, "cli_api", lambda *a: {
+        "status":{"state":"SUCCEEDED"}, "manifest":{"truncated":True},
+        "result":{"data_array":[["1","1"]]}
+    })
+    with pytest.raises(RuntimeError, match="incomplete"):
+        dashboard_pin.verify_published_release("warehouse", "a"*32)
