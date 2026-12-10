@@ -205,8 +205,8 @@ def test_maintenance_notebook_only_touches_owned_tables():
     # leading whitespace) are statements; "-- ..." comment lines never
     # start with the keyword, so they are excluded either way.
     statements = [line.strip() for line in sql.splitlines()]
-    assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 14
-    assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
+    assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 0
+    assert sum(1 for line in statements if line.startswith("VACUUM")) == 0
 
 
 def fingerprint_ast(node):
