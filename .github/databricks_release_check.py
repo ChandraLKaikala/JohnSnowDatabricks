@@ -52,6 +52,8 @@ def check_compatibility(config):
 
     compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
+        if f"jobs.{key}" in PROTECTED_RESOURCES:
+            check_job_timeouts(job, job, f"jobs.{key}")
         tasks = job["tasks"]
         loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
@@ -116,16 +118,32 @@ def databricks_get(kind, identity):
 
 
 def check_job_timeouts(live, expected, resource):
-    job_timeout = expected.get("timeout_seconds", 0)
-    if live.get("timeout_seconds", 0) != job_timeout:
-        sys.exit(f"Live job timeout differs from the deployment target: {resource}")
-    live_tasks = {task["task_key"]: task for task in live["tasks"]}
-    for task in expected["tasks"]:
-        key = task["task_key"]
-        actual = live_tasks.get(key)
-        if actual is None or actual.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
+    def positive_timeout(settings):
+        value = settings.get("timeout_seconds")
+        return type(value) is int and value > 0
+    if (not positive_timeout(expected) or not positive_timeout(live)
+            or live["timeout_seconds"] != expected["timeout_seconds"]):
+        sys.exit(f"Invalid or changed job timeout: {resource}")
+    def task_map(settings):
+        tasks = settings.get("tasks")
+        if not isinstance(tasks, list) or not tasks:
+            sys.exit(f"Missing task timeout metadata: {resource}")
+        result = {}
+        for task in tasks:
+            key = task.get("task_key")
+            if (not isinstance(key, str) or not key.strip() or key in result
+                    or not positive_timeout(task) or type(task.get("retry_on_timeout", False)) is not bool):
+                sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
+            result[key] = task
+        return result
+    planned, actual = task_map(expected), task_map(live)
+    if set(planned) != set(actual):
+        sys.exit(f"Live task timeout set differs from the deployment target: {resource}")
+    for key, task in planned.items():
+        observed = actual[key]
+        if observed["timeout_seconds"] != task["timeout_seconds"]:
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
-        if actual.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
+        if observed.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
 
 

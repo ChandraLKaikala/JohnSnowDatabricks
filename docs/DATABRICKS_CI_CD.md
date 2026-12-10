@@ -129,3 +129,5 @@ maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
 Then run `databricks bundle plan -t dev`. The adopted `dev` schedule stays paused at midnight America/Chicago pending a documented grant. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+
+The protected job must declare a positive job deadline and a positive deadline for every unique task. The resolved target is checked before planning; the live readback must have exactly the planned task keys, deadlines and timeout-retry flags. Added, duplicate, missing, or unbounded tasks cannot pass the readback.
