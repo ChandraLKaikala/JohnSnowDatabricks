@@ -273,3 +273,30 @@ def test_workspace_inventory_consumes_only_bounded_items_and_rejects_other_paths
     rows, queued, truncated = scope["inventory"](SimpleNamespace(list=listing), "/Users/fixture", 3, (PermissionError,))
     assert rows == [("/Users/fixture/a", "DIRECTORY")]
     assert queued == 1 and truncated and len(consumed) == 3
+
+def test_source_preflight_checks_all_schemas_before_counting():
+    import pytest
+    from types import SimpleNamespace
+    import ast
+    tree = ast.parse((ROOT / "src/00_source_preflight.py").read_text())
+    node = next(n for n in tree.body if getattr(n,"name",None)=="verify_sources")
+    scope = {}
+    exec(compile(ast.Module(body=[node],type_ignores=[]),"<preflight>","exec"),scope)
+    calls = []
+    class Frame:
+        def __init__(self,columns):
+            self.columns=columns
+        def limit(self,n):
+            calls.append(("limit",n))
+            return self
+        def count(self):
+            calls.append("count")
+            return 1
+    frames={"fixture.one":Frame(["x"]),"fixture.two":Frame([])}
+    spark=SimpleNamespace(table=frames.__getitem__)
+    with pytest.raises(RuntimeError,match="missing required"):
+        scope["verify_sources"](spark,"fixture",{"one":["x"],"two":["x"]})
+    assert calls == []
+    frames["fixture.two"]=Frame(["x"])
+    scope["verify_sources"](spark,"fixture",{"one":["x"],"two":["x"]})
+    assert calls == [("limit",1),"count",("limit",1),"count"]

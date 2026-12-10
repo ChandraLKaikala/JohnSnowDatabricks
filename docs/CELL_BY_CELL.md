@@ -14,7 +14,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 2 — Validate and count
 - Uses `spark.table` on each table; `frame.columns` detects missing fields.
-- Runs `count()` for a non-empty source check.
+- Checks all selected column names before running existence queries. By default uses `limit(1).count()`; set `report_exact_source_counts=true` only for an authorized diagnostic requiring exact row counts.
 - If a source is missing, empty or unreadable, stop and resolve access before any copying.
 - Expected historical ballpark from Nov 4, 2026: 64,482 / 2,020 / 5,713 rows. These are reference/annotation records, not incidence counts.
 
