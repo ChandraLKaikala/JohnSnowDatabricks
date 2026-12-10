@@ -498,6 +498,8 @@ def test_pinning_unverified_release_preserves_file(tmp_path, monkeypatch, respon
 
     def respond(*args):
         calls.append(args)
+        if response.get("status", {}).get("state") == "SUCCEEDED":
+            return {"manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, **response}
         return response
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
@@ -528,7 +530,9 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
         assert target.read_bytes() == old
         if method == "post":
             return {"statement_id": statement_id, "status": {"state": "PENDING"}}
-        return {"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "1"]]}}
+        return {"status": {"state": "SUCCEEDED"},
+                "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
+                "result": {"data_array": [["1", "1"]]}}
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
     monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
@@ -703,3 +707,19 @@ def test_changed_local_publication_blocks_corrupt_previous_generation_before_sta
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
     assert db.execute("SELECT COUNT(*) FROM generations").fetchone()[0] == original_count
     assert db.execute("SELECT status FROM observations ORDER BY rowid DESC LIMIT 1").fetchone()[0] == "failed"
+@pytest.mark.parametrize("manifest,extra", [
+    (None, {}),
+    ({"truncated": False, "total_row_count": 2, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": 1, "total_chunk_count": 2}, {}),
+    ({"total_row_count": 1, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": True, "total_chunk_count": 1}, {}),
+    ({"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, {"next_chunk_internal_link": "/another"}),
+])
+def test_pin_result_envelope_rejects_ambiguous_receipt_evidence(monkeypatch, manifest, extra):
+    from synthetic import dashboard_pin
+    monkeypatch.setattr(dashboard_pin, "cli_api", lambda *a: {
+        "status": {"state": "SUCCEEDED"}, "manifest": manifest,
+        "result": {"data_array": [["1", "1"]], **extra},
+    })
+    with pytest.raises(RuntimeError, match="incomplete"):
+        dashboard_pin.verify_published_release("warehouse", "a"*32)

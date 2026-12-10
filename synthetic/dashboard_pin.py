@@ -117,8 +117,18 @@ def verify_published_release(warehouse_id, release_id):
         raise
     if state != "SUCCEEDED":
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
-    result = response.get("result") or {}
-    if (response.get("manifest") or {}).get("truncated") or result.get("next_chunk_index") is not None:
+    manifest = response.get("manifest")
+    result = response.get("result")
+    # The receipt query returns one aggregate row in one inline chunk. Missing
+    # or inconsistent manifest metadata cannot establish receipt uniqueness.
+    if (not isinstance(manifest, dict) or not isinstance(result, dict)
+            or manifest.get("truncated") is not False
+            or type(manifest.get("total_row_count")) is not int
+            or manifest["total_row_count"] != 1
+            or type(manifest.get("total_chunk_count")) is not int
+            or manifest["total_chunk_count"] != 1
+            or result.get("next_chunk_index") is not None
+            or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
     rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
