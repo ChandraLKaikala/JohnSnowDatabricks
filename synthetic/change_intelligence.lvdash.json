@@ -308,7 +308,8 @@
                 "title": "Added, removed, and revised associations"
               },
               "version": 1,
-              "widgetType": "table"
+              "widgetType": "table",
+              "invisibleColumns": []
             }
           },
           "position": {
