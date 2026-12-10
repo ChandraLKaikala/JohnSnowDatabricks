@@ -75,12 +75,15 @@ Bundle sync excludes both the generated runner and the draft definition.
 The checked-in draft pins the same validated synthetic release across all
 three datasets. The attempts chart and last successful source check stop at
 the pinned release's committed receipt. A newer active publication does not
-change those results. To move the draft to another completed release, verify
-its published receipt, then run
-`python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id>`
-from the repository root and review all three updated query predicates in the
-same Git change. SQL requires a successful publication receipt, so a failed
-candidate ID produces no dashboard rows.
+change those results. To move the draft, run
+`python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id> --warehouse-id <existing-warehouse-id>`
+from the repository root with the authenticated Databricks CLI and read
+access to the synthetic publication table. The utility uses a parameterized
+read-only SQL query on that existing warehouse to verify one matching
+manifest and exactly one successful publication receipt before replacing the local
+definition. Missing, failed, ambiguous or inaccessible releases leave the
+file unchanged. Review all three updated predicates in the same Git change.
+The draft's queries also require a successful receipt at read time.
 
 During recovery, replaying an older active manifest adds typed detail while
 reusing its validated generations. A missing generation is reconstructed only

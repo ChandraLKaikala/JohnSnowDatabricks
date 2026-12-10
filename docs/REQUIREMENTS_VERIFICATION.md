@@ -25,7 +25,7 @@
 | D35 | Bounded preview identifies generations unreferenced by every retained manifest. Physical deletion is deferred until age and retention safeguards are available. |
 | D36 | Dashboard intelligence uses typed SQL projections. Immutable generations remain compact serialized Delta rows for the bounded fixture workload. |
 | D55, D60, D61 | Tests cover synthetic legacy manifest migration without new generations, bounded stale receipt reconciliation and failure recovery. The existing warehouse replay also rolled back seven validated marts, migrated the legacy manifest, and closed one stale receipt without moving the active pointer. |
-| D26 | All three synthetic draft datasets pin one reviewed release ID and require its successful publication receipt. The operational history is bounded to that release. A warehouse replay kept the three result sets identical while the active synthetic pointer changed. The provider dashboard stays on its legacy data; applying the documented release pin to that dashboard still requires the provider grant. |
+| D26 | All three synthetic draft datasets pin one reviewed release ID and require its successful publication receipt. The operational history is bounded to that release. A warehouse replay kept the three result sets identical while the active synthetic pointer changed. The repin utility independently verifies one synthetic manifest and a successful receipt with read-only SQL before changing the local definition. The provider dashboard stays on its legacy data; applying the documented release pin to that dashboard still requires the provider grant. |
 
 ## Synthetic intelligence and performance
 

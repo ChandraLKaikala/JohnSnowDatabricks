@@ -1,18 +1,38 @@
-"""Update the reviewed synthetic dashboard definition to pin one release."""
+"""Verify a validated synthetic release before pinning its dashboard."""
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
+import stat
+import subprocess
+import tempfile
+import time
 
 DASHBOARD = Path(__file__).with_name("change_intelligence.lvdash.json")
+RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
 PINNED_DATASETS = {"publication", "attempts", "change_details"}
+STATEMENTS = "/api/2.0/sql/statements"
+RELEASE_CHECK = """
+SELECT
+  count_if(kind = 'manifest' AND id = :publication_id) AS manifest_count,
+  count_if(kind = 'attempt' AND manifest_id = :publication_id
+           AND get_json_object(payload, '$.status') = 'published') AS published_receipts
+FROM workspace.drugsafety360_synthetic.publication_state
+WHERE (kind = 'manifest' AND id = :publication_id)
+   OR (kind = 'attempt' AND manifest_id = :publication_id)
+"""
+
+
+def validate_release_id(release_id):
+    if not RELEASE_ID.fullmatch(release_id):
+        raise ValueError("Provide the 32-character lowercase hex ID of one validated synthetic publication.")
 
 
 def pin_definition(definition, release_id):
-    if not re.fullmatch("[0-9a-f]{32}", release_id):
-        raise ValueError("Provide the 32-character lowercase hex ID of one validated synthetic publication.")
+    validate_release_id(release_id)
     datasets = definition["datasets"]
     if {dataset["name"] for dataset in datasets} != PINNED_DATASETS or len(datasets) != len(PINNED_DATASETS):
         raise ValueError("Expected exactly the three synthetic release datasets.")
@@ -26,10 +46,87 @@ def pin_definition(definition, release_id):
     return definition
 
 
+def cli_api(method, path, body=None):
+    command = ["databricks", "api", method, path, "-o", "json"]
+    if body is not None:
+        command.extend(["--json", "@-"])
+    try:
+        result = subprocess.run(
+            command, input=json.dumps(body) if body is not None else None,
+            text=True, capture_output=True, check=True, timeout=45,
+        )
+        response = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise RuntimeError("The Databricks CLI could not verify the synthetic release.") from None
+    if not isinstance(response, dict):
+        raise RuntimeError("Unexpected response from the Databricks CLI.")
+    return response
+
+
+def verify_published_release(warehouse_id, release_id):
+    validate_release_id(release_id)
+    if not re.fullmatch("[A-Za-z0-9_-]{1,128}", warehouse_id):
+        raise ValueError("Provide a valid existing SQL warehouse ID.")
+    deadline = time.monotonic() + 120
+    response = cli_api("post", STATEMENTS, {
+        "warehouse_id": warehouse_id,
+        "statement": RELEASE_CHECK,
+        "parameters": [{"name": "publication_id", "value": release_id, "type": "STRING"}],
+        "wait_timeout": "30s",
+        "on_wait_timeout": "CONTINUE",
+        "disposition": "INLINE",
+        "format": "JSON_ARRAY",
+    })
+    state = response.get("status", {}).get("state")
+    while state in {"PENDING", "RUNNING"}:
+        statement_id = response.get("statement_id", "")
+        if not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+            raise RuntimeError("Databricks did not return a valid verification statement ID.")
+        endpoint = f"{STATEMENTS}/{statement_id}"
+        if time.monotonic() >= deadline:
+            cli_api("post", f"{endpoint}/cancel", {})
+            raise RuntimeError("Timed out verifying the synthetic release.")
+        time.sleep(2)
+        response = cli_api("get", endpoint)
+        state = response.get("status", {}).get("state")
+    if state != "SUCCEEDED":
+        raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
+    rows = response.get("result", {}).get("data_array", [])
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
+        raise RuntimeError("Unexpected response from the synthetic release verification query.")
+    if any(not (type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal())
+           for value in rows[0]):
+        raise RuntimeError("Invalid counts from the synthetic release verification query.")
+    manifests, receipts = map(int, rows[0])
+    if manifests != 1:
+        raise ValueError("The requested synthetic publication must have exactly one recorded manifest.")
+    if receipts == 0:
+        raise ValueError("The requested synthetic publication has no successful publication receipt.")
+    if receipts != 1:
+        raise ValueError("The requested synthetic publication must have exactly one successful receipt.")
+
+
+def pin_dashboard(path, warehouse_id, release_id):
+    verify_published_release(warehouse_id, release_id)
+    current = json.loads(path.read_text(encoding="utf-8"))
+    updated = pin_definition(current, release_id)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    temporary = Path(name)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(json.dumps(updated, indent=2, ensure_ascii=False) + "\n")
+        temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publication-id", required=True)
-    arguments = parser.parse_args()
-    current = json.loads(DASHBOARD.read_text(encoding="utf-8"))
-    updated = pin_definition(current, arguments.publication_id)
-    DASHBOARD.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    parser.add_argument("--warehouse-id", required=True, help="Existing SQL warehouse for read-only validation")
+    args = parser.parse_args()
+    try:
+        pin_dashboard(DASHBOARD, args.warehouse_id, args.publication_id)
+    except (OSError, RuntimeError, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")

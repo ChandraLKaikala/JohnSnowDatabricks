@@ -466,3 +466,77 @@ def test_delta_publication_keeps_exact_source_changes_with_the_validated_receipt
             publication.normalize(source, changed[source])["current"],
         )
     assert publisher.publish("all-source-change") == ("unchanged", active[0])
+
+
+@pytest.mark.parametrize(
+    "response, expected",
+    [
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["0", "0"]]}},
+         "exactly one recorded manifest"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "0"]]}},
+         "no successful publication receipt"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["2", "1"]]}},
+         "exactly one recorded manifest"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "2"]]}},
+         "exactly one successful receipt"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": None}},
+         "Unexpected response"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[True, 1]]}},
+         "Invalid counts"),
+        ({"status": {"state": "FAILED"}}, "verification did not succeed"),
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[]]}},
+         "Unexpected response"),
+    ],
+)
+def test_pinning_unverified_release_preserves_file(tmp_path, monkeypatch, response, expected):
+    from synthetic import dashboard_pin
+
+    target = tmp_path / "report.lvdash.json"
+    original = dashboard_pin.DASHBOARD.read_bytes()
+    target.write_bytes(original)
+    calls = []
+
+    def respond(*args):
+        calls.append(args)
+        return response
+
+    monkeypatch.setattr(dashboard_pin, "cli_api", respond)
+    release = "ab" * 16
+    with pytest.raises((ValueError, RuntimeError), match=expected):
+        dashboard_pin.pin_dashboard(target, "fixture-warehouse", release)
+    assert target.read_bytes() == original
+    [(_, endpoint, request)] = calls
+    assert endpoint == "/api/2.0/sql/statements"
+    assert request["warehouse_id"] == "fixture-warehouse"
+    assert request["statement"].lstrip().startswith("SELECT")
+    assert request["parameters"] == [{"name": "publication_id", "value": release, "type": "STRING"}]
+    assert "'published'" in request["statement"]
+
+
+def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, monkeypatch):
+    from synthetic import dashboard_pin
+
+    target = tmp_path / "report.lvdash.json"
+    old = dashboard_pin.DASHBOARD.read_bytes()
+    target.write_bytes(old)
+    target.chmod(0o640)
+    calls = []
+    statement_id = "a" * 32
+
+    def respond(method, endpoint, body=None):
+        calls.append((method, endpoint))
+        assert target.read_bytes() == old
+        if method == "post":
+            return {"statement_id": statement_id, "status": {"state": "PENDING"}}
+        return {"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "1"]]}}
+
+    monkeypatch.setattr(dashboard_pin, "cli_api", respond)
+    monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
+    release = "ba" * 16
+    dashboard_pin.pin_dashboard(target, "fixture-warehouse", release)
+    output = json.loads(target.read_text())
+    assert all(f"manifest.id = '{release}'" in "".join(d["queryLines"]) for d in output["datasets"])
+    assert calls == [("post", "/api/2.0/sql/statements"),
+                     ("get", f"/api/2.0/sql/statements/{statement_id}")]
+    assert target.stat().st_mode & 0o777 == 0o640
+    assert list(tmp_path.iterdir()) == [target]
