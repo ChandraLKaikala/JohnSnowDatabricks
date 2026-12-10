@@ -29,9 +29,15 @@ def inventory(workspace, root, max_objects, unreadable_errors):
     """Bound API iterator consumption and never traverse outside the user's home."""
     if type(max_objects) is not int or not 1 <= max_objects <= 5000:
         raise ValueError("Inventory limit must be 1 through 5000")
+    if (not isinstance(root, str) or not root.startswith("/Users/")
+            or root.count("/") != 2 or not root.split("/")[-1]
+            or root.split("/")[-1] in (".", "..")
+            or any(ord(c) < 32 or ord(c) == 127 for c in root)):
+        raise ValueError("Inventory root must be a canonical user home")
     queue = deque([root])
     visited = set()
     results = []
+    observed = set()
     truncated = False
     scanned = 0
     while queue and scanned < max_objects:
@@ -43,19 +49,27 @@ def inventory(workspace, root, max_objects, unreadable_errors):
             # Do not list() the SDK iterator: it may fetch all pages eagerly.
             for obj in workspace.list(folder):
                 scanned += 1
-                path = obj.path or ""
+                path = getattr(obj, "path", None)
                 kind = str(getattr(obj, "object_type", "UNKNOWN"))
-                if path.startswith(folder + "/") and all(
-                        part not in {"", ".", ".."} for part in path[len(folder)+1:].split("/")):
-                    results.append((path, kind))
-                    if kind.endswith(("DIRECTORY", "REPO")) and path not in visited:
-                        queue.append(path)
+                child = path[len(folder)+1:] if isinstance(path, str) and path.startswith(folder + "/") else ""
+                if (child and child not in (".", "..") and "/" not in child
+                        and not any(ord(c) < 32 or ord(c) == 127 for c in child)):
+                    if path in observed:
+                        truncated = True
+                        print("DUPLICATE CHILD PATH: skipped")
+                    else:
+                        observed.add(path)
+                        results.append((path, kind))
+                        if kind.split(".")[-1] in ("DIRECTORY", "REPO") and path not in visited:
+                            queue.append(path)
                 else:
+                    truncated = True
                     print("UNEXPECTED CHILD PATH: skipped")
                 if scanned >= max_objects:
                     truncated = True
                     break
         except unreadable_errors as error:
+            truncated = True
             print(f"UNREADABLE: {folder} ({type(error).__name__})")
     return results, len(queue), truncated
 

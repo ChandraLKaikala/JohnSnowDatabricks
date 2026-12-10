@@ -32,7 +32,9 @@ def strict_object(payload):
                 raise ValueError("Duplicate JSON key")
             result[key] = value
         return result
-    value = json.loads(payload, object_pairs_hook=unique_pairs)
+    def invalid_constant(_):
+        raise ValueError("Nonfinite JSON number")
+    value = json.loads(payload, object_pairs_hook=unique_pairs, parse_constant=invalid_constant)
     if not isinstance(value, dict):
         raise ValueError("Expected JSON object")
     return value
@@ -44,11 +46,23 @@ def manifest_payload(payload):
         generations = manifest["generations"]
         if (not isinstance(generations, dict) or set(generations) != set(VERSIONS)
                 or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
-                       for value in generations.values())):
+                       for value in generations.values())
+                or len(set(generations.values())) != len(generations)):
             raise ValueError("Invalid generation references")
         return manifest
     except (TypeError, ValueError, KeyError):
         raise RuntimeError("Synthetic manifest has invalid generation references.") from None
+
+
+def mutation_count(rows, allowed):
+    if len(rows) != 1 or len(rows[0]) < 1:
+        raise RuntimeError("Missing or ambiguous Delta mutation acknowledgement")
+    value = rows[0][0]
+    if type(value) is int and value in allowed:
+        return value
+    if type(value) is str and re.fullmatch(r"[0-9]+", value) and int(value) in allowed:
+        return int(value)
+    raise RuntimeError("Invalid Delta mutation acknowledgement")
 
 
 class MissingGeneration(RuntimeError):
@@ -102,7 +116,11 @@ class DeltaPublication:
             raise RuntimeError("Conflicting synthetic publication pointers, manifests or receipts; activation blocked.")
         if not rows:
             raise RuntimeError("The initialized synthetic publication has no active pointer.")
+        if len(rows[0]) != 3:
+            raise RuntimeError("Malformed synthetic active pointer")
         if rows[0][0] is None:
+            if any(value is not None for value in rows[0][1:]):
+                raise RuntimeError("Malformed empty synthetic active pointer")
             history = self.run_sql(f"SELECT id FROM {STATE} WHERE kind='manifest' LIMIT 1")
             if history:
                 raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
@@ -211,22 +229,36 @@ class DeltaPublication:
             SELECT get_json_object(payload, '$.status'), manifest_id
             FROM {STATE} WHERE kind='attempt' AND id={literal(attempt)}
         """)
-        if len(rows) != 1:
+        if len(rows) != 1 or len(rows[0]) != 2:
             raise RuntimeError("Expected one synthetic publication receipt.")
-        return tuple(rows[0])
+        status, manifest_id = rows[0]
+        if status not in ("started", "published", "failed", "abandoned", "repaired", "unchanged"):
+            raise RuntimeError("Invalid synthetic receipt status")
+        if manifest_id is not None and (not isinstance(manifest_id, str) or not manifest_id.strip()):
+            raise RuntimeError("Invalid synthetic receipt manifest identity")
+        if status in ("published", "repaired", "unchanged") and manifest_id is None:
+            raise RuntimeError("Missing synthetic receipt manifest identity")
+        return status, manifest_id
 
     def finish_attempt(self, attempt, status, manifest_id, report):
-        [result] = self.run_sql(f"""
+        if status not in ("failed", "abandoned", "repaired", "unchanged"):
+            raise ValueError("Invalid nonactivation receipt transition")
+        rows = self.run_sql(f"""
             UPDATE {STATE} SET
                 manifest_id = {literal(manifest_id)},
                 payload = {literal(encode({**report, "status": status}))},
                 recorded_at = current_timestamp()
             WHERE kind='attempt' AND id={literal(attempt)}
               AND get_json_object(payload, '$.status')='started'
+              AND manifest_id <=> {literal(manifest_id)}
+              AND (SELECT count(*) FROM {STATE} WHERE kind='attempt' AND id={literal(attempt)}) = 1
         """)
-        return int(result[0])
+        return mutation_count(rows, {0, 1})
 
     def activate(self, attempt, previous_id, manifest_id, manifest, report):
+        if (not isinstance(manifest_id, str) or not manifest_id.strip()
+                or manifest_id == previous_id):
+            raise ValueError("Activation requires a new release identity")
         published = encode({**report, "status": "published"})
         columns = ("kind", "id", "manifest_id", "payload")
         candidates = (
@@ -240,19 +272,27 @@ class DeltaPublication:
             )
             for row in candidates
         )
-        [result] = self.run_sql(f"""
+        rows = self.run_sql(f"""
             MERGE INTO {STATE} AS target
             USING (
                 SELECT candidate.*
                 FROM ({source}) AS candidate
-                WHERE EXISTS (
+                WHERE (SELECT count(*) FROM {STATE}
+                       WHERE kind='active' AND id='slot') = 1
+                  AND EXISTS (
                     SELECT 1 FROM {STATE}
                     WHERE kind='active' AND id='slot'
                       AND manifest_id <=> {literal(previous_id)}
-                ) AND EXISTS (
+                ) AND (SELECT count(*) FROM {STATE}
+                       WHERE kind='attempt' AND id={literal(attempt)}) = 1
+                  AND EXISTS (
                     SELECT 1 FROM {STATE}
                     WHERE kind='attempt' AND id={literal(attempt)}
+                      AND manifest_id <=> {literal(previous_id)}
                       AND get_json_object(payload, '$.status')='started'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM {STATE}
+                    WHERE kind='manifest' AND id={literal(manifest_id)}
                 )
             ) AS entry
             ON target.kind=entry.kind AND target.id=entry.id
@@ -261,7 +301,7 @@ class DeltaPublication:
             WHEN NOT MATCHED THEN INSERT (kind, id, manifest_id, payload, recorded_at)
             VALUES (entry.kind, entry.id, entry.manifest_id, entry.payload, current_timestamp())
         """)
-        if int(result[0]) != 3:
+        if mutation_count(rows, {0, 3}) != 3:
             raise RuntimeError("Synthetic publication was superseded. Retry against the active manifest.")
 
     def start_attempt(self, attempt, previous_id, report):
@@ -288,6 +328,8 @@ class DeltaPublication:
                     f"Synthetic activation outcome could not be confirmed for attempt {attempt}."
                 ) from read_error
             if outcome == "published":
+                if committed != manifest_id:
+                    raise RuntimeError("Recovered publication receipt points to a different release.")
                 return outcome, committed
             if outcome != "failed":
                 raise RuntimeError(f"Synthetic activation remains unresolved for attempt {attempt}.")
@@ -318,6 +360,8 @@ class DeltaPublication:
             checks[source] = validate(source, records, candidate)
             current[source] = json.loads(candidate["silver_rows"])["current"]
         if previous_id == target_id:
+            if self.active_manifest()[0] != previous_id:
+                raise RuntimeError("Rollback baseline changed during validation.")
             return "unchanged", target_id
 
         attempt = uuid4().hex
