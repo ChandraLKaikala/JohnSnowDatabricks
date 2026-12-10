@@ -47,3 +47,6 @@ The local HTML explorer retains associations with missing active substance in th
 Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
 ### Rollback change evidence
 A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.
+
+
+Bronze operational provenance (D19) now uses the documented Jobs `{{job.run_id}}` dynamic value reference through a notebook parameter instead of the private REPL context module. An authorized interactive execution may leave the ID empty. Scheduled execution rejects invalid IDs and fails if the committed poll task value cannot be published; the committed log remains available for recovery. No provider authorization, job schedule, warehouse, or resource identity changes. Workspace validation remains pending.

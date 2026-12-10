@@ -25,6 +25,7 @@ resources:
             notebook_path: ../src/01_bronze_ingest.py
             base_parameters:
               target_catalog: ${var.target_catalog}
+              job_run_id: "{{job.run_id}}"
         - task_key: silver_standardize
           timeout_seconds: 900
           depends_on:
