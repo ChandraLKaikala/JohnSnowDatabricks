@@ -274,9 +274,13 @@ def connect(path):
 
 
 def active_manifest(db):
-    return db.execute(
+    row = db.execute(
         "SELECT m.* FROM active a JOIN manifests m ON a.manifest_id=m.id WHERE a.slot=1"
     ).fetchone()
+    if row is None and (db.execute("SELECT 1 FROM active LIMIT 1").fetchone()
+                        or db.execute("SELECT 1 FROM manifests LIMIT 1").fetchone()):
+        raise RuntimeError("Synthetic active publication pointer is missing or invalid")
+    return row
 
 
 def generation(db, generation_id):
@@ -288,10 +292,20 @@ def published_gold(db, manifest=None):
     if manifest is None:
         return {}
     mart_versions = json.loads(manifest["generations"])
-    return {
-        mart: rows for version in mart_versions.values()
-        for mart, rows in json.loads(generation(db, version)["gold_rows"]).items()
-    }
+    if (not isinstance(mart_versions, dict) or set(mart_versions) != set(MARTS)
+            or any(not isinstance(v, str) or not v for v in mart_versions.values())
+            or len(set(mart_versions.values())) != len(MARTS)):
+        raise RuntimeError("Invalid synthetic generation map")
+    published = {}
+    for source, version in mart_versions.items():
+        candidate = generation(db, version)
+        if candidate is None or candidate["source"] != source:
+            raise RuntimeError("Missing or mismatched synthetic generation")
+        gold = json.loads(candidate["gold_rows"])
+        if set(gold) != set(MARTS[source]) or gold != build_marts(source, json.loads(candidate["silver_rows"])):
+            raise RuntimeError("Synthetic published Gold content is inconsistent")
+        published.update(gold)
+    return published
 
 
 def validate(source, expected_input, candidate):

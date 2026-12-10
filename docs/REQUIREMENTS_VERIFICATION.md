@@ -43,3 +43,5 @@ Native Gold control validation also requires an active pointer to have one match
 Refresh-state readers validate the status, serialized plan object, and agreement between the ledger poll ID and the embedded plan poll ID. Nonpositive sequenced heads are rejected. A corrupted record cannot be treated as a usable refresh intent or reused success.
 ### Nullable synthetic ADR filters
 The local HTML explorer retains associations with missing active substance in the unfiltered view, omits missing values from named filter options, and handles null values in Python and browser filtering. Synthetic regression coverage added; no provider data used.
+### SQLite read integrity
+Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.

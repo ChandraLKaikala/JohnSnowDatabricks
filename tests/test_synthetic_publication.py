@@ -599,3 +599,20 @@ def test_dashboard_renders_adr_associations_without_active_substance(db):
     assert 'typeof row.substance === "string"' in page
     filtered = publication.render_dashboard(db, substance="no matching substance")
     assert '0 matching changes' in filtered
+
+def test_local_reader_rejects_missing_pointer_with_retained_history(db):
+    publication.publish(db, publication.fixture("baseline"))
+    with db:
+        db.execute("DELETE FROM active")
+    with pytest.raises(RuntimeError, match="pointer is missing"):
+        publication.published_gold(db)
+
+
+def test_local_reader_rejects_cross_source_generation(db):
+    publication.publish(db, publication.fixture("baseline"))
+    manifest = dict(publication.active_manifest(db))
+    ids = json.loads(manifest["generations"])
+    ids["adr"], ids["chemical"] = ids["chemical"], ids["adr"]
+    manifest["generations"] = json.dumps(ids)
+    with pytest.raises(RuntimeError, match="mismatched synthetic generation"):
+        publication.published_gold(db, manifest)
