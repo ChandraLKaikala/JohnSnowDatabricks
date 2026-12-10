@@ -414,17 +414,27 @@ class DeltaPublication:
             raise ValueError("Choose a preview age of 24 to 168 hours.")
         self.active_manifest()
         age_join = ""
+        age_match = ""
         open_receipt_check = "0"
         if minimum_age_hours is not None:
             # Historical existence is evidence of age, not permission to delete.
             # Missing or expired time travel raises rather than guessing an age.
             age_join = f"""INNER JOIN (
-                SELECT DISTINCT id FROM {self.generations_table}
+                SELECT id, source, fingerprint, transform_version, silver_rows, gold_rows
+                FROM {self.generations_table}
                 TIMESTAMP AS OF current_timestamp() - INTERVAL {minimum_age_hours} HOURS
             ) AS old ON generation.id=old.id"""
+            # Join on identity first so duplicate current or historical rows
+            # cannot disappear by filtering on matching payloads before counting.
+            age_match = """AND count_if(
+                generation.source = old.source AND generation.fingerprint = old.fingerprint
+                AND generation.transform_version = old.transform_version
+                AND generation.silver_rows = old.silver_rows AND generation.gold_rows = old.gold_rows
+            ) = 1"""
             open_receipt_check = f"""(SELECT count(*) FROM {self.state_table} WHERE kind='attempt'
                 AND (get_json_object(payload, '$.status') IS NULL
-                     OR get_json_object(payload, '$.status')='started'))"""
+                     OR get_json_object(payload, '$.status') NOT IN
+                         ('published', 'failed', 'abandoned', 'repaired', 'unchanged')))"""
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
         rows = self.run_sql(f"""
             WITH manifests AS (
@@ -434,7 +444,9 @@ class DeltaPublication:
                 SELECT count(*) AS n FROM manifests
                 WHERE refs IS NULL OR size(refs) <> {len(VERSIONS)}
                    OR array_sort(map_keys(refs)) <> array({expected_sources})
-                   OR exists(map_values(refs), value -> value IS NULL OR NOT value RLIKE '^[0-9a-f]{{64}}$')
+                   OR size(array_distinct(map_values(refs))) <> {len(VERSIONS)}
+                   OR exists(map_values(refs), value -> value IS NULL OR length(value) <> 64
+                                               OR NOT value RLIKE '^[0-9a-f]{{64}}$')
             ), duplicates AS (
                 SELECT count(*) AS n FROM (SELECT id FROM manifests GROUP BY id HAVING count(*) <> 1)
             ), referenced AS (
@@ -443,7 +455,7 @@ class DeltaPublication:
                 SELECT generation.id FROM {self.generations_table} AS generation
                 {age_join}
                 LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
-                GROUP BY generation.id HAVING count(*) = 1
+                GROUP BY generation.id HAVING count(*) = 1 {age_match}
                 ORDER BY generation.id LIMIT {limit}
             )
             SELECT invalid.n + duplicates.n + {open_receipt_check} AS invalid_manifests, candidates.id
