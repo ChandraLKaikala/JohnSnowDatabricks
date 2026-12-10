@@ -149,12 +149,17 @@ def change_summary(before, after):
     old, new = groups(before, key), groups(after, key)
     comparisons = []
     for association in sorted(old.keys() & new.keys(), key=encode):
-        changed = [
-            field for field in fields
-            if Counter(r[field] for r in old[association]) != Counter(r[field] for r in new[association])
-        ]
+        changed = {}
+        for field in fields:
+            previous = Counter(r[field] for r in old[association])
+            current = Counter(r[field] for r in new[association])
+            if previous != current:
+                changed[field] = {
+                    "before": sorted(previous.items(), key=encode),
+                    "after": sorted(current.items(), key=encode),
+                }
         if changed:
-            comparisons.append({"association": association, "fields": changed})
+            comparisons.append({"association": association, "fields": sorted(changed), "values": changed})
     old_counts = Counter(map(encode, before))
     new_counts = Counter(map(encode, after))
     return {

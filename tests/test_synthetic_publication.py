@@ -76,6 +76,10 @@ def test_label_changes_schema_drift_and_snapshot_reconciliation(db):
     first = changes["label_or_terminology_changes"][0]
     assert first["association"] == ["Example A", "Compound A", "Reaction A"]
     assert {"term", "frequency"} <= set(first["fields"])
+    assert first["values"]["term"] == {
+        "before": [["Preferred A", 1]], "after": [["Preferred A, revised", 2]]
+    }
+
     assert changes["schema_drift"]["chemical"]["added"] == ["example_field"]
     assert changes["current_reference_rows"] == 3
     assert (changes["baseline_reference_rows"] + changes["added_reference_rows"]
