@@ -7,7 +7,7 @@ import re
 from uuid import uuid4
 
 from synthetic.publication import (
-    SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
+    MARTS, SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
     normalize, record_changes, source_schema, typed_changes, validate,
 )
 
@@ -123,11 +123,18 @@ class DeltaPublication:
 
     def active_gold(self):
         _, manifest = self.active_manifest()
-        return {
-            mart: rows
-            for generation_id in manifest.get("generations", {}).values()
-            for mart, rows in json.loads(self.generation(generation_id)["gold_rows"]).items()
-        }
+        if not manifest:
+            return {}
+        published = {}
+        for source, generation_id in manifest["generations"].items():
+            candidate = self.generation(generation_id)
+            if candidate["source"] != source:
+                raise RuntimeError("Synthetic manifest references a generation from another source.")
+            gold = json.loads(candidate["gold_rows"])
+            if set(gold) != set(MARTS[source]) or gold != build_marts(source, json.loads(candidate["silver_rows"])):
+                raise RuntimeError("Synthetic Gold reader found inconsistent mart content.")
+            published.update(gold)
+        return published
 
     def generation(self, generation_id):
         rows = self.run_sql(f"""

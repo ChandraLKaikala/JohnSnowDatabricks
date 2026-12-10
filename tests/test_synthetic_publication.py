@@ -623,3 +623,10 @@ def test_source_schema_distinguishes_partial_absence_from_null():
     assert publication.source_schema(complete)["b"] == ["NoneType", "str"]
     assert publication.source_schema(partial)["b"] == ["<missing>", "NoneType", "str"]
     assert publication.source_schema(partial)["a"] == ["int"]
+
+def test_native_gold_reader_rejects_cross_source_generation(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("manifest", {"generations": {"adr": "wrong"}}))
+    monkeypatch.setattr(publisher, "generation", lambda _: {"source": "chemical"})
+    with pytest.raises(RuntimeError, match="another source"):
+        publisher.active_gold()
