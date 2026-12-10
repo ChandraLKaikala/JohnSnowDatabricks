@@ -327,12 +327,26 @@ class DeltaPublication:
                 {literal(encode({**report, "status": "started"}))}, current_timestamp()
         """)
 
+    def verify_recovered_publication(self, attempt, manifest_id, manifest, report):
+        rows = self.run_sql(f"""
+            SELECT manifest.manifest_id, manifest.payload, receipt.id, receipt.payload
+            FROM {self.state_table} AS manifest
+            JOIN {self.state_table} AS receipt ON receipt.kind='attempt'
+                AND receipt.manifest_id=manifest.id
+                AND get_json_object(receipt.payload, '$.status')='published'
+            WHERE manifest.kind='manifest' AND manifest.id={literal(manifest_id)}
+            LIMIT 2
+        """)
+        expected = (manifest_id, encode(manifest), attempt, encode({**report, "status": "published"}))
+        if len(rows) != 1 or tuple(rows[0]) != expected:
+            raise RuntimeError("Recovered synthetic publication lacks one exact manifest and receipt.")
+
     def commit_publication(self, attempt, previous_id, manifest_id, manifest, report):
         try:
             self.activate(attempt, previous_id, manifest_id, manifest, report)
         except Exception:
             # The failed update and activation both require an open receipt.
-            # A published receipt therefore proves activation won the race.
+            # Confirm the exact historical commit independently of the active pointer.
             try:
                 self.finish_attempt(attempt, "failed", previous_id, report)
             except Exception:
@@ -346,6 +360,7 @@ class DeltaPublication:
             if outcome == "published":
                 if committed != manifest_id:
                     raise RuntimeError("Recovered publication receipt points to a different release.")
+                self.verify_recovered_publication(attempt, manifest_id, manifest, report)
                 return outcome, committed
             if outcome != "failed":
                 raise RuntimeError(f"Synthetic activation remains unresolved for attempt {attempt}.")
