@@ -112,4 +112,4 @@ draft reads its existing Gold tables. Production Marketplace execution and
 management of production retention continue to require the documented
 authorization in [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 
-The synthetic generation preview is read-only. Missing or empty active pointers with history, malformed generation maps, and duplicate manifest IDs fail closed. A candidate preview is not an authorization to delete: age and concurrent-writer retention requirements still need separate verification.
+The synthetic generation preview is read-only. Initialization creates an empty active pointer only when both the publication state and generation tables are empty. A missing or empty pointer with publication history, malformed generation maps, duplicate manifests, and active releases without exactly one successful publication receipt fail closed. Physical deletion requires separate evidence for age and concurrent-writer retention safeguards.

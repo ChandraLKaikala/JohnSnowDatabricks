@@ -50,22 +50,29 @@ class DeltaPublication:
             ) USING DELTA
         """)
         self.run_sql(f"""
-            MERGE INTO {STATE} AS target USING (SELECT 'active' AS kind, 'slot' AS id) AS entry
+            MERGE INTO {STATE} AS target USING (
+                SELECT 'active' AS kind, 'slot' AS id
+                WHERE NOT EXISTS (SELECT 1 FROM {STATE})
+                  AND NOT EXISTS (SELECT 1 FROM {GENERATIONS})
+            ) AS entry
             ON target.kind = entry.kind AND target.id = entry.id
             WHEN NOT MATCHED THEN INSERT (kind, id, manifest_id, payload, recorded_at)
             VALUES ('active', 'slot', NULL, NULL, current_timestamp())
         """)
+        self.active_manifest()
 
     def active_manifest(self):
         rows = self.run_sql(f"""
-            SELECT active.manifest_id, manifest.payload
+            SELECT active.manifest_id, manifest.payload, receipt.id
             FROM {STATE} AS active
             LEFT JOIN {STATE} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
+            LEFT JOIN {STATE} AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = active.manifest_id
+                AND get_json_object(receipt.payload, '$.status') = 'published'
             WHERE active.kind = 'active' AND active.id = 'slot'
             LIMIT 2
         """)
         if len(rows) > 1:
-            raise RuntimeError("Conflicting synthetic publication pointers or manifests; activation blocked.")
+            raise RuntimeError("Conflicting synthetic publication pointers, manifests or receipts; activation blocked.")
         if not rows:
             raise RuntimeError("The initialized synthetic publication has no active pointer.")
         if rows[0][0] is None:
@@ -73,9 +80,11 @@ class DeltaPublication:
             if history:
                 raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
             return None, {}
-        manifest_id, payload = rows[0]
+        manifest_id, payload, receipt_id = rows[0]
         if payload is None:
             raise RuntimeError("The active synthetic pointer references a missing manifest.")
+        if receipt_id is None:
+            raise RuntimeError("The active synthetic manifest has no successful publication receipt.")
         try:
             manifest = json.loads(payload)
             generations = manifest["generations"]

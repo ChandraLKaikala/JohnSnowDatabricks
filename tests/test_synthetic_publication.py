@@ -227,7 +227,7 @@ def test_correlated_label_changes_are_visible_with_identical_marginal_counts():
 
 @pytest.mark.parametrize("results,error", [
     ([["one", "{}"], ["two", "{}"]], "Conflicting"),
-    ([["unreachable", None]], "missing manifest"),
+    ([["unreachable", None, None]], "missing manifest"),
 ])
 def test_native_active_manifest_rejects_ambiguous_or_damaged_pointer(results, error):
     publisher = delta_publication.DeltaPublication(lambda _: results)
