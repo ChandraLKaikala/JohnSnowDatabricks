@@ -138,3 +138,20 @@ map parsing (including duplicate-key rejection). A missing or cross-source
 baseline generation cannot be silently reused or replaced. These seven
 regression checks concern the local generated-data reference implementation;
 they do not certify a native Delta publication or enable marketplace data.
+
+### Typed Gold queries
+
+From the repository root, run `python -m synthetic.typed_gold_readback --help`
+to list the seven synthetic Gold marts. For example, run
+`python -m synthetic.typed_gold_readback executive_metrics` to print an
+analytical SQL query for the metrics mart. On an existing SQL warehouse, bind
+the `publication_id` string parameter to the reviewed release ID. The query
+requires one manifest, one successful receipt, and one matching generation
+for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
+text dimensions stay `NULL`. Missing or ambiguous release evidence yields no
+rows. Malformed typed data can fail the query. Use the receipt verifier or
+native recovery runbook when diagnosing empty results or invalid data.
+
+The query reads the fixed synthetic schema with an explicit release ID.
+Publication pointer changes cannot move that selection. Local Spark tests
+reconcile all seven typed outputs with the generated fixture outputs.
