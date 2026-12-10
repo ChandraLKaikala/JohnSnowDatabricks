@@ -1042,3 +1042,26 @@ def test_refresh_plan_rejects_incomplete_or_inconsistent_membership():
                     {"gold_generations": {**plan["gold_generations"], "executive_metrics": old}}):
         with pytest.raises(RuntimeError):
             validate_plan_membership({**plan, **changed})
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mixed_schema", [False, True])
+def test_legacy_refresh_state_rejects_ambiguous_head_and_missing_time(spark_session, mixed_schema):
+    from refresh_state import latest_state
+
+    runtime = _Runtime(spark_session)
+    table = "workspace.drugsafety360_ops.refresh_state"
+    fields = "poll_id string, status string, plan string, timestamp_text string"
+    state = spark_session.createDataFrame([
+        ("poll", "started", '{"poll_id":"poll","version":1}', "2026-01-01 01:00:00"),
+        ("poll", "started", '{"poll_id":"poll","version":2}', "2026-01-01 01:00:00"),
+    ], fields).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
+    if mixed_schema:
+        state = state.withColumn("event_sequence", F.lit(None).cast("long"))
+    runtime.tables[table] = state
+    with pytest.raises(RuntimeError, match="Conflicting.*legacy"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.limit(1).withColumn("observed_at", F.lit(None).cast("timestamp"))
+    with pytest.raises(RuntimeError, match="lacks an observation timestamp"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.where(F.col("plan").contains('"version":1'))
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"poll_id": "poll", "version": 1})
