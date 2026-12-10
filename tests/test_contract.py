@@ -199,7 +199,7 @@ def test_maintenance_notebook_only_touches_owned_tables():
                   if line.strip() and not line.lstrip().startswith("--")]
     assert len(statements) == 14 and all(line.startswith("DESCRIBE DETAIL ") for line in statements)
     assert "RETAIN 7 DAYS" not in sql, "Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS"
-    assert sql.count("RETAIN 168 HOURS") == 14
+    assert "RETAIN 168 HOURS" not in sql
     # Count OPTIMIZE/VACUUM STATEMENTS (one per owned table), not raw
     # substrings: only lines starting with the keyword (after stripping
     # leading whitespace) are statements; "-- ..." comment lines never
