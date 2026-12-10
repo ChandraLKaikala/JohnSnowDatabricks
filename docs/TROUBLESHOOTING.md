@@ -13,7 +13,7 @@ This document covers likely runtime failures without claiming all possible error
 | Bronze reports unchanged | Snapshot multiset matches previous | Correct; review ingestion poll log and newest snapshot timestamp |
 | Silver table contains fewer ADR rows | Missing product/reaction placed in quarantine | Inspect quarantine and reconcile counts, do not silently drop |
 | Gold metrics out of sync | Interrupted/partial pipeline run | Run Bronze → Silver → Gold → Quality sequentially. Run Maintenance after the gate passes. |
-| Expected scheduled run is missing | The alternate target is paused or the daily midnight America/Chicago trigger has yet to fire | Check the adopted `dev` job’s schedule and then verify the trigger type in Runs. |
+| Expected scheduled run is missing | Both targets are paused pending provider authorization | Confirm the retained midnight America/Chicago schedule and check Runs only after a subsequent authorized release. |
 | GitHub validation passes but deployment is skipped | The deployment variable or GitHub environment is missing | Verify the deployment gate and environment with a repository admin. See [CI/CD setup](DATABRICKS_CI_CD.md). |
 | Quota exhausted | Free Edition limits | Lower frequency, avoid concurrency, monitor usage |
 | Misleading clinical chart | Counts interpreted as patient incidents | Rename metrics "reference rows" and warn users |

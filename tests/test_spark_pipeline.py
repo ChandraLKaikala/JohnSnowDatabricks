@@ -78,6 +78,39 @@ def _notebook_module_path():
         yield
 
 
+
+@pytest.fixture(autouse=True)
+def _generated_fixture_authorization(monkeypatch):
+    import marketplace_authorization as license_control
+
+    fixture_grant = license_control.ProviderGrant(
+        "local-generated-fixtures-only", license_control.LISTING_ID,
+        license_control.WORKSPACE_ID, date.min, date.max,
+    )
+    monkeypatch.setattr(license_control, "PROVIDER_GRANT", fixture_grant)
+
+
+@pytest.mark.parametrize("state", ["absent", "expired", "other_workspace", "not_yet_effective"])
+def test_operator_cannot_override_provider_hold(monkeypatch, state):
+    import marketplace_authorization as license_control
+
+    grant = {
+        "absent": None,
+        "expired": license_control.ProviderGrant(
+            "fixture", license_control.LISTING_ID, license_control.WORKSPACE_ID, date.min, date.min,
+        ),
+        "other_workspace": license_control.ProviderGrant(
+            "fixture", license_control.LISTING_ID, "different", date.min, date.max,
+        ),
+        "not_yet_effective": license_control.ProviderGrant(
+            "fixture", license_control.LISTING_ID, license_control.WORKSPACE_ID, date.max, date.max,
+        ),
+    }[state]
+    monkeypatch.setattr(license_control, "PROVIDER_GRANT", grant)
+    with pytest.raises(PermissionError, match="current provider grant"):
+        _execute_notebook("01_bronze_ingest.py", None)
+
+
 def _execute_notebook(filename, runtime, marketplace_use_authorized="true"):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.

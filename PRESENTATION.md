@@ -93,7 +93,7 @@ Presenter note: Every count is a reference/annotation count, not patient cases o
 - Max concurrent runs 1; tasks sequential.
 - Poll log records changed/unchanged source and row count.
 - Quality gate writes timestamped checks and fails the job on required regressions.
-- The adopted `dev` target uses the midnight America/Chicago schedule. The alternate `free` target stays paused. Written Marketplace terms confirmation is pending.
+- Both targets retain the midnight America/Chicago schedule in a paused state pending written Marketplace authorization.
 Presenter note: Show `resources/job.yml`, then the Job after deployment.
 
 ---

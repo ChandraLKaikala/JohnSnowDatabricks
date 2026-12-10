@@ -19,6 +19,8 @@ from datetime import datetime
 import re
 from zoneinfo import ZoneInfo
 
+from marketplace_authorization import marketplace_authorized
+
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
 if catalog != "workspace" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
@@ -57,7 +59,6 @@ TABLES = [
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
 dbutils.widgets.dropdown("run_maintenance_now", "false", ["false", "true"])
 dbutils.widgets.dropdown("report_row_counts", "false", ["false", "true"], "Report exact row counts")
 
@@ -96,7 +97,7 @@ def maintain_tables(tables, report_row_counts):
 # COMMAND ----------
 
 now = datetime.now(ZoneInfo("UTC"))
-if dbutils.widgets.get("marketplace_use_authorized") != "true":
+if not marketplace_authorized(dbutils.widgets):
     print("Maintenance skipped: Marketplace data-use authorization is disabled.")
 elif maintenance_due(now, dbutils.widgets.get("run_maintenance_now") == "true"):
     maintain_tables(TABLES, dbutils.widgets.get("report_row_counts") == "true")
