@@ -105,3 +105,5 @@ The earlier dashboard export used a broken dataset contract and unbound measure 
 ## GitHub Actions deployment
 
 See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle adoption and automated deployment from `main`.
+
+For a short review of the job and synthetic analytics, see the [demo walkthrough](docs/DEMO_WALKTHROUGH.md).
