@@ -1,0 +1,353 @@
+"""Runnable DrugSafety360 publication model using generated records and local SQLite."""
+
+import argparse
+from collections import Counter, defaultdict
+from contextlib import closing
+import hashlib
+from html import escape
+import json
+from pathlib import Path
+import sqlite3
+import uuid
+
+
+MARTS = {
+    "adr": (
+        "executive_metrics", "product_reference_summary", "product_reaction_associations",
+        "frequency_mix", "source_flags_mix",
+    ),
+    "chemical": ("chemical_evidence_summary",),
+    "narrative": ("narrative_label_summary",),
+}
+VERSIONS = {source: "1" for source in MARTS}
+SCHEMA = """
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS generations (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    transform_version TEXT NOT NULL,
+    silver_rows TEXT NOT NULL,
+    gold_rows TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS manifests (
+    id TEXT PRIMARY KEY,
+    generations TEXT NOT NULL,
+    checks TEXT NOT NULL,
+    changes TEXT NOT NULL,
+    published_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS observations (
+    id TEXT PRIMARY KEY,
+    observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status TEXT NOT NULL,
+    schemas TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS active (
+    slot INTEGER PRIMARY KEY CHECK (slot=1),
+    manifest_id TEXT NOT NULL REFERENCES manifests(id)
+);
+"""
+
+
+def fixture(scenario):
+    """Generate reference labels locally. No external input or workspace credentials."""
+    adr = [
+        dict(product="Example A", substance="Compound A", reaction="Reaction A",
+             term="Preferred A", pt="100", soc="200", frequency="Common",
+             warning=False, trial=True, postmarketing=False),
+        dict(product="Example B", substance="Compound B", reaction="Reaction B",
+             term="Preferred B", pt="101", soc="201", frequency=None,
+             warning=True, trial=False, postmarketing=True),
+    ]
+    chem = [dict(chemical="C1", disease="D1", annotated="Direct", verified="Direct", ambiguous=False)]
+    narr = [dict(relation="Personal", description="Example classification", ambiguous=False)]
+    if scenario == "label-change":
+        adr[0].update(term="Preferred A, revised", frequency="Rare")
+        adr[1].update(reaction="Reaction C", term="Preferred C", pt="102")
+    if scenario == "chemical-change":
+        chem.append(dict(chemical="C2", disease="D1", annotated="Direct", verified="Possible", ambiguous=False))
+    return {"adr": adr, "chemical": chem, "narrative": narr}
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def fingerprint(rows):
+    serialized = encode(sorted(map(encode, rows)))
+    return hashlib.sha256(serialized.encode()).hexdigest()
+
+
+def groups(rows, fields):
+    result = defaultdict(list)
+    for row in rows:
+        result[tuple(row[field] for field in fields)].append(row)
+    return result
+
+
+def grouped(rows, keys, measures):
+    output = [
+        {**dict(zip(keys, values)), **{name: measure(group) for name, measure in measures.items()}}
+        for values, group in groups(rows, keys).items()
+    ]
+    return sorted(output, key=encode)
+
+
+def normalize(source, rows):
+    if source != "adr":
+        return {"current": sorted(rows, key=encode)}
+    current, quarantine = [], []
+    for record in rows:
+        row = {key: value.strip() if isinstance(value, str) else value
+               for key, value in record.items()}
+        target = current if row["product"] and row["reaction"] else quarantine
+        target.append(row)
+    return {"current": sorted(current, key=encode), "quarantine": sorted(quarantine, key=encode)}
+
+
+def build_marts(source, silver):
+    rows = silver["current"]
+    if source == "chemical":
+        return {"chemical_evidence_summary": grouped(
+            rows, ("annotated", "verified", "ambiguous"),
+            {"annotation_rows": len, "chemicals": lambda rs: len({r["chemical"] for r in rs}),
+             "diseases": lambda rs: len({r["disease"] for r in rs})},
+        )}
+    if source == "narrative":
+        return {"narrative_label_summary": grouped(
+            rows, ("relation", "description", "ambiguous"), {"annotation_rows": len},
+        )}
+
+    count = {"reference_rows": len}
+    executive = {
+        "reference_rows": len(rows),
+        **{f"distinct_{field}": len({r[field] for r in rows if r[field] is not None})
+           for field in ("product", "substance", "reaction", "pt")},
+        **{f"{field}_rows": sum(r[field] is True for r in rows)
+           for field in ("warning", "trial", "postmarketing")},
+    }
+    return {
+        "executive_metrics": [executive],
+        "product_reference_summary": grouped(
+            rows, ("product", "substance"),
+            {**count, "unique_reactions": lambda rs: len({r["reaction"] for r in rs}),
+             "unique_pt": lambda rs: len({r["pt"] for r in rs if r["pt"] is not None})},
+        ),
+        "product_reaction_associations": grouped(
+            rows, ("product", "substance", "reaction", "term", "pt", "soc"), count,
+        ),
+        "frequency_mix": grouped(rows, ("frequency",), count),
+        "source_flags_mix": grouped(rows, ("warning", "trial", "postmarketing"), count),
+    }
+
+
+def change_summary(before, after):
+    key = ("product", "substance", "reaction")
+    fields = ("term", "pt", "soc", "frequency", "warning", "trial", "postmarketing")
+    old, new = groups(before, key), groups(after, key)
+    comparisons = []
+    for association in sorted(old.keys() & new.keys(), key=encode):
+        changed = {}
+        for field in fields:
+            previous = Counter(r[field] for r in old[association])
+            current = Counter(r[field] for r in new[association])
+            if previous != current:
+                changed[field] = {
+                    "before": sorted(previous.items(), key=encode),
+                    "after": sorted(current.items(), key=encode),
+                }
+        if changed:
+            comparisons.append({"association": association, "fields": sorted(changed), "values": changed})
+    old_counts = Counter(map(encode, before))
+    new_counts = Counter(map(encode, after))
+    return {
+        "added_associations": sorted(new.keys() - old.keys(), key=encode),
+        "removed_associations": sorted(old.keys() - new.keys(), key=encode),
+        "label_or_terminology_changes": comparisons,
+        "added_reference_rows": sum((new_counts - old_counts).values()),
+        "removed_reference_rows": sum((old_counts - new_counts).values()),
+        "baseline_reference_rows": len(before),
+        "current_reference_rows": len(after),
+    }
+
+
+def connect(path):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.executescript(SCHEMA)
+    return db
+
+
+def active_manifest(db):
+    return db.execute(
+        "SELECT m.* FROM active a JOIN manifests m ON a.manifest_id=m.id WHERE a.slot=1"
+    ).fetchone()
+
+
+def generation(db, generation_id):
+    return db.execute("SELECT * FROM generations WHERE id=?", (generation_id,)).fetchone()
+
+
+def published_gold(db, manifest=None):
+    manifest = active_manifest(db) if manifest is None else manifest
+    if manifest is None:
+        return {}
+    mart_versions = json.loads(manifest["generations"])
+    return {
+        mart: rows for version in mart_versions.values()
+        for mart, rows in json.loads(generation(db, version)["gold_rows"]).items()
+    }
+
+
+def validate(source, expected_input, candidate):
+    silver = json.loads(candidate["silver_rows"])
+    gold = json.loads(candidate["gold_rows"])
+    current, quarantine = silver["current"], silver.get("quarantine", [])
+    if silver != normalize(source, expected_input) or len(current) + len(quarantine) != len(expected_input):
+        raise ValueError(f"Silver reconciliation failed for {source}")
+    if set(gold) != set(MARTS[source]) or gold != build_marts(source, silver):
+        raise ValueError(f"Gold content reconciliation failed for {source}")
+    count_column = "reference_rows" if source == "adr" else "annotation_rows"
+    for mart, rows in gold.items():
+        if sum(row[count_column] for row in rows) != len(current):
+            raise ValueError(f"Gold row conservation failed for {mart}")
+    return {"source_rows": len(expected_input), "current_rows": len(current),
+            "quarantined_rows": len(quarantine), "gold_marts_validated": len(gold)}
+
+
+def source_schema(rows):
+    fields = defaultdict(set)
+    for row in rows:
+        for key, value in row.items():
+            fields[key].add(type(value).__name__)
+    return {key: sorted(types) for key, types in fields.items()}
+
+
+def publish(db, sources, versions=VERSIONS):
+    schemas = {source: source_schema(rows) for source, rows in sources.items()}
+    previous = db.execute(
+        "SELECT schemas FROM observations WHERE status IN ('published','unchanged') ORDER BY rowid DESC LIMIT 1"
+    ).fetchone()
+    previous_schemas = json.loads(previous["schemas"]) if previous else {}
+    drift = {}
+    for source, schema in schemas.items():
+        old = previous_schemas.get(source, {})
+        if old and old != schema:
+            drift[source] = {
+                "added": sorted(schema.keys() - old.keys()),
+                "removed": sorted(old.keys() - schema.keys()),
+                "types_changed": sorted(k for k in schema.keys() & old.keys() if schema[k] != old[k]),
+            }
+    poll_id = uuid.uuid4().hex
+    with db:
+        db.execute("INSERT INTO observations(id,status,schemas,detail) VALUES(?,?,?,?)",
+                   (poll_id, "staged", encode(schemas), encode({"schema_drift": drift})))
+    try:
+        return publish_staged(db, sources, versions, poll_id, drift)
+    except Exception as exc:
+        with db:
+            db.execute("UPDATE observations SET status='failed',detail=? WHERE id=?",
+                       (encode({"failure": str(exc), "schema_drift": drift}), poll_id))
+        raise
+
+
+def publish_staged(db, sources, versions, poll_id, drift):
+    if sources.keys() != MARTS.keys() or versions.keys() != MARTS.keys():
+        raise ValueError("Supply the three source datasets and their transform versions.")
+    baseline = active_manifest(db)
+    active_ids = json.loads(baseline["generations"]) if baseline else {}
+    next_ids = {}
+    # Staged generations are committed individually. Readers still resolve the
+    # previous manifest even if this run stops after any staged write.
+    for source, rows in sources.items():
+        signature = fingerprint(rows)
+        previous = generation(db, active_ids[source]) if source in active_ids else None
+        if (previous and previous["fingerprint"] == signature
+                and previous["transform_version"] == versions[source]):
+            next_ids[source] = previous["id"]
+            continue
+        silver = normalize(source, rows)
+        gold = build_marts(source, silver)
+        next_ids[source] = uuid.uuid4().hex
+        with db:
+            db.execute("INSERT INTO generations VALUES(?,?,?,?,?,?)",
+                       (next_ids[source], source, signature, versions[source], encode(silver), encode(gold)))
+
+    if next_ids == active_ids:
+        with db:
+            db.execute("UPDATE observations SET status='unchanged' WHERE id=?", (poll_id,))
+        return {"manifest": baseline["id"], "recomputed": [], "published": False}
+
+    checks = {source: validate(source, rows, generation(db, next_ids[source]))
+              for source, rows in sources.items()}
+    before = (json.loads(generation(db, active_ids["adr"])["silver_rows"])["current"]
+              if "adr" in active_ids else [])
+    after = json.loads(generation(db, next_ids["adr"])["silver_rows"])["current"]
+    changes = change_summary(before, after)
+    changes["transform_versions"] = versions
+    changes["schema_drift"] = drift
+    new_manifest = uuid.uuid4().hex
+    # Serialize activation and reject a concurrent publish that changed the
+    # baseline while staging. Both visibility records commit together.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = active_manifest(db)
+        if (latest["id"] if latest else None) != (baseline["id"] if baseline else None):
+            raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
+        db.execute("INSERT INTO manifests(id,generations,checks,changes) VALUES(?,?,?,?)",
+                   (new_manifest, encode(next_ids), encode(checks), encode(changes)))
+        db.execute("INSERT INTO active VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET manifest_id=excluded.manifest_id",
+                   (new_manifest,))
+        db.execute("UPDATE observations SET status='published' WHERE id=?", (poll_id,))
+    return {"manifest": new_manifest, "recomputed": [s for s in next_ids if next_ids[s] != active_ids.get(s)],
+            "published": True}
+
+
+def render_dashboard(db):
+    manifest = active_manifest(db)
+    if manifest is None:
+        raise ValueError("Publish a synthetic fixture before rendering the dashboard.")
+    observations = [
+        {"checked_at_utc": row["observed_at"], "status": row["status"],
+         "schema": json.loads(row["schemas"]), "detail": json.loads(row["detail"])}
+        for row in db.execute("SELECT * FROM observations ORDER BY rowid DESC LIMIT 10")
+    ]
+    sections = [("Source lineage", json.loads(manifest["generations"])),
+                ("Recent source checks and schema changes", observations),
+                ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
+                ("Association and label changes", json.loads(manifest["changes"])),
+                ("Publication quality history", [
+                    {"manifest": row["id"], "published_at_utc": row["published_at"],
+                     "checks": json.loads(row["checks"])}
+                    for row in db.execute("SELECT * FROM manifests ORDER BY rowid DESC")
+                ]),
+                ("Published Gold counts", {mart: len(rows) for mart, rows in published_gold(db, manifest).items()})]
+    cards = "".join(f"<section><h2>{escape(title)}</h2><pre>{escape(json.dumps(data, indent=2))}</pre></section>"
+                    for title, data in sections)
+    return ("""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DrugSafety360 synthetic change explorer</title>
+<style>body{font:16px system-ui,sans-serif;background:#f2f6f8;color:#122c3b;max-width:70rem;margin:2rem auto;padding:1rem}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem}
+section{background:white;border:1px solid #c7d9df;border-radius:.5rem;padding:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h1>DrugSafety360 synthetic change explorer</h1>"""
+            f"<p>Active publication {escape(manifest['id'])} · {escape(manifest['published_at'])} UTC</p>"
+            f"<main>{cards}</main></html>")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", required=True, type=Path)
+    parser.add_argument("--scenario", required=True, choices=("baseline", "label-change", "chemical-change"))
+    parser.add_argument("--dashboard", type=Path, help="Optional HTML summary of the latest successful publication")
+    args = parser.parse_args()
+    with closing(connect(args.database)) as db:
+        print(json.dumps(publish(db, fixture(args.scenario))))
+        if args.dashboard:
+            args.dashboard.write_text(render_dashboard(db), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -8,6 +8,8 @@ Before processing again, document the applicable accepted terms or written provi
 
 Versioned tables, dashboard publication, retained change comparisons, and live source benchmarks are on hold. A metadata-only release manifest can track version IDs and validation results, but an atomic cutover also needs a supported way for every dashboard query to access those versions within the permitted retention window. Do not persist another provider snapshot or publish another dashboard while rights remain outstanding.
 
+The [generated-data publication check](SYNTHETIC_PUBLICATION.md) runs locally while the Marketplace hold remains active.
+
 ## Historical performance baseline
 
 The Jobs API reported these task execution seconds for three successful December 9, 2026 manual runs of the old five-task version.
