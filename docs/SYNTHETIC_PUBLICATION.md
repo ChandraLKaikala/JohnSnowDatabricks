@@ -126,3 +126,4 @@ dataset before changing any in-memory query, so a later invalid dataset
 cannot partially repin an earlier one. Existing on-disk atomic replacement
 and read-only warehouse verification remain unchanged. The regression tests
 use the checked-in synthetic definition, not provider data.
+The local synthetic publisher now validates the previous published Gold and generation references before staging either changed or unchanged data. If the prior publication is inconsistent, it records a failed observation and leaves the existing pointer and generations untouched rather than generating potentially misleading change evidence. This is generated-data recovery behavior, not provider-data authorization.
