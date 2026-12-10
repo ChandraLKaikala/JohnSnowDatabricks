@@ -33,7 +33,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - If SDK isn't installed or access is blocked, do not run an unauthenticated workaround.
 
 ### Cell 2 — Traverse folder tree
-- Performs a bounded breadth-first traversal with `workspace.list`.
+- Performs a bounded breadth-first traversal with the SDK iterator, without materializing every page. The cap includes rejected entries; only children under the inspected folder are traversed, and truncation is reported explicitly.
 - Catches NotFound/PermissionDenied and reports unreadable folders.
 - Finds notebook/file paths; unlike SQL `information_schema`, this actually addresses workspace files.
 

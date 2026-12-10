@@ -25,27 +25,44 @@ MAX_OBJECTS = 5000
 
 # COMMAND ----------
 
-queue = deque([root])
-visited = set()
-results = []
-while queue and len(results) < MAX_OBJECTS:
-    folder = queue.popleft()
-    if folder in visited:
-        continue
-    visited.add(folder)
-    try:
-        objects = list(client.workspace.list(folder))
-    except (NotFound, PermissionDenied) as error:
-        print(f"UNREADABLE: {folder} ({type(error).__name__})")
-        continue
-    for obj in objects:
-        path = obj.path or ""
-        kind = str(getattr(obj, "object_type", "UNKNOWN"))
-        results.append((path, kind))
-        if kind.endswith("DIRECTORY") or kind.endswith("REPO"):
-            queue.append(path)
-        if len(results) >= MAX_OBJECTS:
-            break
+def inventory(workspace, root, max_objects, unreadable_errors):
+    """Bound API iterator consumption and never traverse outside the user's home."""
+    if type(max_objects) is not int or not 1 <= max_objects <= 5000:
+        raise ValueError("Inventory limit must be 1 through 5000")
+    queue = deque([root])
+    visited = set()
+    results = []
+    truncated = False
+    scanned = 0
+    while queue and scanned < max_objects:
+        folder = queue.popleft()
+        if folder in visited:
+            continue
+        visited.add(folder)
+        try:
+            # Do not list() the SDK iterator: it may fetch all pages eagerly.
+            for obj in workspace.list(folder):
+                scanned += 1
+                path = obj.path or ""
+                kind = str(getattr(obj, "object_type", "UNKNOWN"))
+                if path.startswith(folder + "/") and all(
+                        part not in {"", ".", ".."} for part in path[len(folder)+1:].split("/")):
+                    results.append((path, kind))
+                    if kind.endswith(("DIRECTORY", "REPO")) and path not in visited:
+                        queue.append(path)
+                else:
+                    print("UNEXPECTED CHILD PATH: skipped")
+                if scanned >= max_objects:
+                    truncated = True
+                    break
+        except unreadable_errors as error:
+            print(f"UNREADABLE: {folder} ({type(error).__name__})")
+    return results, len(queue), truncated
+
+
+results, queued_folders, truncated = inventory(
+    client.workspace, root, MAX_OBJECTS, (NotFound, PermissionDenied)
+)
 
 # COMMAND ----------
 
@@ -60,7 +77,7 @@ for path, kind in sorted(results):
     retail = any(s in lower for s in ("retail-ai", "retail_ai", "retailai"))
     flag = "REVIEW LOCATION" if care and retail else "KEEP / UNCLASSIFIED"
     print(f"{kind:26} | {flag:20} | {path}")
-print(f"Audited {len(results)} objects; {len(queue)} folders remain unscanned.")
+print(f"Audited {len(results)} objects; {queued_folders} folders queued; inventory truncated={truncated}.")
 
 # COMMAND ----------
 
