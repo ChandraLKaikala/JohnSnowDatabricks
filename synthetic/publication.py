@@ -423,8 +423,8 @@ def render_dashboard(db, *, product=None, substance=None):
     all_details = typed_changes(changes)
     adr_details = [
         row for row in all_details
-        if (not product or row["product"].casefold() == product.casefold())
-        and (not substance or row["substance"].casefold() == substance.casefold())
+        if (not product or isinstance(row["product"], str) and row["product"].casefold() == product.casefold())
+        and (not substance or isinstance(row["substance"], str) and row["substance"].casefold() == substance.casefold())
     ]
     filters = {"product": product, "substance": substance}
     control = render_adr_filters(all_details, adr_details, filters)
@@ -454,7 +454,7 @@ section{background:white;border:1px solid #c7d9df;border-radius:.5rem;padding:1r
 
 def render_adr_filters(all_details, selected_details, filters):
     def options(field):
-        values = sorted({row[field] for row in all_details}, key=str.casefold)
+        values = sorted({row[field] for row in all_details if isinstance(row[field], str) and row[field]}, key=str.casefold)
         listed = [{"label": value, "value": value} for value in values]
         requested = filters[field]
         if requested and not any(row["value"].casefold() == requested.casefold() for row in listed):
@@ -487,8 +487,8 @@ def render_adr_filters(all_details, selected_details, filters):
         const count = document.getElementById("adr-count");
         function filterDetails() {
             const selected = details.filter(row =>
-                (!product.value || row.product.toLowerCase() === product.value.toLowerCase()) &&
-                (!substance.value || row.substance.toLowerCase() === substance.value.toLowerCase())
+                (!product.value || typeof row.product === "string" && row.product.toLowerCase() === product.value.toLowerCase()) &&
+                (!substance.value || typeof row.substance === "string" && row.substance.toLowerCase() === substance.value.toLowerCase())
             );
             output.textContent = JSON.stringify(selected, null, 2);
             count.textContent = `${selected.length} matching changes`;

@@ -589,3 +589,13 @@ def test_repeated_synthetic_benchmark_reports_comparable_phases_and_bounds():
     assert all(row["min_seconds"] <= row["median_seconds"] <= row["max_seconds"] for row in results)
     with pytest.raises(ValueError):
         repeated_benchmark(2000, 5)
+
+def test_dashboard_renders_adr_associations_without_active_substance(db):
+    source = publication.fixture("baseline")
+    source["adr"][0]["substance"] = None
+    publication.publish(db, source)
+    page = publication.render_dashboard(db)
+    assert '"substance": null' in page
+    assert 'typeof row.substance === "string"' in page
+    filtered = publication.render_dashboard(db, substance="no matching substance")
+    assert '0 matching changes' in filtered
