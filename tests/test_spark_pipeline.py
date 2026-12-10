@@ -946,3 +946,16 @@ def test_refresh_state_rejects_inconsistent_identity_and_status():
                     {"plan":'{"poll_id":"other"}'}, {"poll_id":""}):
         with pytest.raises(RuntimeError):
             parse_state({**row, **changed})
+def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log_table = "workspace.drugsafety360_ops.ingestion_log"
+    log = runtime.table(log_table)
+    malformed = (log.withColumn("poll_run_id", F.lit("FAILED_COMPLETE"))
+                 .withColumn("status", F.lit("failed"))
+                 .withColumn("poll_complete", F.lit(True))
+                 .withColumn("checked_at", F.current_timestamp()))
+    runtime.tables[log_table] = malformed
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("02_silver_standardize.py", runtime)
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("04_quality_gate.py", runtime)
