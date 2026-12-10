@@ -18,12 +18,12 @@ GOLD_MARTS = {
     "narrative_labels": ("narrative_label_summary",),
 }
 # CI verifies each transformation's AST fingerprint against these identifiers.
-TRANSFORM_VERSIONS = {'adr_reference': {'silver': '9fa63f9821edd0c84e1871c3829f6402c82306740ecfdbe069d6a0f6ef8c9c84',
-                   'gold': '285fd75c56ec3c895bbde2ecf801de4586955388d8fb1b9c2fd1d212a22d3b55'},
- 'chemical_annotations': {'silver': 'a0dbbf885ce1f57a4fe58a3670ee34a93baeb977da92ab3469a3dc385af9096b',
-                          'gold': 'd39f2d210f366acd76c194079b06f8a9e0c4fcfbe1c2757290acb313a8e4e49a'},
- 'narrative_labels': {'silver': '12dca380f675ded4e33dfd787bf18e4823461d5c3fa62e1778d2c6e27bb615f2',
-                      'gold': '64f72a50c5a1f01ff23686964d03f3e308c43184c4997a7db938f02980b3777c'}}
+TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749c2849e90e5746e528daf7002ac385a2245d',
+                   'gold': '552e32ba9950588635ed74181922b8a21fe6bc0191ae491590f62ced414f2b8b'},
+ 'chemical_annotations': {'silver': '319dfb410c0675aa25e6bc368642f3c0551c149fd7d8c8e3099ef4defac52a3f',
+                          'gold': 'bc6e80bd76b807102115aec90eb9f0f052446cc63ff65b499d916ba78df918cc'},
+ 'narrative_labels': {'silver': '2dfb3a85ab3c113be168d77b25a71963f10659351a188f77440a28fe7ddaddaa',
+                      'gold': 'fdc3c4a9c0da0e705c5bc51c0a83934bbbccad4f60d2376e2881d422390056d4'}}
 
 
 def latest_state(spark, ops):

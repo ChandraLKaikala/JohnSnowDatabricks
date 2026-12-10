@@ -206,22 +206,27 @@ def test_maintenance_notebook_only_touches_owned_tables():
     assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
 
 
-def test_transform_contract_versions_match_each_source_and_layer():
-    """Fail CI when a transformation changes without refreshing its contract ID."""
+def fingerprint_ast(node):
+    if isinstance(node, ast.AST):
+        return {
+            "type": node.__class__.__name__,
+            **{name: fingerprint_ast(value) for name, value in ast.iter_fields(node)
+               if name != "type_params" or value},
+        }
+    if isinstance(node, list):
+        return [fingerprint_ast(item) for item in node]
+    return node
+
+
+def transform_contract_versions():
     import hashlib
+    import json
 
     sources = ("adr_reference", "chemical_annotations", "narrative_labels")
     layers = {
         "silver": ("02_silver_standardize.py", {"latest", "clean", "publish"}),
         "gold": ("03_gold_analytics.py", {"publish"}),
     }
-    state = ast.parse((ROOT / "src/refresh_state.py").read_text())
-    assignment = next(
-        node for node in state.body if isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == "TRANSFORM_VERSIONS"
-                for target in node.targets)
-    )
-    recorded = ast.literal_eval(assignment.value)
     expected = {source: {} for source in sources}
     for layer, (file_name, helper_names) in layers.items():
         notebook = ast.parse((ROOT / "src" / file_name).read_text())
@@ -234,5 +239,19 @@ def test_transform_contract_versions_match_each_source_and_layer():
                     and ast.dump(node.test) == ast.dump(condition) for item in node.body]
             assert body, (source, layer)
             tree = ast.Module(body=[*helpers, *body], type_ignores=[])
-            expected[source][layer] = hashlib.sha256(ast.dump(tree).encode()).hexdigest()
+            canonical = json.dumps(fingerprint_ast(tree), sort_keys=True, separators=(",", ":"))
+            expected[source][layer] = hashlib.sha256(canonical.encode()).hexdigest()
+    return expected
+
+
+def test_transform_contract_versions_match_each_source_and_layer():
+    """Fail CI when a transformation changes without refreshing its contract ID."""
+    state = ast.parse((ROOT / "src/refresh_state.py").read_text())
+    assignment = next(
+        node for node in state.body if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "TRANSFORM_VERSIONS"
+                for target in node.targets)
+    )
+    recorded = ast.literal_eval(assignment.value)
+    expected = transform_contract_versions()
     assert recorded == expected, f"Refresh TRANSFORM_VERSIONS with {expected!r}"
