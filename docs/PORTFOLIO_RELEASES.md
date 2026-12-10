@@ -5,7 +5,16 @@ separate from a deployed bundle, a successful workspace workload, native Delta
 acceptance, and a multi-day model release. This change does not claim those live
 stages have run.
 
-## One release entry point for the shared workspace
+## Current DrugSafety360 release path
+
+The native GitHub workflow remains the manual deploy path. This project's
+marker sets `direct_deployment` to `true`, which prevents coordinator admission.
+During a future cutover, finish all native releases, lock the repository, and
+validate the coordinator's plan path. Set the marker to `false` in the same
+change that removes the native apply option. Unlock the coordinator only after
+it verifies the exact adopted binding and latest validated source.
+
+## Planned shared release entry point
 
 Use **Coordinated portfolio release** in
 [`ChandraLKaikala/retail-ai-free-edition`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/workflows/portfolio-release.yml).

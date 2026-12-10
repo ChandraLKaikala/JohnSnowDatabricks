@@ -2,19 +2,18 @@
 
 ## Current release entry point — December 10, 2026
 
-Repository pushes and pull requests validate source. Manual repository workflows
-only inspect schedules (`operation=status`) or preview a plan (`operation=plan`).
-Deploy definitions through **Coordinated portfolio release** in the Retail
-repository, supplying the target repository's current full main SHA after its
-validation passes. Core deployment and optional Retail App results are separate.
-See [coordinated releases, rollout, budgets, and acceptance evidence](PORTFOLIO_RELEASES.md)
-for the current procedure. No live execution of this new release path is claimed.
+Repository pushes and pull requests validate source. On `main`, manually
+run **DrugSafety360 validation** with `operation=status`, `operation=plan`, or
+`operation=deploy`. Deployment is an explicit choice. It applies a guarded
+saved plan against the adopted `dev` target and verifies the live binding.
+It checks the paused schedule and disabled provider authorization before apply.
+The workflow does not start the job.
 
+The shared coordinator remains a staged rollout. The checked-in project marker
+allows the native GitHub workflow and excludes this project from coordinated
+deployment. See [coordinated releases and acceptance evidence](PORTFOLIO_RELEASES.md).
 
-`databricks.yml` defines the bundle targets and versioned resources. The original
-repository-local deployment route has been superseded by the shared coordinator.
-
-Historical deployment evidence (before coordinator adoption):
+Historical deployment evidence:
 
 The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. The adopted `dev` schedule was briefly restored by owner instruction. The latest release reinstates the provider authorization hold.
 
@@ -31,10 +30,8 @@ The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnS
    to `main`. Add two environment secrets. Set `DATABRICKS_HOST` to the
    workspace URL and `DATABRICKS_TOKEN` to the Databricks personal access
    token for the deployment identity.
-4. Configure the Retail coordinator's `databricks-free` environment with the
-   same deployment identity, then follow the coordinated rollout guide. The Retail repository-level
-   variable `PORTFOLIO_DEPLOY_ENABLED=true` enables coordinator mutations. Existing
-   `DATABRICKS_DEPLOY_ENABLED` variables no longer enable push deployment.
+4. Use a manual `plan` and review the bound target before selecting `deploy`.
+   Pushes never deploy this project.
 
 ## Free Edition and release checks
 
@@ -98,7 +95,7 @@ Run the workflow on `main` with **operation** set to `plan` for an
 authenticated preview. The workflow checks the workspace URL, makes a
 read-only Jobs API request, and prints the allowed resource actions. HTTP
 errors are reported by status code. The response body and temporary plan
-files stay off the workflow log. Use the shared coordinator to deploy a fresh
+files stay off the workflow log. Select the manual `deploy` operation to apply a fresh
 reviewed plan for the exact validated source commit and verify the live bindings.
 
 | Change | How to verify |
@@ -115,11 +112,11 @@ action. New resource keys can be created. After
 deployment, read-only smoke checks confirm the existing bundle bindings and
 the live job schedule.
 
-Set the Retail repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to
-block new coordinated mutations. Source validation and read-only status remain
-available. A lock cannot stop an in-flight process; wait for or investigate an
-interrupted release before resuming. Repository-local locks only gate local
-previews. Push-triggered deployment has been removed.
+Set this repository's Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to
+block new plans and applies. Source validation and read-only status remain
+available. A lock cannot stop an in-flight process. Wait for or investigate an
+interrupted release before resuming. Repository-local plan and deploy invocations
+serialize without cancelling an in-flight release.
 
 To inspect a blocked deployment, run `databricks bundle plan` with the same
 target and identity. To roll back a source or configuration change, revert

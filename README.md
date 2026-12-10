@@ -50,6 +50,8 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `tests/test_contract.py` + `tests/test_spark_pipeline.py` + `tests/test_dashboard_contract.py` + `.github/workflows/static-checks.yml`: source-format/bundle contract tests and **synthetic PySpark execution of notebook transformations**. Spark tests simulate owned-table writes in memory; they do not test Databricks Delta/Unity Catalog I/O.
 - `docs/CELL_BY_CELL.md`: **cell-by-cell explanations** matching each notebook's explicit `# COMMAND ----------` boundaries.
 - `docs/ARCHITECTURE.md`: detailed design and governance explanation.
+- [GitHub release guide](docs/DATABRICKS_CI_CD.md) covers the guarded
+  manual `dev` deployment. The DrugSafety360 job remains paused pending provider authorization.
 - `docs/DEPLOYMENT_GUIDE.md`: deployment **directly from the Databricks Git-folder bundle editor** or from a separate authenticated CLI, verification and rollback.
 - `docs/DATA_DICTIONARY.md`: source-to-target lineage.
 - `docs/WORKSPACE_CLEANUP.md`: cautious audit plan for existing projects.
