@@ -408,7 +408,7 @@ def test_sqlite_unchanged_publication_revalidates_corrupt_active_mart(db):
     gold["frequency_mix"] = []
     with db:
         db.execute("UPDATE generations SET gold_rows=? WHERE id=?", (publication.encode(gold), adr_id))
-    with pytest.raises(ValueError, match="Gold content reconciliation failed for adr"):
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent"):
         publication.publish(db, publication.fixture("baseline"))
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
 
@@ -686,3 +686,19 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
     assert ("Example B", "Compound B", "Reaction C") in manifest["changes"]["removed_associations"]
     assert manifest["change_details"]
     assert set(manifest["changes"]["source_changes"]) == set(publication.MARTS)
+
+def test_changed_local_publication_blocks_corrupt_previous_generation_before_staging(db):
+    baseline = publication.publish(db, publication.fixture("baseline"))
+    ids = json.loads(publication.active_manifest(db)["generations"])
+    old = publication.generation(db, ids["adr"])
+    gold = json.loads(old["gold_rows"])
+    gold["frequency_mix"] = []
+    with db:
+        db.execute("UPDATE generations SET gold_rows=? WHERE id=?",
+                   (publication.encode(gold), ids["adr"]))
+    original_count = db.execute("SELECT COUNT(*) FROM generations").fetchone()[0]
+    with pytest.raises(ValueError, match="Previous synthetic publication is inconsistent"):
+        publication.publish(db, publication.fixture("label-change"))
+    assert publication.active_manifest(db)["id"] == baseline["manifest"]
+    assert db.execute("SELECT COUNT(*) FROM generations").fetchone()[0] == original_count
+    assert db.execute("SELECT status FROM observations ORDER BY rowid DESC LIMIT 1").fetchone()[0] == "failed"

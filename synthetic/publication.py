@@ -379,6 +379,13 @@ def publish_staged(db, sources, versions, poll_id, drift):
     if sources.keys() != MARTS.keys() or versions.keys() != MARTS.keys():
         raise ValueError("Supply the three source datasets and their transform versions.")
     baseline = active_manifest(db)
+    if baseline is not None:
+        # Changed-source publication must not silently supersede corrupt Gold
+        # or calculate change evidence from a damaged prior generation.
+        try:
+            published_gold(db, baseline)
+        except (RuntimeError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError("Previous synthetic publication is inconsistent; review before refresh") from exc
     active_ids = json.loads(baseline["generations"]) if baseline else {}
     next_ids = {}
     # Staged generations are committed individually. Readers still resolve the
