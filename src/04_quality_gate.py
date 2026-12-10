@@ -175,13 +175,14 @@ record("quarantine_rows_observed", quarantine_count, True)
 # orphan rows are expected artifacts of a failed, recoverable poll.
 committed = (log.join(eligible_polls.select("poll_run_id"), "poll_run_id", "left_semi")
              .where(F.col("snapshot_id").isNotNull())
-             .select(F.col("snapshot_id").alias("_snapshot_id")).distinct())
-histories = [spark.table(f"{BRONZE}.{name}_snapshots").select("_snapshot_id")
+             .select("source_name", F.col("snapshot_id").alias("_snapshot_id")).distinct())
+histories = [spark.table(f"{BRONZE}.{name}_snapshots").select(
+                F.lit(name).alias("source_name"), "_snapshot_id")
              for name in SOURCE_NAMES]
 history = histories[0]
 for source_history in histories[1:]:
     history = history.unionByName(source_history)
-orphan_rows = history.join(committed, "_snapshot_id", "left_anti").count()
+orphan_rows = history.join(committed, ["source_name", "_snapshot_id"], "left_anti").count()
 record("uncommitted_bronze_snapshot_rows_ignored", orphan_rows, True)
 
 # The committed poll must carry the explicit poll_complete transaction flag

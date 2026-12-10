@@ -959,3 +959,14 @@ def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, mon
         _execute_notebook("02_silver_standardize.py", runtime)
     with pytest.raises(RuntimeError, match="No completed three-source"):
         _execute_notebook("04_quality_gate.py", runtime)
+def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    other_id = log.where("source_name = 'chemical_annotations'").first()["snapshot_id"]
+    name = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    frame = runtime.table(name)
+    orphan = frame.limit(1).withColumn("_snapshot_id", F.lit(other_id))
+    runtime.tables[name] = frame.unionByName(orphan)
+    _execute_notebook("04_quality_gate.py", runtime)
+    quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1
