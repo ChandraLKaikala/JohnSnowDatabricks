@@ -258,6 +258,7 @@ def test_transform_contract_versions_match_each_source_and_layer():
 
 
 def test_source_preflight_checks_all_schemas_before_counting():
+    import pytest
     from types import SimpleNamespace
     import ast
     tree = ast.parse((ROOT / "src/00_source_preflight.py").read_text())
