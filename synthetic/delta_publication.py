@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import json
+import re
 from uuid import uuid4
 
 from synthetic.publication import (
@@ -49,28 +50,51 @@ class DeltaPublication:
             ) USING DELTA
         """)
         self.run_sql(f"""
-            MERGE INTO {STATE} AS target USING (SELECT 'active' AS kind, 'slot' AS id) AS entry
+            MERGE INTO {STATE} AS target USING (
+                SELECT 'active' AS kind, 'slot' AS id
+                WHERE NOT EXISTS (SELECT 1 FROM {STATE})
+                  AND NOT EXISTS (SELECT 1 FROM {GENERATIONS})
+            ) AS entry
             ON target.kind = entry.kind AND target.id = entry.id
             WHEN NOT MATCHED THEN INSERT (kind, id, manifest_id, payload, recorded_at)
             VALUES ('active', 'slot', NULL, NULL, current_timestamp())
         """)
+        self.active_manifest()
 
     def active_manifest(self):
         rows = self.run_sql(f"""
-            SELECT active.manifest_id, manifest.payload
+            SELECT active.manifest_id, manifest.payload, receipt.id
             FROM {STATE} AS active
             LEFT JOIN {STATE} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
+            LEFT JOIN {STATE} AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = active.manifest_id
+                AND get_json_object(receipt.payload, '$.status') = 'published'
             WHERE active.kind = 'active' AND active.id = 'slot'
             LIMIT 2
         """)
         if len(rows) > 1:
-            raise RuntimeError("Conflicting synthetic publication pointers or manifests; activation blocked.")
-        if not rows or rows[0][0] is None:
+            raise RuntimeError("Conflicting synthetic publication pointers, manifests or receipts; activation blocked.")
+        if not rows:
+            raise RuntimeError("The initialized synthetic publication has no active pointer.")
+        if rows[0][0] is None:
+            history = self.run_sql(f"SELECT id FROM {STATE} WHERE kind='manifest' LIMIT 1")
+            if history:
+                raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
             return None, {}
-        manifest_id, payload = rows[0]
+        manifest_id, payload, receipt_id = rows[0]
         if payload is None:
             raise RuntimeError("The active synthetic pointer references a missing manifest.")
-        return manifest_id, json.loads(payload)
+        if receipt_id is None:
+            raise RuntimeError("The active synthetic manifest has no successful publication receipt.")
+        try:
+            manifest = json.loads(payload)
+            generations = manifest["generations"]
+            if (not isinstance(generations, dict) or set(generations) != set(VERSIONS)
+                    or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+                           for value in generations.values())):
+                raise ValueError("Invalid generation references")
+        except (TypeError, ValueError, KeyError):
+            raise RuntimeError("The active synthetic manifest has invalid generation references.") from None
+        return manifest_id, manifest
 
     def abandon_stale_attempts(self, *, age_minutes=60, limit=25):
         if type(age_minutes) is not int or not 15 <= age_minutes <= 1440:
@@ -260,23 +284,37 @@ class DeltaPublication:
         return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
 
     def unreferenced_generations(self, *, limit=25):
-        """Preview candidates without modifying the generation table or history."""
+        """Preview candidates only after validating retained manifest metadata."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Select 1 to 100 preview candidates.")
         self.active_manifest()
+        expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
         rows = self.run_sql(f"""
-            WITH referenced AS (
-                SELECT explode(map_values(from_json(
-                    get_json_object(payload, '$.generations'), 'map<string,string>'
-                ))) AS generation_id
+            WITH manifests AS (
+                SELECT id, from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
                 FROM {STATE} WHERE kind='manifest'
+            ), invalid AS (
+                SELECT count(*) AS n FROM manifests
+                WHERE refs IS NULL OR size(refs) <> {len(VERSIONS)}
+                   OR array_sort(map_keys(refs)) <> array({expected_sources})
+                   OR exists(map_values(refs), value -> value IS NULL OR NOT value RLIKE '^[0-9a-f]{{64}}$')
+            ), duplicates AS (
+                SELECT count(*) AS n FROM (SELECT id FROM manifests GROUP BY id HAVING count(*) <> 1)
+            ), referenced AS (
+                SELECT explode(map_values(refs)) AS generation_id FROM manifests
+            ), candidates AS (
+                SELECT generation.id FROM {GENERATIONS} AS generation
+                LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
+                GROUP BY generation.id HAVING count(*) = 1
+                ORDER BY generation.id LIMIT {limit}
             )
-            SELECT generation.id FROM {GENERATIONS} AS generation
-            LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
-            ORDER BY generation.id
-            LIMIT {limit}
+            SELECT invalid.n + duplicates.n AS invalid_manifests, candidates.id
+            FROM invalid CROSS JOIN duplicates LEFT JOIN candidates ON true
+            ORDER BY candidates.id
         """)
-        return [row[0] for row in rows]
+        if not rows or any(row[0] is None or int(row[0]) != 0 for row in rows):
+            raise RuntimeError("Synthetic generation preview blocked by ambiguous or invalid manifest history.")
+        return [row[1] for row in rows if row[1] is not None]
 
     def publish(self, scenario, *, fail_before_activation=False):
         if scenario not in SCENARIOS:
