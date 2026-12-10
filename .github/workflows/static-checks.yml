@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Read schedules or preview a plan; releases use the Retail portfolio coordinator
+        description: Read schedules, preview a plan, or manually deploy
         type: choice
         default: status
-        options: [status, plan]
+        options: [status, plan, deploy]
   push:
     branches:
       - main
@@ -69,17 +69,21 @@ jobs:
         run: python -m pytest tests/test_spark_pipeline.py -q -s
 
   deploy-databricks:
-    name: Read-only Databricks status or plan
+    name: Guarded Databricks status, plan, or deploy
     needs: validate
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       (inputs.operation == 'status' ||
-       (inputs.operation == 'plan' && needs.validate.result == 'success' &&
+       ((inputs.operation == 'plan' || inputs.operation == 'deploy') &&
+        needs.validate.result == 'success' &&
         vars.DATABRICKS_DEPLOY_LOCKED != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: databricks-free
+    concurrency:
+      group: ${{ inputs.operation == 'status' && 'databricks-free-status' || 'databricks-free-deployment' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -88,7 +92,7 @@ jobs:
       - name: Install checksum-pinned Databricks CLI 1.30.0
         timeout-minutes: 2
         run: bash .github/install_databricks_cli.sh
-      - name: Inspect schedules or validate a saved plan
+      - name: Verify status, preview, or apply the saved plan
         shell: bash
         env:
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
@@ -101,8 +105,8 @@ jobs:
           set +x
           umask 077
           operation="$RELEASE_OPERATION"
-          case "$operation" in status|plan) ;; *) exit 1 ;; esac
-          evidence_path="$RUNNER_TEMP/release-evidence/preview.json"
+          case "$operation" in status|plan|deploy) ;; *) exit 1 ;; esac
+          evidence_path="$RUNNER_TEMP/release-evidence/release.json"
           evidence() {
             env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
               python .github/release_evidence.py "$evidence_path" \
@@ -110,7 +114,7 @@ jobs:
               --target "$BUNDLE_TARGET" --operation "$operation" "$@"
           }
           evidence
-          release_dir=$(mktemp -d "$RUNNER_TEMP/databricks-preview.XXXXXX")
+          release_dir=$(mktemp -d "$RUNNER_TEMP/databricks-release.XXXXXX")
           stage=source_validation
           finish() {
             code=$?
@@ -122,16 +126,23 @@ jobs:
             exit "$code"
           }
           trap finish EXIT
-          main_sha=$(env -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
-            gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
-            echo "This preview has been superseded."
-            exit 1
-          fi
-          if [[ "$operation" == plan ]]; then
-            evidence --stage source_validation --status passed
-          else
+          check_main_head() {
+            main_sha=$(env -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
+              gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+              echo "This operation has been superseded."
+              exit 1
+            fi
+          }
+          release_check() {
+            env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
+              python .github/databricks_release_check.py "$@"
+          }
+          check_main_head
+          if [[ "$operation" == status ]]; then
             evidence --stage source_validation --status skipped
+          else
+            evidence --stage source_validation --status passed
           fi
           stage=workspace_authentication
           env -u GH_TOKEN python .github/databricks_release_check.py auth
@@ -144,18 +155,33 @@ jobs:
           stage=plan
           env -u GH_TOKEN databricks bundle validate -t "$BUNDLE_TARGET" -o json > "$release_dir/config.json"
           env -u GH_TOKEN databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$release_dir/plan.json"
-          env -u GH_TOKEN -u DATABRICKS_HOST -u DATABRICKS_TOKEN \
-            python .github/databricks_release_check.py plan "$release_dir/config.json" "$release_dir/plan.json"
+          release_check plan "$release_dir/config.json" "$release_dir/plan.json"
           evidence --stage plan --status passed
-          evidence --stage core_deployment --status skipped
+          if [[ "$operation" == plan ]]; then
+            evidence --stage core_deployment --status skipped
+            evidence --stage optional_app --status skipped
+            stage=""
+            echo "Preview completed. No changes applied."
+            exit 0
+          fi
+
+          stage=core_deployment
+          release_check direct .github/portfolio-target.json
+          check_main_head
+          env -u GH_TOKEN databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$release_dir/plan.json"
+          evidence --stage core_deployment --status passed
+          stage=core_readback
+          env -u GH_TOKEN databricks bundle summary -t "$BUNDLE_TARGET" -o json > "$release_dir/summary.json"
+          env -u GH_TOKEN python .github/databricks_release_check.py smoke "$release_dir/summary.json" "$release_dir/config.json"
+          evidence --stage core_readback --status passed
           evidence --stage optional_app --status skipped
+          evidence --stage workload_execution --status skipped
           stage=""
-          echo "Preview completed. Use the Retail portfolio coordinator to deploy this exact main commit."
-      - name: Retain sanitized preview evidence
+      - name: Retain sanitized release evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: preview-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-evidence/*.json
           if-no-files-found: warn
           retention-days: 30

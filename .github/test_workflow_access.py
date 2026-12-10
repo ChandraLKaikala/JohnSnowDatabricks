@@ -1,6 +1,10 @@
 """Keep untrusted CI separate from credentials for the adopted bundle."""
 from copy import deepcopy
 from pathlib import Path
+import os
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import re
 import json
 import unittest
@@ -31,8 +35,9 @@ def check_workflow(workflow):
         raise ValueError("Workflow must request read-only contents permission")
 
     options = workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
-    if options != ["status", "plan"]:
-        raise ValueError("Repository workflows must not offer direct deployment")
+    default = workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["default"]
+    if options != ["status", "plan", "deploy"] or default != "status":
+        raise ValueError("Direct deployment must be explicit and status must remain the default")
     secret_consumers = []
     for name, job in workflow["jobs"].items():
         if "permissions" in job or "uses" in job:
@@ -49,11 +54,17 @@ def check_workflow(workflow):
                 !cancelled() && github.ref == 'refs/heads/main' &&
                 github.event_name == 'workflow_dispatch' &&
                 (inputs.operation == 'status' ||
-                 (inputs.operation == 'plan' && needs.{validation_job}.result == 'success' &&
+                 ((inputs.operation == 'plan' || inputs.operation == 'deploy') &&
+                  needs.{validation_job}.result == 'success' &&
                   vars.DATABRICKS_DEPLOY_LOCKED != 'true'))
             """
             if job.get("if", "").split() != expected_condition.split():
                 raise ValueError("Release condition must enforce the main ref, CI result and lock")
+            if job.get("concurrency") != {
+                "group": "${{ inputs.operation == 'status' && 'databricks-free-status' || 'databricks-free-deployment' }}",
+                "cancel-in-progress": "false",
+            }:
+                raise ValueError("Native Databricks applies must serialize without cancelling active releases")
         elif "environment" in job:
             raise ValueError(f"{name} must not have access to an environment")
 
@@ -62,8 +73,15 @@ def check_workflow(workflow):
             raise ValueError("Each CI job must have exactly one source checkout")
         for step in job["steps"]:
             action = step.get("uses")
-            if re.search(r"\b(?:bundle|apps)\s+(?:deploy|start|run)\b", step.get("run", "")):
-                raise ValueError("All mutations must enter the shared coordinator")
+            run = step.get("run", "")
+            if re.search(r"\b(?:jobs|pipelines|apps)\s+(?:deploy|start|run|run-now)\b", run):
+                raise ValueError("Definition releases cannot start or deploy workloads")
+            if re.search(r"\bbundle\s+deploy\b", run) and (
+                name != "deploy-databricks"
+                or 'release_check direct .github/portfolio-target.json' not in run
+                or 'bundle deploy -t "$BUNDLE_TARGET" --plan "$release_dir/plan.json"' not in run
+            ):
+                raise ValueError("Only the guarded workflow may apply an admitted saved plan")
             if action and action.startswith("actions/upload-artifact@"):
                 if (step.get("with", {}).get("path") != "${{ runner.temp }}/release-evidence/*.json"
                         or step.get("if") != "always()"):
@@ -191,6 +209,58 @@ class WorkflowAccessTests(unittest.TestCase):
         release["env"] = {"PROBE": "${{ toJSON(SeCrEtS) }}"}
         with self.assertRaisesRegex(ValueError, "scope secrets"):
             check_workflow(workflow)
+
+    def test_manual_apply_rechecks_head_and_requires_direct_admission(self):
+        workflow_step = next(step for step in self.workflow["jobs"]["deploy-databricks"]["steps"]
+                             if references_secrets(step))
+        release_check = Path(__file__).resolve().with_name("databricks_release_check.py")
+        marker = json.loads(release_check.with_name("portfolio-target.json").read_text())
+        for operation, direct, stale, expected in (
+            ("plan", True, False, ["validate", "plan"]),
+            ("deploy", False, False, ["validate", "plan"]),
+            ("deploy", True, True, ["validate", "plan"]),
+            ("deploy", True, False, ["validate", "plan", "deploy", "summary"]),
+        ):
+            with self.subTest(operation=operation, direct=direct, stale=stale), TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                for command, script in {
+                    "gh": """
+                        if [[ -f "$RUNNER_TEMP/head-seen" && "$STALE" == true ]]; then
+                            printf '%040d\n' 0
+                        else
+                            touch "$RUNNER_TEMP/head-seen"
+                            printf '%s\n' "$GITHUB_SHA"
+                        fi
+                    """,
+                    "databricks": """
+                        [[ "$1" == bundle ]] || exit 99
+                        printf '%s\n' "$2" >> "$RUNNER_TEMP/calls"
+                        if [[ "$2" == deploy ]]; then
+                            [[ "$5" == --plan && "$(cat "$6")" == '{}' ]] || exit 99
+                        fi
+                        printf '{}'
+                    """,
+                    "python": """
+                        if [[ "$2" == direct ]]; then
+                            exec "$REAL_PYTHON" "$RELEASE_CHECK" direct "$RUNNER_TEMP/portfolio-target.json"
+                        fi
+                    """,
+                }.items():
+                    file = base / command
+                    file.write_text("#!/bin/bash\n" + script)
+                    file.chmod(0o700)
+                (base / "portfolio-target.json").write_text(json.dumps({**marker, "direct_deployment": direct}))
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", workflow_step["run"]],
+                    env={**os.environ, "PATH": str(base) + ":" + os.environ["PATH"], "RUNNER_TEMP": str(base),
+                         "GITHUB_SHA": "a" * 40, "GITHUB_REPOSITORY": "ChandraLKaikala/JohnSnowDatabricks",
+                         "GITHUB_STEP_SUMMARY": str(base / "summary"), "BUNDLE_TARGET": "dev",
+                         "STALE": str(stale).lower(), "RELEASE_OPERATION": operation,
+                         "RELEASE_CHECK": str(release_check), "REAL_PYTHON": sys.executable},
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual((base / "calls").read_text().splitlines(), expected, result.stderr)
+                self.assertEqual(result.returncode == 0, operation == "plan" or direct and not stale)
 
     def test_rejects_unpinned_action(self):
         workflow = deepcopy(self.workflow)

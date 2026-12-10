@@ -4,5 +4,5 @@
   "coordinator_workflow": ".github/workflows/portfolio-release.yml",
   "project": "johnsnow",
   "target": "dev",
-  "direct_deployment": false
+  "direct_deployment": true
 }

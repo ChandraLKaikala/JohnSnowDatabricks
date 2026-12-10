@@ -284,6 +284,20 @@ def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
         sys.exit("Invalid or oversized Databricks release JSON evidence.")
 
 
+def check_direct_deployment(marker):
+    expected = {
+        "schema_version": 1,
+        "coordinator_repository": "ChandraLKaikala/retail-ai-free-edition",
+        "coordinator_workflow": ".github/workflows/portfolio-release.yml",
+        "project": "johnsnow",
+        "target": "dev",
+        "direct_deployment": True,
+    }
+    if (marker != expected or type(marker.get("schema_version")) is not int
+            or marker.get("direct_deployment") is not True):
+        sys.exit("This repository has not authorized direct deployment for the bound dev target.")
+
+
 if __name__ == "__main__":
     phase, *arguments = sys.argv[1:]
     if phase == "auth":
@@ -291,7 +305,9 @@ if __name__ == "__main__":
         sys.exit(0)
     path, *rest = arguments
     data = load_release_json(path)
-    if phase == "plan":
+    if phase == "direct":
+        check_direct_deployment(data)
+    elif phase == "plan":
         check_compatibility(data)
         check_plan(load_release_json(rest[0]))
     elif phase == "smoke":
