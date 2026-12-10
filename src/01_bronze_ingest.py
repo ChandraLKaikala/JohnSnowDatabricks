@@ -94,6 +94,21 @@ def schema_fingerprint(raw):
     return hashlib.sha256(json.dumps(selected, separators=(",", ":")).encode()).hexdigest()
 
 
+def canonical_record_hash(columns):
+    return F.sha2(F.to_json(
+        F.struct(*[F.col(name) for name in sorted(columns)]),
+        options={"ignoreNullFields": "false"},
+    ), 256)
+
+
+def snapshot_payload_matches(frame, columns, source_fqn):
+    """Verify retained hashes against actual selected payload and source lineage."""
+    return not frame.where(
+        ~F.col("_record_hash").eqNullSafe(canonical_record_hash(columns))
+        | ~F.col("_source_table").eqNullSafe(F.lit(source_fqn))
+    ).limit(1).count()
+
+
 def snapshot_metrics():
     # Two independently salted sums over SHA-256 row hash multiplicities
     # keep the pre/post-write integrity comparison bounded in Spark.
@@ -127,7 +142,7 @@ def compare_snapshot(new_frame, previous):
 
 # DBTITLE 1,Cell 4 — Ingest and validate
 # MAGIC %md
-# MAGIC **Cell 4:** Preflight all three sources before writes (no df.cache(); serverless rejects cache/persist). Changed multisets get new snapshots; unchanged sources retain their actual snapshot IDs. A poll_run_id groups the records. Multi-table writes are NOT atomic.
+# MAGIC **Cell 4:** Preflight all three sources before writes (no df.cache(); serverless rejects cache/persist). Verify retained and staged payload hashes against the selected columns and source lineage. Changed multisets get new snapshots; unchanged sources retain their actual snapshot IDs. A poll_run_id groups the records. Multi-table writes are NOT atomic.
 
 # COMMAND ----------
 
@@ -206,17 +221,15 @@ try:
     for logical_name, source_fqn, columns, raw, column_fingerprint in prepared:
         active_snapshot_id = ""
         target_fqn = f"{BRONZE}.{logical_name}_snapshots"
-        canonical = F.to_json(
-            F.struct(*[F.col(name) for name in sorted(columns)]),
-            options={"ignoreNullFields": "false"}
-        )
-        hashed = raw.withColumn("_record_hash", F.sha2(canonical, 256))
+        hashed = raw.withColumn("_record_hash", canonical_record_hash(columns))
         previous_source = prior_sources.get(logical_name)
         previous_id = previous_source["snapshot_id"] if previous_source else None
         previous_rows = (
             spark.table(target_fqn).where(F.col("_snapshot_id") == previous_id)
             if previous_id and spark.catalog.tableExists(target_fqn) else None
         )
+        if previous_rows is not None and not snapshot_payload_matches(previous_rows, columns, source_fqn):
+            raise RuntimeError(f"Retained Bronze payload or source lineage is inconsistent for {logical_name}; review before recovery.")
         changed, expected_signature = compare_snapshot(hashed, previous_rows)
         source_rows = expected_signature[0]
         if not source_rows:
@@ -230,7 +243,8 @@ try:
              .saveAsTable(target_fqn))
             staged = spark.table(target_fqn).where(F.col("_snapshot_id") == active_snapshot_id)
             _, staged_signature = compare_snapshot(staged, None)
-            if staged_signature != expected_signature:
+            if (staged_signature != expected_signature
+                    or not snapshot_payload_matches(staged, columns, source_fqn)):
                 raise RuntimeError(f"Source content changed before snapshot persistence for {logical_name}.")
         else:
             # An unchanged poll still references the real previous snapshot.
