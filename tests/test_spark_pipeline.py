@@ -981,3 +981,27 @@ def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mixed_schema", [False, True])
+def test_legacy_refresh_state_rejects_ambiguous_head_and_missing_time(spark_session, mixed_schema):
+    from refresh_state import latest_state
+
+    runtime = _Runtime(spark_session)
+    table = "workspace.drugsafety360_ops.refresh_state"
+    fields = "poll_id string, status string, plan string, timestamp_text string"
+    state = spark_session.createDataFrame([
+        ("poll", "started", '{"poll_id":"poll","version":1}', "2026-01-01 01:00:00"),
+        ("poll", "started", '{"poll_id":"poll","version":2}', "2026-01-01 01:00:00"),
+    ], fields).withColumn("observed_at", F.col("timestamp_text").cast("timestamp")).drop("timestamp_text")
+    if mixed_schema:
+        state = state.withColumn("event_sequence", F.lit(None).cast("long"))
+    runtime.tables[table] = state
+    with pytest.raises(RuntimeError, match="Conflicting.*legacy"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.limit(1).withColumn("observed_at", F.lit(None).cast("timestamp"))
+    with pytest.raises(RuntimeError, match="lacks an observation timestamp"):
+        latest_state(runtime, "workspace.drugsafety360_ops")
+    runtime.tables[table] = state.where(F.col("plan").contains('"version":1'))
+    assert latest_state(runtime, "workspace.drugsafety360_ops") == ("started", {"poll_id": "poll", "version": 1})

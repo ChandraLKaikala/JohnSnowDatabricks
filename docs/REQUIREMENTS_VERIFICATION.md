@@ -47,3 +47,6 @@ The local HTML explorer retains associations with missing active substance in th
 Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
 ### Rollback change evidence
 A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.
+
+
+Legacy refresh-state recovery (D18) now reads at most two ordered rows and rejects a tied full ordering key or missing head timestamp, including migrated histories with null event sequences. Sequenced records remain preferred. Synthetic regression tests exercise both schemas; deployment and live validation remain pending.

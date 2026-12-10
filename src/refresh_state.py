@@ -33,6 +33,19 @@ def parse_state(row):
     return row["status"], plan
 
 
+def legacy_head(rows):
+    if not rows:
+        return None
+    head = rows[0]
+    if head["observed_at"] is None:
+        raise RuntimeError("Legacy refresh-state head lacks an observation timestamp.")
+    # Two rows with the same full ordering key have no deterministic winner.
+    ordering = ("observed_at", "status", "poll_id")
+    if len(rows) > 1 and all(rows[1][key] == head[key] for key in ordering):
+        raise RuntimeError("Conflicting DrugSafety360 legacy refresh-state heads.")
+    return parse_state(head)
+
+
 def latest_state(spark, ops):
     name = f"{ops}.refresh_state"
     if not spark.catalog.tableExists(name):
@@ -40,8 +53,7 @@ def latest_state(spark, ops):
     state = spark.table(name)
     legacy_order = [F.desc("observed_at"), F.desc("status"), F.desc("poll_id")]
     if "event_sequence" not in state.columns:
-        row = state.orderBy(*legacy_order).first()
-        return parse_state(row) if row else None
+        return legacy_head(state.orderBy(*legacy_order).limit(2).collect())
 
     latest = state.orderBy(F.desc_nulls_last("event_sequence"), *legacy_order).limit(2).collect()
     if not latest:
@@ -50,7 +62,9 @@ def latest_state(spark, ops):
     if (len(latest) == 2 and row["event_sequence"] is not None
             and latest[1]["event_sequence"] == row["event_sequence"]):
         raise RuntimeError("Conflicting DrugSafety360 refresh-state sequences.")
-    if row["event_sequence"] is not None and row["event_sequence"] < 1:
+    if row["event_sequence"] is None:
+        return legacy_head(latest)
+    if row["event_sequence"] < 1:
         raise RuntimeError("Invalid refresh state sequence.")
     return parse_state(row)
 
