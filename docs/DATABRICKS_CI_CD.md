@@ -7,7 +7,7 @@ applies that exact plan after the tests pass. Deployments triggered by pushes
 to `main` require a separate repository opt-in. The deployment uses serverless
 compute. Deployment and job execution are separate actions.
 
-On December 9, 2026 (Central time), GitHub Actions validation succeeded and the deployment job was skipped. The `databricks-free` environment was absent in GitHub, and this audit's GitHub identity received HTTP 403 when reading the deployment variable. The corresponding Databricks changes were synced directly from `main`. Creating the GitHub environment and enabling Actions deployment require an identity with repository settings access.
+The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. Live Marketplace processing is paused pending documented authorization.
 
 ## One-time setup
 
@@ -27,14 +27,22 @@ On December 9, 2026 (Central time), GitHub Actions validation succeeded and the 
 
 ## Plan and recovery
 
-New resource keys in `resources/*.yml` can be created automatically. CI stops
-if a known existing resource would be created again, or if the plan would
-delete or replace a resource. Keep resource keys stable. To inspect a stopped
-deployment, use `databricks bundle plan` with the same target and identity. To
-roll back a YAML or notebook change, revert its Git commit on `main` and
-inspect the resulting plan. To keep CI changes from affecting the workspace
-during maintenance, disable the repository deployment variable and avoid manually dispatching
-the workflow on `main`.
+CI checks Free Edition compute settings before applying the saved plan. It
+stops if an existing workspace ID changes or the plan contains an unexpected
+action. New resource keys can be created. After
+deployment, read-only smoke checks confirm the existing bundle bindings and
+the live job schedule.
+
+Set the repository Actions variable `DATABRICKS_DEPLOY_LOCKED=true` to block
+both manual dispatch deployments and automatic push deployments. Repository
+validation still runs. Cancel any deployment workflow already queued or
+running and check its Databricks state before resuming deployments. Clear the
+lock to allow deployment again. Keep `DATABRICKS_DEPLOY_ENABLED=true` only
+when pushes to `main` should deploy automatically.
+
+To inspect a blocked deployment, run `databricks bundle plan` with the same
+target and identity. To roll back a source or configuration change, revert
+the Git commit on `main` and inspect the resulting plan.
 
 The bundle deploys notebook source to its own workspace root. Databricks Git folders are independent checkouts and must be pulled separately. Pick the existing Workspace Gold Explorer draft in the Git folder for dashboard checks. Bundle sync excludes both dashboard definitions.
 
