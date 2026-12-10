@@ -115,3 +115,4 @@ authorization in [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 The synthetic generation preview is read-only. Initialization creates an empty active pointer only when both the publication state and generation tables are empty. A missing or empty pointer with publication history, malformed generation maps, duplicate manifests, and active releases without exactly one successful publication receipt fail closed. Physical deletion requires separate evidence for age and concurrent-writer retention safeguards.
 
 The release-pin verifier retains one statement identity and attempts cancellation after a lost polling response, timeout or inconsistent statement ID. Truncated or multi-chunk verification results cannot authorize a draft change.
+Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.

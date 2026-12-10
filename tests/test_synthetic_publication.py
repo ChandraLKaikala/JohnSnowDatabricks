@@ -568,3 +568,13 @@ def test_dashboard_pin_rejects_partial_verification_result(monkeypatch):
     })
     with pytest.raises(RuntimeError, match="incomplete"):
         dashboard_pin.verify_published_release("warehouse", "a"*32)
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+def test_synthetic_serialization_refuses_nonfinite_values(invalid):
+    with pytest.raises(ValueError):
+        publication.fingerprint([{"value": invalid}])
+
+def test_synthetic_fixture_rejects_unknown_scenario_instead_of_silent_baseline():
+    with pytest.raises(ValueError, match="built-in synthetic"):
+        publication.fixture("misspelled-baseline")
+    assert publication.encode({"x": 1, "y": None}) == '{"x":1,"y":null}'
