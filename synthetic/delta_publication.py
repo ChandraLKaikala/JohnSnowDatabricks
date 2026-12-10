@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from synthetic.publication import (
     MARTS, SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
-    normalize, record_changes, source_schema, typed_changes, validate,
+    normalize, record_changes, record_change_details, source_schema, typed_changes, validate,
 )
 
 SCHEMA_NAME = "workspace.drugsafety360_synthetic"
@@ -74,27 +74,43 @@ class DeltaPublication:
     """The callable runs one Spark SQL statement and returns its result rows."""
 
     run_sql: Callable[[str], Sequence[Sequence]]
+    schema_name: str = SCHEMA_NAME
+
+    def __post_init__(self):
+        # Acceptance uses fresh generated-data namespaces, never provider tables.
+        if (type(self.schema_name) is not str or not re.fullmatch(
+                r"workspace\.drugsafety360_synthetic(?:_acceptance_[0-9a-f]{32})?",
+                self.schema_name)):
+            raise ValueError("Use the synthetic schema or an isolated acceptance namespace.")
+
+    @property
+    def generations_table(self):
+        return f"{self.schema_name}.source_generations"
+
+    @property
+    def state_table(self):
+        return f"{self.schema_name}.publication_state"
 
     def initialize(self):
-        self.run_sql(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME}")
+        self.run_sql(f"CREATE SCHEMA IF NOT EXISTS {self.schema_name}")
         self.run_sql(f"""
-            CREATE TABLE IF NOT EXISTS {GENERATIONS} (
+            CREATE TABLE IF NOT EXISTS {self.generations_table} (
                 id STRING NOT NULL, source STRING NOT NULL, fingerprint STRING NOT NULL,
                 transform_version STRING NOT NULL, silver_rows STRING NOT NULL,
                 gold_rows STRING NOT NULL
             ) USING DELTA
         """)
         self.run_sql(f"""
-            CREATE TABLE IF NOT EXISTS {STATE} (
+            CREATE TABLE IF NOT EXISTS {self.state_table} (
                 kind STRING NOT NULL, id STRING NOT NULL, manifest_id STRING,
                 payload STRING, recorded_at TIMESTAMP NOT NULL
             ) USING DELTA
         """)
         self.run_sql(f"""
-            MERGE INTO {STATE} AS target USING (
+            MERGE INTO {self.state_table} AS target USING (
                 SELECT 'active' AS kind, 'slot' AS id
-                WHERE NOT EXISTS (SELECT 1 FROM {STATE})
-                  AND NOT EXISTS (SELECT 1 FROM {GENERATIONS})
+                WHERE NOT EXISTS (SELECT 1 FROM {self.state_table})
+                  AND NOT EXISTS (SELECT 1 FROM {self.generations_table})
             ) AS entry
             ON target.kind = entry.kind AND target.id = entry.id
             WHEN NOT MATCHED THEN INSERT (kind, id, manifest_id, payload, recorded_at)
@@ -105,9 +121,9 @@ class DeltaPublication:
     def active_manifest(self):
         rows = self.run_sql(f"""
             SELECT active.manifest_id, manifest.payload, receipt.id
-            FROM {STATE} AS active
-            LEFT JOIN {STATE} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
-            LEFT JOIN {STATE} AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = active.manifest_id
+            FROM {self.state_table} AS active
+            LEFT JOIN {self.state_table} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
+            LEFT JOIN {self.state_table} AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = active.manifest_id
                 AND get_json_object(receipt.payload, '$.status') = 'published'
             WHERE active.kind = 'active' AND active.id = 'slot'
             LIMIT 2
@@ -121,7 +137,7 @@ class DeltaPublication:
         if rows[0][0] is None:
             if any(value is not None for value in rows[0][1:]):
                 raise RuntimeError("Malformed empty synthetic active pointer")
-            history = self.run_sql(f"SELECT id FROM {STATE} WHERE kind='manifest' LIMIT 1")
+            history = self.run_sql(f"SELECT id FROM {self.state_table} WHERE kind='manifest' LIMIT 1")
             if history:
                 raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
             return None, {}
@@ -140,7 +156,7 @@ class DeltaPublication:
         active_id, _ = self.active_manifest()
         rows = self.run_sql(f"""
             SELECT id, manifest_id, payload
-            FROM {STATE}
+            FROM {self.state_table}
             WHERE kind='attempt' AND get_json_object(payload, '$.status')='started'
               AND recorded_at < timestampadd(MINUTE, -{age_minutes}, current_timestamp())
             ORDER BY recorded_at, id
@@ -193,7 +209,7 @@ class DeltaPublication:
     def generation(self, generation_id):
         rows = self.run_sql(f"""
             SELECT source, fingerprint, transform_version, silver_rows, gold_rows
-            FROM {GENERATIONS} WHERE id = {literal(generation_id)}
+            FROM {self.generations_table} WHERE id = {literal(generation_id)}
         """)
         if not rows:
             raise MissingGeneration("Referenced synthetic generation is missing.")
@@ -217,7 +233,7 @@ class DeltaPublication:
         generation_id = fingerprint([candidate])
         values = ", ".join(literal(value) for value in (generation_id, *candidate.values()))
         self.run_sql(f"""
-            MERGE INTO {GENERATIONS} AS target USING (SELECT {literal(generation_id)} AS id) AS entry
+            MERGE INTO {self.generations_table} AS target USING (SELECT {literal(generation_id)} AS id) AS entry
             ON target.id = entry.id
             WHEN NOT MATCHED THEN INSERT (id, source, fingerprint, transform_version, silver_rows, gold_rows)
             VALUES ({values})
@@ -227,7 +243,7 @@ class DeltaPublication:
     def attempt_result(self, attempt):
         rows = self.run_sql(f"""
             SELECT get_json_object(payload, '$.status'), manifest_id
-            FROM {STATE} WHERE kind='attempt' AND id={literal(attempt)}
+            FROM {self.state_table} WHERE kind='attempt' AND id={literal(attempt)}
         """)
         if len(rows) != 1 or len(rows[0]) != 2:
             raise RuntimeError("Expected one synthetic publication receipt.")
@@ -244,14 +260,14 @@ class DeltaPublication:
         if status not in ("failed", "abandoned", "repaired", "unchanged"):
             raise ValueError("Invalid nonactivation receipt transition")
         rows = self.run_sql(f"""
-            UPDATE {STATE} SET
+            UPDATE {self.state_table} SET
                 manifest_id = {literal(manifest_id)},
                 payload = {literal(encode({**report, "status": status}))},
                 recorded_at = current_timestamp()
             WHERE kind='attempt' AND id={literal(attempt)}
               AND get_json_object(payload, '$.status')='started'
               AND manifest_id <=> {literal(manifest_id)}
-              AND (SELECT count(*) FROM {STATE} WHERE kind='attempt' AND id={literal(attempt)}) = 1
+              AND (SELECT count(*) FROM {self.state_table} WHERE kind='attempt' AND id={literal(attempt)}) = 1
         """)
         return mutation_count(rows, {0, 1})
 
@@ -273,25 +289,25 @@ class DeltaPublication:
             for row in candidates
         )
         rows = self.run_sql(f"""
-            MERGE INTO {STATE} AS target
+            MERGE INTO {self.state_table} AS target
             USING (
                 SELECT candidate.*
                 FROM ({source}) AS candidate
-                WHERE (SELECT count(*) FROM {STATE}
+                WHERE (SELECT count(*) FROM {self.state_table}
                        WHERE kind='active' AND id='slot') = 1
                   AND EXISTS (
-                    SELECT 1 FROM {STATE}
+                    SELECT 1 FROM {self.state_table}
                     WHERE kind='active' AND id='slot'
                       AND manifest_id <=> {literal(previous_id)}
-                ) AND (SELECT count(*) FROM {STATE}
+                ) AND (SELECT count(*) FROM {self.state_table}
                        WHERE kind='attempt' AND id={literal(attempt)}) = 1
                   AND EXISTS (
-                    SELECT 1 FROM {STATE}
+                    SELECT 1 FROM {self.state_table}
                     WHERE kind='attempt' AND id={literal(attempt)}
                       AND manifest_id <=> {literal(previous_id)}
                       AND get_json_object(payload, '$.status')='started'
                 ) AND NOT EXISTS (
-                    SELECT 1 FROM {STATE}
+                    SELECT 1 FROM {self.state_table}
                     WHERE kind='manifest' AND id={literal(manifest_id)}
                 )
             ) AS entry
@@ -306,7 +322,7 @@ class DeltaPublication:
 
     def start_attempt(self, attempt, previous_id, report):
         self.run_sql(f"""
-            INSERT INTO {STATE}
+            INSERT INTO {self.state_table}
             SELECT 'attempt', {literal(attempt)}, {literal(previous_id)},
                 {literal(encode({**report, "status": "started"}))}, current_timestamp()
         """)
@@ -339,8 +355,8 @@ class DeltaPublication:
     def rollback(self, target_id):
         previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT manifest.payload FROM {STATE} AS manifest
-            JOIN {STATE} AS attempt ON attempt.kind='attempt'
+            SELECT manifest.payload FROM {self.state_table} AS manifest
+            JOIN {self.state_table} AS attempt ON attempt.kind='attempt'
                 AND attempt.manifest_id=manifest.id
                 AND get_json_object(attempt.payload, '$.status')='published'
             WHERE manifest.kind='manifest' AND manifest.id={literal(target_id)}
@@ -378,6 +394,10 @@ class DeltaPublication:
             source: record_changes(source, prior.get(source, []), rows)
             for source, rows in current.items()
         }
+        changes["source_change_details"] = {
+            source: record_change_details(source, prior.get(source, []), rows)
+            for source, rows in current.items()
+        }
         changed_schemas = [source for source in current
                            if previous.get("schemas", {}).get(source) != target.get("schemas", {}).get(source)]
         self.start_attempt(attempt, previous_id, report)
@@ -399,17 +419,17 @@ class DeltaPublication:
             # Historical existence is evidence of age, not permission to delete.
             # Missing or expired time travel raises rather than guessing an age.
             age_join = f"""INNER JOIN (
-                SELECT DISTINCT id FROM {GENERATIONS}
+                SELECT DISTINCT id FROM {self.generations_table}
                 TIMESTAMP AS OF current_timestamp() - INTERVAL {minimum_age_hours} HOURS
             ) AS old ON generation.id=old.id"""
-            open_receipt_check = f"""(SELECT count(*) FROM {STATE} WHERE kind='attempt'
+            open_receipt_check = f"""(SELECT count(*) FROM {self.state_table} WHERE kind='attempt'
                 AND (get_json_object(payload, '$.status') IS NULL
                      OR get_json_object(payload, '$.status')='started'))"""
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
         rows = self.run_sql(f"""
             WITH manifests AS (
                 SELECT id, from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
-                FROM {STATE} WHERE kind='manifest'
+                FROM {self.state_table} WHERE kind='manifest'
             ), invalid AS (
                 SELECT count(*) AS n FROM manifests
                 WHERE refs IS NULL OR size(refs) <> {len(VERSIONS)}
@@ -420,7 +440,7 @@ class DeltaPublication:
             ), referenced AS (
                 SELECT explode(map_values(refs)) AS generation_id FROM manifests
             ), candidates AS (
-                SELECT generation.id FROM {GENERATIONS} AS generation
+                SELECT generation.id FROM {self.generations_table} AS generation
                 {age_join}
                 LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
                 GROUP BY generation.id HAVING count(*) = 1
@@ -501,6 +521,10 @@ class DeltaPublication:
                 changes = change_summary(prior.get("adr", []), current["adr"])
                 changes["source_changes"] = {
                     source: record_changes(source, prior.get(source, []), rows)
+                    for source, rows in current.items()
+                }
+                changes["source_change_details"] = {
+                    source: record_change_details(source, prior.get(source, []), rows)
                     for source, rows in current.items()
                 }
             else:

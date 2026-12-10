@@ -154,3 +154,81 @@ map parsing (including duplicate-key rejection). A missing or cross-source
 baseline generation cannot be silently reused or replaced. These seven
 regression checks concern the local generated-data reference implementation;
 they do not certify a native Delta publication or enable marketplace data.
+
+## Expanded generated change scenarios
+
+Use `duplicate-change`, `quality-change`, or `schema-change` after `baseline`
+in a fresh local database or isolated synthetic publisher. Duplicate changes
+preserve one additional occurrence for each source. Quality changes exercise
+two quarantined ADR rows and one missing terminology code; these remain
+structural checks on generated reference records. Schema changes add a
+fixture revision field and distinguish absent values from explicit nulls.
+
+Every newly changed publication records `changes.source_change_details` for
+ADR, chemical and generated narrative sources. Row additions and removals
+carry exact normalized records and integer multiplicities. Matched identity
+groups carry exact before/after field values and counts; a change in the
+joint field combinations remains visible even when marginal counts match.
+Narrative rows without an explicit generated annotation ID report occurrence
+changes only. Do not add field-detail counts, revised-group counts, and row
+occurrences together: they describe different aspects of the same change.
+The local HTML report includes this evidence and escapes generated values.
+Earlier manifests remain immutable, so an unchanged rerun does not backfill
+new detail into an old publication. The existing dashboard draft is not
+repinned or expanded by this change.
+
+## Execute the native publication failure matrix
+
+`synthetic/native_acceptance.py` exercises `DeltaPublication` itself. The
+existing `.github/test_delta_release_acceptance.py` checks local Delta storage
+with generic fixture tables; it does not execute this publisher's SQL or
+prove Databricks runtime acceptance.
+
+Choose the exact Git commit to validate, open a notebook from that checkout,
+and run the following with the selected Databricks runtime. Replace both
+placeholders with the actual 40-character lowercase Git SHA and the actual
+job-run or notebook/runtime reference. Confirm the loaded-module hashes in
+the report match the files at that SHA before accepting the evidence.
+
+```python
+import json
+from synthetic.native_acceptance import NativeAcceptanceFailure, run_native_acceptance
+
+try:
+    report = run_native_acceptance(
+        lambda statement: spark.sql(statement).collect(),
+        commit_sha="<40-character-lowercase-git-sha>",
+        runtime_reference="<actual-databricks-job-run-or-notebook-reference>",
+    )
+except NativeAcceptanceFailure as error:
+    print(json.dumps(error.report, indent=2))
+    raise
+else:
+    print(json.dumps(report, indent=2))
+```
+
+The runner creates fresh `workspace.drugsafety360_synthetic_acceptance_<uuid>`
+namespaces, each containing its own `source_generations` and
+`publication_state` tables. It accepts no provider source or arbitrary target
+schema. It does not operate on the shared synthetic dashboard namespace or
+any provider-data tables. Retain the JSON report as evidence for that exact
+commit and runtime. A failure retains the partial report and stops later
+cases; an empty or failed report never establishes acceptance.
+
+The matrix verifies initial reconciliation of all seven marts, reader
+visibility after staged failure, reuse on retry and idempotent rerun, exact
+receipt recovery after a lost activation acknowledgement, a stale writer
+whose competitor commits before activation, and audited rollback of all
+marts. Separate disposable namespaces exercise duplicate-pointer rejection
+and immutable-generation corruption. The stale-writer case controls the
+interleaving at the SQL boundary; it is not a load test of simultaneous
+network requests. A final case records the active manifest and exact Delta
+versions for the healthy namespace.
+
+These checks deliberately leave their generated tables, including the
+corrupt disposable namespaces, available for inspection. The runner does
+not execute `DROP`, `DELETE`, `VACUUM`, or dashboard publication. Any later
+cleanup is a separate reviewed action. No live execution of this new matrix
+is claimed by the code change; successful local tests validate its guards
+and generated transformations only. The provider grant and paused schedule
+remain in force independently of this synthetic work.
