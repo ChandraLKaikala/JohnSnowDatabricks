@@ -63,7 +63,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 3 — Change detection
 - `latest_snapshot` returns the newest stored Bronze snapshot.
-- `has_changed` compares SHA-256 record hashes and counts, detecting row additions, deletions and duplicate multiplicity changes across two full snapshots.
+- `compare_snapshot` compares SHA-256 hash multiplicities and returns the exact new row count in the same Spark action. It detects row additions, deletions and changes to duplicate counts.
 - Why no simple MERGE? The source has no verified stable row/event primary key, and the shared data are not a per-event feed.
 - Caveat: hash-based comparisons are not a general CDC guarantee. Full scans cost compute; the privacy/licensing position still applies.
 
@@ -82,7 +82,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 1 — Resolve the latest completed poll manifest
 - Validates writable catalog, creates only `workspace.drugsafety360_silver`.
-- Reads `workspace.drugsafety360_ops.ingestion_log`, identifies the last complete three-source `poll_run_id`, and uses its recorded snapshot IDs. A poll is eligible ONLY if every log row in it carries `poll_complete=true` (legacy NULL rows predate the flag and are validated by the three-entry rule; an explicit `false` — e.g. from a failed poll — always disqualifies). Inside a Job, Bronze publishes its `committed_poll_id` task value and Silver cross-checks it, so tasks never independently resolve 'latest'. Validates all three committed Bronze snapshots **before** overwriting any Silver table. Newer unlogged/orphaned Bronze snapshots are excluded.
+- Reads `workspace.drugsafety360_ops.ingestion_log`, identifies the last complete three-source `poll_run_id`, and uses its recorded snapshot IDs. A poll is eligible ONLY if every log row in it carries `poll_complete=true` (legacy NULL rows predate the flag and are validated by the three-entry rule; an explicit `false` — e.g. from a failed poll — always disqualifies). Inside a Job, Bronze publishes its `committed_poll_id` task value and Silver cross-checks it, so tasks never independently resolve 'latest'. Validates all selected committed Bronze snapshots before writing any Silver table. Newer unlogged/orphaned Bronze snapshots are excluded. Before the first overwrite, Silver persists a refresh intent with source IDs and layer versions. A previous successful intent lets it skip unaffected Silver tables. An unfinished intent rebuilds all downstream tables.
 - `publish()` overwrites each **project-owned** current Silver table only. Every output retains `source_snapshot_id` so the quality gate can prove the source generation, even when row counts match.
 
 ### Cell 2 — Product–reaction reference
@@ -156,7 +156,7 @@ The source preflight, Bronze, Silver, Gold and quality notebooks all require `ma
 - Validates the writable catalog and lists the 14 project-owned Bronze, Silver and Gold tables.
 
 ### Cell 2 — Maintain each table
-- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` on the 14 owned tables. The two ops logs are outside this list.
+- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` on the 14 owned tables. The ops logs and refresh-state table are outside this list.
 - Reports exact row counts only when the `report_row_counts` widget is enabled.
 
 ### Cell 3 — Report the outcome

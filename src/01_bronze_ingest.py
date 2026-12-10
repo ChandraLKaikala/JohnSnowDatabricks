@@ -69,16 +69,20 @@ def latest_snapshot(table_fqn):
               .orderBy(F.desc("at"), F.desc("_snapshot_id")).limit(1).collect())
     if not latest:
         return None
-    return history.where(F.col("_snapshot_id") == F.lit(latest[0]["_snapshot_id"]))
+    snapshot_id = latest[0]["_snapshot_id"]
+    return snapshot_id, history.where(F.col("_snapshot_id") == F.lit(snapshot_id))
 
-def has_changed(new_frame, previous):
+def compare_snapshot(new_frame, previous):
     if previous is None:
-        return True
+        return True, new_frame.count()
     new_counts = new_frame.groupBy("_record_hash").count().withColumnRenamed("count", "new_count")
     old_counts = previous.groupBy("_record_hash").count().withColumnRenamed("count", "old_count")
-    differences = (old_counts.join(new_counts, "_record_hash", "full_outer")
-                   .where(~F.col("old_count").eqNullSafe(F.col("new_count"))))
-    return differences.limit(1).count() > 0
+    counts = old_counts.join(new_counts, "_record_hash", "full_outer")
+    metrics = counts.agg(
+        F.max((~F.col("old_count").eqNullSafe(F.col("new_count"))).cast("int")).alias("changed"),
+        F.coalesce(F.sum("new_count"), F.lit(0)).alias("source_rows"),
+    ).first()
+    return bool(metrics["changed"]), int(metrics["source_rows"])
 
 # COMMAND ----------
 
@@ -159,8 +163,10 @@ try:
         )
         hashed = raw.withColumn("_record_hash", F.sha2(canonical, 256))
         previous = latest_snapshot(target_fqn)
-        changed = has_changed(hashed, previous)
-
+        previous_id, previous_rows = previous if previous else (None, None)
+        changed, source_rows = compare_snapshot(hashed, previous_rows)
+        if not source_rows:
+            raise RuntimeError(f"Empty source table {source_fqn}; refusing snapshot write")
         if changed:
             active_snapshot_id = str(uuid.uuid4())
             (hashed.withColumn("_snapshot_id", F.lit(active_snapshot_id))
@@ -170,9 +176,7 @@ try:
              .saveAsTable(target_fqn))
         else:
             # An unchanged poll still references the real previous snapshot.
-            active_snapshot_id = previous.select("_snapshot_id").first()["_snapshot_id"]
-
-        source_rows = raw.count()
+            active_snapshot_id = previous_id
         run_log.append((poll_run_id, logical_name, source_fqn,
                         active_snapshot_id, int(source_rows), changed,
                         "succeeded", "", JOB_RUN_ID))

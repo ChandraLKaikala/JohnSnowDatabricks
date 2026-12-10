@@ -8,6 +8,7 @@
 # DBTITLE 1,Enforce poll_complete before Silver writes + poll hand-off
 import re
 from pyspark.sql import functions as F
+from refresh_state import latest_state, record_state, refresh_plan
 
 dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
 if dbutils.widgets.get("marketplace_use_authorized") != "true":
@@ -73,9 +74,15 @@ active_ids = {row["source_name"]: row["snapshot_id"] for row in manifest_rows}
 if set(active_ids) != set(SOURCES) or any(not sid for sid in active_ids.values()):
     raise RuntimeError("Completed ingestion poll has incomplete or invalid snapshot IDs")
 
-# Validate ALL committed snapshots before the first Silver overwrite.
+# Persist an intent before overwriting any table. Recover an intent that
+# never received a successful quality result on the next poll.
+plan = refresh_plan(spark, catalog, committed_poll_id, active_ids, latest_state(spark, OPS))
+record_state(spark, OPS, "started", plan)
+print(f"Refresh plan: silver={plan['silver']}; gold={plan['gold']}")
+
+# Validate every selected committed snapshot before the first Silver overwrite.
 snapshots = {}
-for name in SOURCES:
+for name in plan["silver"]:
     frame = spark.table(f"{BRONZE}.{name}_snapshots").where(
         F.col("_snapshot_id") == F.lit(active_ids[name])
     )
@@ -83,7 +90,8 @@ for name in SOURCES:
         raise RuntimeError(f"Committed Bronze snapshot missing: {name} / {active_ids[name]}")
     snapshots[name] = frame
 
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {SILVER}")
+if plan["silver"]:
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {SILVER}")
 
 def latest(name):
     return snapshots[name]
@@ -105,33 +113,34 @@ print(f"Using committed Bronze poll: {committed_poll_id}")
 # COMMAND ----------
 
 # DBTITLE 1,Explicit type normalization for ADR reference columns
-adr = latest("adr_reference").select(
-    clean("Medicinal_Product").alias("product_name"),
-    clean("Active_Substance").alias("active_substance"),
-    F.col("Date_Of_Most_Recent_SPC").cast("date").alias("spc_label_date"),
-    clean("Adverse_Drug_Reaction_Term").alias("reaction_term"),
-    clean("MedDRA_PT_Text").alias("meddra_pt_text"),
-    # MedDRA codes are identifiers, not numbers: cast to string so joins and
-    # groupBys stay stable even if the provider column type changes.
-    F.col("MedDRA_PT_Code").cast("string").alias("meddra_pt_code"),
-    F.col("MedDRA_SOC_Code").cast("string").alias("meddra_soc_code"),
-    clean("Age_Group").alias("labeled_age_group"),
-    clean("Gender").alias("labeled_gender"),
-    clean("Causality").alias("causality_label"),
-    clean("Frequency").alias("frequency_category"),
-    F.col("Is_Class_Warning").cast("boolean").alias("is_class_warning"),
-    F.col("Is_Clinical_Trial").cast("boolean").alias("is_clinical_trial_source"),
-    F.col("Is_Post_Marketing_Surveillance").cast("boolean").alias("is_post_marketing_source"),
-    F.col("_record_hash").alias("source_record_hash"),
-    F.col("_captured_at").alias("snapshot_at"),
-    F.col("_snapshot_id").alias("source_snapshot_id")
-)
-adr = adr.withColumn("quality_error", F.concat_ws(";",
-    F.when(F.col("product_name").isNull() | (F.length("product_name") == 0), "missing_product"),
-    F.when(F.col("reaction_term").isNull() | (F.length("reaction_term") == 0), "missing_reaction_term")
-))
-publish(adr.where(F.col("quality_error") == "").drop("quality_error"), "adr_reference_current")
-publish(adr.where(F.col("quality_error") != ""), "adr_reference_quarantine")
+if "adr_reference" in plan["silver"]:
+    adr = latest("adr_reference").select(
+        clean("Medicinal_Product").alias("product_name"),
+        clean("Active_Substance").alias("active_substance"),
+        F.col("Date_Of_Most_Recent_SPC").cast("date").alias("spc_label_date"),
+        clean("Adverse_Drug_Reaction_Term").alias("reaction_term"),
+        clean("MedDRA_PT_Text").alias("meddra_pt_text"),
+        # MedDRA codes are identifiers, not numbers: cast to string so joins and
+        # groupBys stay stable even if the provider column type changes.
+        F.col("MedDRA_PT_Code").cast("string").alias("meddra_pt_code"),
+        F.col("MedDRA_SOC_Code").cast("string").alias("meddra_soc_code"),
+        clean("Age_Group").alias("labeled_age_group"),
+        clean("Gender").alias("labeled_gender"),
+        clean("Causality").alias("causality_label"),
+        clean("Frequency").alias("frequency_category"),
+        F.col("Is_Class_Warning").cast("boolean").alias("is_class_warning"),
+        F.col("Is_Clinical_Trial").cast("boolean").alias("is_clinical_trial_source"),
+        F.col("Is_Post_Marketing_Surveillance").cast("boolean").alias("is_post_marketing_source"),
+        F.col("_record_hash").alias("source_record_hash"),
+        F.col("_captured_at").alias("snapshot_at"),
+        F.col("_snapshot_id").alias("source_snapshot_id")
+    )
+    adr = adr.withColumn("quality_error", F.concat_ws(";",
+        F.when(F.col("product_name").isNull() | (F.length("product_name") == 0), "missing_product"),
+        F.when(F.col("reaction_term").isNull() | (F.length("reaction_term") == 0), "missing_reaction_term")
+    ))
+    publish(adr.where(F.col("quality_error") == "").drop("quality_error"), "adr_reference_current")
+    publish(adr.where(F.col("quality_error") != ""), "adr_reference_quarantine")
 
 # COMMAND ----------
 
@@ -141,19 +150,20 @@ publish(adr.where(F.col("quality_error") != ""), "adr_reference_quarantine")
 # COMMAND ----------
 
 # DBTITLE 1,Cast chemical ambiguity flag to boolean
-chemical = latest("chemical_annotations").select(
-    clean("Chemical_Id").alias("chemical_id"),
-    clean("Chemical_Name").alias("chemical_name"),
-    clean("Disease_Id").alias("disease_id"),
-    clean("Disease_Name").alias("disease_name"),
-    clean("Patient_Relation_Type").alias("annotated_relation"),
-    clean("Patient_Relation_Type_Verification").alias("verified_relation"),
-    F.col("Is_Unit_Ambiguous").cast("boolean").alias("is_ambiguous"),
-    F.col("Trusted_Judgements").alias("trusted_judgements"),
-    F.col("_record_hash").alias("source_record_hash"),
-    F.col("_snapshot_id").alias("source_snapshot_id")
-)
-publish(chemical, "chemical_evidence_current")
+if "chemical_annotations" in plan["silver"]:
+    chemical = latest("chemical_annotations").select(
+        clean("Chemical_Id").alias("chemical_id"),
+        clean("Chemical_Name").alias("chemical_name"),
+        clean("Disease_Id").alias("disease_id"),
+        clean("Disease_Name").alias("disease_name"),
+        clean("Patient_Relation_Type").alias("annotated_relation"),
+        clean("Patient_Relation_Type_Verification").alias("verified_relation"),
+        F.col("Is_Unit_Ambiguous").cast("boolean").alias("is_ambiguous"),
+        F.col("Trusted_Judgements").alias("trusted_judgements"),
+        F.col("_record_hash").alias("source_record_hash"),
+        F.col("_snapshot_id").alias("source_snapshot_id")
+    )
+    publish(chemical, "chemical_evidence_current")
 
 # COMMAND ----------
 
@@ -163,16 +173,17 @@ publish(chemical, "chemical_evidence_current")
 # COMMAND ----------
 
 # DBTITLE 1,Cast narrative ambiguity flag to boolean
-narrative = latest("narrative_labels").select(
-    F.col("Unit_Id").alias("unit_id"),
-    clean("Patient_Relation_Type").alias("relation_type"),
-    clean("Patient_Relation_Description").alias("relation_description"),
-    F.col("Is_Document_Ambiguous").cast("boolean").alias("is_document_ambiguous"),
-    F.col("Trusted_Judgements").alias("trusted_judgements"),
-    F.col("_record_hash").alias("source_record_hash"),
-    F.col("_snapshot_id").alias("source_snapshot_id")
-)
-publish(narrative, "narrative_labels_current")
+if "narrative_labels" in plan["silver"]:
+    narrative = latest("narrative_labels").select(
+        F.col("Unit_Id").alias("unit_id"),
+        clean("Patient_Relation_Type").alias("relation_type"),
+        clean("Patient_Relation_Description").alias("relation_description"),
+        F.col("Is_Document_Ambiguous").cast("boolean").alias("is_document_ambiguous"),
+        F.col("Trusted_Judgements").alias("trusted_judgements"),
+        F.col("_record_hash").alias("source_record_hash"),
+        F.col("_snapshot_id").alias("source_snapshot_id")
+    )
+    publish(narrative, "narrative_labels_current")
 
 # COMMAND ----------
 

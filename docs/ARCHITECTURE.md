@@ -83,6 +83,12 @@ A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze 
 
 For Free Edition keep costs bounded: one job run at once, no simultaneous tasks, inspect compute quota, adjust recurrence downwards for static data, and turn off idle resources. Feature availability and quota can vary; confirm in your workspace.
 
+## Selective downstream refresh and recovery
+
+Silver records an intent in `workspace.drugsafety360_ops.refresh_state` before the first overwrite. It compares the committed Bronze snapshot IDs and the source/layer versions in `src/refresh_state.py` with the last state. After a successful run, a poll with unchanged snapshots and transformation versions makes no Silver or Gold writes. A changed source or version refreshes its affected outputs. Missing tables are eligible for repair. The quality gate still checks all Gold marts and records success only after every validation passes. An unfinished intent triggers a full downstream rebuild on the next poll, including when Bronze IDs are unchanged. Keep one writer per bundle job and update the source and layer version in the same change as its transformation.
+
+The live tables still use table-by-table overwrites. The refresh-state log enables recovery, while the separate [generated-data publication check](SYNTHETIC_PUBLICATION.md) demonstrates a last-good dashboard and atomic manifest activation. Live Delta publication and a retained change history remain pending a Marketplace grant.
+
 ## Data privacy, security and provider rights
 - Reads are limited to the John Snow Labs shared catalog.
 - Writes are explicitly restricted to new `workspace.drugsafety360_*` schemas.

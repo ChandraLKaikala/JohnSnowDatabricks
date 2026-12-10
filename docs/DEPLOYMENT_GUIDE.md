@@ -75,7 +75,7 @@ The connected workspace has one John Snow dashboard, the unpublished Gold Explor
 The Git folder provides the Gold draft. Bundle file sync excludes the dashboard definitions.
 
 ## 7. Rollback, retry and recovery
-- All three sources are checked before any Bronze writes. However, a later Delta failure can still leave some project-owned tables updated: there is no atomic transaction across Bronze, Silver and Gold. The quality gate checks latest poll lineage and aggregate reconciliations. Inspect the failure and logs before rerunning.
+- All three sources are checked before any Bronze writes. However, a later Delta failure can still leave some project-owned tables updated: there is no atomic transaction across Bronze, Silver and Gold. The quality gate checks latest poll lineage and aggregate reconciliations. Inspect the failure, ingestion log and `drugsafety360_ops.refresh_state` before rerunning. An unfinished refresh intent forces downstream recovery even when Bronze snapshots are unchanged.
 - If source columns changed, update documented schema mapping and tests; do not force positional casts.
 - If permissions fail, obtain the required catalog, schema, and table privileges. Keep credentials out of commits and logs.
 - If the job exhausts Free Edition quota, reduce schedule frequency, shut down unused resources, and use manual notebook runs.

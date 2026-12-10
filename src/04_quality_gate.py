@@ -8,6 +8,7 @@
 # DBTITLE 1,Drop sum-only helper (replaced by grouped-content validation)
 import re
 from pyspark.sql import functions as F
+from refresh_state import plan_for_quality, record_state
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
 dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
@@ -72,6 +73,9 @@ poll_rows = log.where(F.col("poll_run_id") == F.lit(committed_poll_id)).collect(
 manifest = {row["source_name"]: row for row in poll_rows}
 if set(manifest) != set(SOURCE_NAMES) or any(not row["snapshot_id"] for row in manifest.values()):
     raise RuntimeError("Completed poll has inconsistent source manifest")
+plan = plan_for_quality(spark, OPS, committed_poll_id)
+if plan["snapshots"] != {name: row["snapshot_id"] for name, row in manifest.items()}:
+    raise RuntimeError("The refresh intent and committed Bronze snapshots disagree.")
 record("completed_poll_has_three_sources", len(poll_rows), len(poll_rows) == 3)
 
 def committed_bronze_snapshot(source_name):
@@ -292,4 +296,5 @@ schema = StructType([
 failures = [name for name, _, ok in checks if not ok]
 if failures:
     raise RuntimeError(f"DrugSafety360 quality gate FAILED: {failures}")
+record_state(spark, OPS, "succeeded", plan)
 print(f"Quality gate passed: {len(checks)} technical checks.")
