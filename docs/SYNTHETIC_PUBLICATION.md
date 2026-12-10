@@ -111,3 +111,5 @@ only to the fixed synthetic namespace. The current production Gold Explorer
 draft reads its existing Gold tables. Production Marketplace execution and
 management of production retention continue to require the documented
 authorization in [Marketplace usage and retention](MARKETPLACE_USAGE.md).
+
+The synthetic generation preview is read-only. Missing or empty active pointers with history, malformed generation maps, and duplicate manifest IDs fail closed. A candidate preview is not an authorization to delete: age and concurrent-writer retention requirements still need separate verification.
