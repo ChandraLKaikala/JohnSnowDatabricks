@@ -55,6 +55,9 @@ def test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases(spark):
     assert dict(read("source_flags_mix").dtypes)["warning"] == "boolean"
     assert dict(read("executive_metrics").dtypes)["reference_rows"] == "bigint"
     assert read("executive_metrics", newer_id).collect() == []
+    invalid_id = publication_id + "\n"
+    state(("manifest", invalid_id, None, manifest[3]), ("attempt", "receipt", invalid_id, receipt[3]))
+    assert read("executive_metrics", invalid_id).collect() == []
 
     for states in (
         (manifest, failed), (manifest, manifest, receipt),

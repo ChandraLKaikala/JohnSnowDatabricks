@@ -40,7 +40,7 @@ def mart_query(mart):
     SELECT first(payload) AS payload
     FROM workspace.drugsafety360_synthetic.publication_state
     WHERE kind = 'manifest' AND id = :publication_id
-      AND :publication_id RLIKE '^[0-9a-f]{{32}}$'
+      AND length(:publication_id) = 32 AND :publication_id RLIKE '^[0-9a-f]{{32}}$'
     HAVING count(*) = 1
 ), receipt AS (
     SELECT count(*) AS successful
@@ -59,7 +59,7 @@ def mart_query(mart):
       ON generation.id = element_at(manifest.generations, '{source}')
     WHERE array_sort(map_keys(manifest.generations)) = array({expected_sources})
       AND size(array_distinct(map_values(manifest.generations))) = {len(MARTS)}
-      AND forall(map_values(manifest.generations), id -> id RLIKE '^[0-9a-f]{{64}}$')
+      AND forall(map_values(manifest.generations), id -> length(id) = 64 AND id RLIKE '^[0-9a-f]{{64}}$')
     HAVING count(*) = 1
 ), expanded AS (
     SELECT inline(from_json(get_json_object(gold_rows, '$.{mart}'),
