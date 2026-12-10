@@ -193,17 +193,20 @@ def test_maintenance_notebook_only_touches_owned_tables():
     assert "careflow360" not in maintenance.lower()
     assert "retail_" not in maintenance
     sql = (ROOT / "sql/maintenance.sql").read_text()
-    assert "OPTIMIZE workspace.drugsafety360_gold.executive_metrics" in sql
-    assert "VACUUM workspace.drugsafety360_gold.narrative_label_summary RETAIN 168 HOURS" in sql
+    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.executive_metrics" in sql
+    assert "DESCRIBE DETAIL workspace.drugsafety360_gold.narrative_label_summary" in sql
+    statements = [line.strip() for line in sql.splitlines()
+                  if line.strip() and not line.lstrip().startswith("--")]
+    assert len(statements) == 14 and all(line.startswith("DESCRIBE DETAIL ") for line in statements)
     assert "RETAIN 7 DAYS" not in sql, "Databricks VACUUM only accepts RETAIN <n> HOURS, not DAYS"
-    assert sql.count("RETAIN 168 HOURS") == 14
+    assert "RETAIN 168 HOURS" not in sql
     # Count OPTIMIZE/VACUUM STATEMENTS (one per owned table), not raw
     # substrings: only lines starting with the keyword (after stripping
     # leading whitespace) are statements; "-- ..." comment lines never
     # start with the keyword, so they are excluded either way.
     statements = [line.strip() for line in sql.splitlines()]
-    assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 14
-    assert sum(1 for line in statements if line.startswith("VACUUM")) == 14
+    assert sum(1 for line in statements if line.startswith("OPTIMIZE")) == 0
+    assert sum(1 for line in statements if line.startswith("VACUUM")) == 0
 
 
 def fingerprint_ast(node):

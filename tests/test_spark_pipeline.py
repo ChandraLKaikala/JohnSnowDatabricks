@@ -981,3 +981,44 @@ def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND observed = 1").count() == 1
+
+@pytest.mark.integration
+def test_quality_rejects_normalized_payload_tampering_without_hash_change(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    table = "workspace.drugsafety360_silver.adr_reference_current"
+    runtime.tables[table] = runtime.table(table).withColumn("frequency_category", F.lit("tampered"))
+    with pytest.raises(RuntimeError, match="bronze_silver_adr_reference_normalized_payload_mismatch"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    log = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert log.where("check_name = 'bronze_silver_adr_reference_normalized_payload_mismatch' AND passed = false").count() == 1
+    assert log.where("check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = true").count() == 1
+
+
+@pytest.mark.integration
+def test_partial_bronze_write_is_not_committed_and_retry_recovers(spark_session, monkeypatch):
+    runtime = _fresh_runtime(spark_session, monkeypatch)
+    adr = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    chemical = "workspace.drugsafety360_bronze.chemical_annotations_snapshots"
+    log_name = "workspace.drugsafety360_ops.ingestion_log"
+    save = DataFrameWriter.saveAsTable
+
+    def interrupt(writer, name, **kwargs):
+        if name == chemical:
+            raise RuntimeError("synthetic interrupted second source")
+        return save(writer, name, **kwargs)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(DataFrameWriter, "saveAsTable", interrupt)
+        with pytest.raises(RuntimeError, match="synthetic interrupted second source"):
+            _execute_notebook("01_bronze_ingest.py", runtime)
+    assert runtime.table(adr).count() > 0
+    assert runtime.table(log_name).where("poll_complete = true").count() == 0
+    _execute_notebook("01_bronze_ingest.py", runtime)
+    committed = runtime.table(log_name).where("poll_complete = true")
+    assert committed.count() == 3
+    assert committed.select("poll_run_id").distinct().count() == 1
+    _execute_notebook("02_silver_standardize.py", runtime)
+    _execute_notebook("03_gold_analytics.py", runtime)
+    _execute_notebook("04_quality_gate.py", runtime)
+    quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert quality.where("passed = false").count() == 0
