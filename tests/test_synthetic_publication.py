@@ -318,7 +318,7 @@ def test_rollback_rejects_unpublished_manifest_without_writing(monkeypatch):
         publisher.rollback("unpublished")
     [statement] = statements
     assert statement.strip().startswith("SELECT")
-    assert "get_json_object(payload, '$.status')='published'" in statement
+    assert "get_json_object(attempt.payload, '$.status')='published'" in statement
 
 
 def test_canonical_fingerprint_keeps_types_and_unicode_distinct():
@@ -682,7 +682,7 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
                         lambda attempt, prior, identity, manifest, report: captured.append(manifest))
     publisher.rollback("old")
     [manifest] = captured
-    assert ["Example B", "Compound B", "Reaction B"] in manifest["changes"]["added_associations"]
-    assert ["Example B", "Compound B", "Reaction C"] in manifest["changes"]["removed_associations"]
+    assert ("Example B", "Compound B", "Reaction B") in manifest["changes"]["added_associations"]
+    assert ("Example B", "Compound B", "Reaction C") in manifest["changes"]["removed_associations"]
     assert manifest["change_details"]
     assert set(manifest["changes"]["source_changes"]) == set(publication.MARTS)

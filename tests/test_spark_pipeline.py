@@ -889,6 +889,7 @@ def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session
     with pytest.raises(RuntimeError, match="active pointer is missing"):
         gold_publication.read_head(runtime, TEST_GOLD)
 
+
 @pytest.mark.integration
 def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "bronze")
@@ -911,6 +912,8 @@ def test_quality_rejects_same_count_silver_hash_substitution(spark_session, monk
         _execute_notebook("04_quality_gate.py", runtime)
     assert runtime.table("workspace.drugsafety360_ops.quality_check_log").where(
         "check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = false").count() == 1
+
+
 def test_native_manifest_rejects_non_object_and_duplicate_json_keys():
     import gold_publication as gp
     generations = {mart: "a"*32 for mart in gp.MART_NAMES}
@@ -938,6 +941,8 @@ def test_native_gold_active_pointer_requires_matching_receipt(spark_session):
     runtime.tables[table] = spark_session.createDataFrame(
         [active, ("release", identifier, identifier, 1, payload, "poll")], fields)
     assert gp.read_head(runtime, TEST_GOLD)["release_id"] == identifier
+
+
 def test_refresh_state_rejects_inconsistent_identity_and_status():
     from refresh_state import parse_state
     row = {"status":"started", "poll_id":"poll", "plan":'{"poll_id":"poll"}'}
@@ -946,6 +951,9 @@ def test_refresh_state_rejects_inconsistent_identity_and_status():
                     {"plan":'{"poll_id":"other"}'}, {"poll_id":""}):
         with pytest.raises(RuntimeError):
             parse_state({**row, **changed})
+
+
+@pytest.mark.integration
 def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "gold")
     log_table = "workspace.drugsafety360_ops.ingestion_log"
@@ -959,6 +967,9 @@ def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, mon
         _execute_notebook("02_silver_standardize.py", runtime)
     with pytest.raises(RuntimeError, match="No completed three-source"):
         _execute_notebook("04_quality_gate.py", runtime)
+
+
+@pytest.mark.integration
 def test_orphan_snapshot_identity_is_scoped_to_source(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "gold")
     log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
