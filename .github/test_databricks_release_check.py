@@ -3,6 +3,8 @@
 import copy
 import io
 import os
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
@@ -14,6 +16,7 @@ from databricks_release_check import (
     check_compatibility,
     check_job_timeouts,
     check_plan,
+    load_release_json,
 )
 
 
@@ -134,6 +137,21 @@ class LiveTimeoutTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "timeout"):
                     check_job_timeouts(live, self.settings, "jobs.example")
 
+
+class StrictReleaseJsonTests(unittest.TestCase):
+    def test_rejects_ambiguous_or_oversized_release_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            path.write_text('{"plan":{"action":"skip"}}', encoding="utf-8")
+            self.assertEqual(load_release_json(path), {"plan": {"action": "skip"}})
+            for raw in (b'{"action":"delete","action":"skip"}', b'{"x":NaN}',
+                        b'{"x":Infinity}', b'[]', b'\xff', b'{"missing":'):
+                path.write_bytes(raw)
+                with self.subTest(raw=raw), self.assertRaisesRegex(SystemExit, "release JSON evidence"):
+                    load_release_json(path)
+            path.write_bytes(b'{"large":"payload"}')
+            with self.assertRaisesRegex(SystemExit, "oversized"):
+                load_release_json(path, max_bytes=4)
 
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):
