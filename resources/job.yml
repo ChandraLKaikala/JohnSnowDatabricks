@@ -4,7 +4,7 @@ resources:
       name: drugsafety360_refresh
       description: "Historical source-change polling for private DrugSafety360 reference analytics."
       max_concurrent_runs: 1
-      timeout_seconds: 3000
+      timeout_seconds: 7800
       queue:
         enabled: true
       schedule:
@@ -18,6 +18,7 @@ resources:
           default: "false"
       tasks:
         - task_key: bronze_ingest
+          disable_auto_optimization: true
           timeout_seconds: 900
           max_retries: 1
           retry_on_timeout: false
@@ -27,6 +28,7 @@ resources:
               target_catalog: ${var.target_catalog}
               job_run_id: "{{job.run_id}}"
         - task_key: silver_standardize
+          disable_auto_optimization: true
           timeout_seconds: 900
           depends_on:
             - task_key: bronze_ingest
@@ -37,6 +39,7 @@ resources:
             base_parameters:
               target_catalog: ${var.target_catalog}
         - task_key: gold_analytics
+          disable_auto_optimization: true
           timeout_seconds: 900
           depends_on:
             - task_key: silver_standardize
@@ -47,6 +50,8 @@ resources:
             base_parameters:
               target_catalog: ${var.target_catalog}
         - task_key: quality_gate
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 600
           depends_on:
             - task_key: gold_analytics
@@ -56,6 +61,8 @@ resources:
             base_parameters:
               target_catalog: ${var.target_catalog}
         - task_key: maintenance
+          retry_on_timeout: false
+          disable_auto_optimization: true
           timeout_seconds: 1200
           depends_on:
             - task_key: quality_gate

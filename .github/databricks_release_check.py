@@ -6,6 +6,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from job_budget import execution_budget
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -61,6 +64,10 @@ def check_compatibility(config):
         if f"jobs.{key}" in PROTECTED_RESOURCES:
             check_single_writer(job, f"jobs.{key}")
             check_job_timeouts(job, job, f"jobs.{key}")
+            try:
+                execution_budget(job)
+            except ValueError as error:
+                sys.exit(f"Invalid execution budget for jobs.{key}: {error}")
         tasks = job["tasks"]
         loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
         if job.get("job_clusters") or any(
@@ -187,6 +194,23 @@ def check_job_timeouts(live, expected, resource):
     planned, actual = task_map(expected), task_map(live)
     if set(planned) != set(actual):
         sys.exit(f"Live task timeout set differs from the deployment target: {resource}")
+    for task in expected["tasks"]:
+        actual_task = next(item for item in live["tasks"] if item["task_key"] == task["task_key"])
+        expected_retries, actual_retries = task.get("max_retries", 0), actual_task.get("max_retries", 0)
+        if (type(expected_retries) is not int or expected_retries < 0
+                or type(actual_retries) is not int or actual_retries < 0
+                or actual_retries != expected_retries):
+            sys.exit(f"Live task retry count differs from the deployment target: {resource}/{task['task_key']}")
+    # Compare explicit retry ceilings as well as per-attempt deadlines.
+    for target_task in expected["tasks"]:
+        live_task = next(item for item in live["tasks"] if item["task_key"] == target_task["task_key"])
+        for field, default in (("disable_auto_optimization", False), ("min_retry_interval_millis", 0)):
+            target_value = target_task.get(field, default)
+            if (field == "min_retry_interval_millis" or field in target_task) and (
+                    type(live_task.get(field, default)) is not type(target_value)
+                    or live_task.get(field, default) != target_value):
+                sys.exit(f"Live retry budget policy differs from the deployment target: {resource}/{target_task['task_key']}")
+
     def dependencies(task):
         return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
 

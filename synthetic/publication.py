@@ -22,7 +22,10 @@ MARTS = {
     "narrative": ("narrative_label_summary",),
 }
 VERSIONS = {source: "1" for source in MARTS}
-SCENARIOS = ("baseline", "label-change", "chemical-change", "all-source-baseline", "all-source-change")
+SCENARIOS = (
+    "baseline", "label-change", "chemical-change", "all-source-baseline", "all-source-change",
+    "duplicate-change", "quality-change", "schema-change",
+)
 SOURCE_KEYS = {
     "adr": ("product", "substance", "reaction"),
     "chemical": ("chemical", "disease"),
@@ -83,6 +86,16 @@ def fixture(scenario):
     if scenario == "all-source-change":
         chem[0]["verified"] = "Possible"
         narr[0]["description"] = "Revised generated classification"
+    if scenario == "duplicate-change":
+        adr.append(adr[0].copy())
+        chem.append(chem[0].copy())
+        narr.append(narr[0].copy())
+    if scenario == "quality-change":
+        adr[0]["pt"] = None
+        adr.extend([{**adr[1], "product": " "}, {**adr[1], "reaction": " "}])
+    if scenario == "schema-change":
+        chem[0]["fixture_revision"] = "generated-v2"
+        narr[0]["fixture_revision"] = None
     return {"adr": adr, "chemical": chem, "narrative": narr}
 
 
@@ -196,6 +209,51 @@ def record_changes(source, before, after):
         "after_rows_without_identity": len(after) - sum(map(len, new_groups.values())),
         "revised_groups": revised,
     }
+
+
+def record_change_details(source, before, after):
+    """Exact occurrence and field evidence; absent identities are never guessed."""
+    identity_fields = SOURCE_KEYS[source]
+
+    def identity(row):
+        if all(row.get(field) not in (None, "") for field in identity_fields):
+            return {field: row[field] for field in identity_fields}
+        return None
+
+    old_counts, new_counts = Counter(map(encode, before)), Counter(map(encode, after))
+    details = []
+    for kind, delta in (("row_added", new_counts - old_counts), ("row_removed", old_counts - new_counts)):
+        for encoded, count in sorted(delta.items()):
+            record = json.loads(encoded)
+            details.append({"source": source, "kind": kind, "identity": identity(record),
+                            "record": record, "count": count})
+    old_groups = groups([row for row in before if identity(row) is not None], identity_fields)
+    new_groups = groups([row for row in after if identity(row) is not None], identity_fields)
+    for key in sorted(old_groups.keys() & new_groups.keys(), key=encode):
+        old, new = old_groups[key], new_groups[key]
+        old_combinations, new_combinations = Counter(map(encode, old)), Counter(map(encode, new))
+        if old_combinations == new_combinations:
+            continue
+        changed_fields = []
+        fields = set().union(*(row.keys() for row in old + new)) - set(identity_fields)
+        for field in sorted(fields):
+            def values(rows):
+                counted = Counter(encode({"present": field in row, "value": row.get(field)}) for row in rows)
+                return [{**json.loads(value), "count": count} for value, count in sorted(counted.items())]
+            previous, current = values(old), values(new)
+            if previous != current:
+                changed_fields.append(field)
+                details.append({"source": source, "kind": "field_changed",
+                                "identity": dict(zip(identity_fields, key)), "field": field,
+                                "before": previous, "after": current})
+        if not changed_fields:
+            # Equal marginal counts can still conceal changed field combinations.
+            def combinations(counted):
+                return [{"record": json.loads(value), "count": count} for value, count in sorted(counted.items())]
+            details.append({"source": source, "kind": "combination_changed",
+                            "identity": dict(zip(identity_fields, key)),
+                            "before": combinations(old_combinations), "after": combinations(new_combinations)})
+    return details
 
 
 def change_summary(before, after):
@@ -455,6 +513,10 @@ def publish_staged(db, sources, versions, poll_id, drift):
     changes = change_summary(before.get("adr", []), after["adr"])
     changes["source_changes"] = {source: record_changes(source, before.get(source, []), rows)
                                  for source, rows in after.items()}
+    changes["source_change_details"] = {
+        source: record_change_details(source, before.get(source, []), rows)
+        for source, rows in after.items()
+    }
     changes["transform_versions"] = versions
     changes["schema_drift"] = drift
     new_manifest = uuid.uuid4().hex
@@ -496,6 +558,7 @@ def render_dashboard(db, *, product=None, substance=None):
                 ("Recent source checks and schema changes", observations),
                 ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
                 ("Source changes", changes.get("source_changes", {})),
+                ("Exact generated source changes", changes.get("source_change_details", {})),
                 ("Publication quality history (latest 20)", [
                     {"manifest": row["id"], "published_at_utc": row["published_at"],
                      "checks": json.loads(row["checks"])}
