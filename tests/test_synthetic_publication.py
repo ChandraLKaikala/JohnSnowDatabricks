@@ -360,3 +360,109 @@ def test_synthetic_dashboard_repins_every_dataset_to_one_reviewed_release():
                for dataset in repinned["datasets"])
     with pytest.raises(ValueError, match="lowercase hex"):
         pin_definition(definition, "publication-from-provider-data")
+
+
+def test_exact_per_source_changes_and_stable_annotation_id(db):
+    publication.publish(db, publication.fixture("all-source-baseline"))
+    second = publication.publish(db, publication.fixture("all-source-change"))
+    assert second["recomputed"] == ["adr", "chemical", "narrative"]
+    changes = json.loads(publication.active_manifest(db)["changes"])["source_changes"]
+    assert {source: (delta["added_rows"], delta["removed_rows"]) for source, delta in changes.items()} == {
+        "adr": (2, 2), "chemical": (2, 1), "narrative": (1, 1),
+    }
+    assert changes["chemical"]["revised_groups"] == [{
+        "key": {"chemical": "C1", "disease": "D1"},
+        "before_count": 1, "after_count": 1, "change": "values",
+    }]
+    assert changes["narrative"]["revised_groups"] == [{
+        "key": {"annotation_id": "fixture-annotation-1"},
+        "before_count": 1, "after_count": 1, "change": "values",
+    }]
+    for delta in changes.values():
+        assert delta["before_rows"] + delta["added_rows"] - delta["removed_rows"] == delta["after_rows"]
+
+
+def test_legacy_narrative_does_not_infer_modifications_without_identity():
+    before = publication.fixture("baseline")["narrative"]
+    after = [{**before[0], "description": "Revised without identity"}]
+    delta = publication.record_changes("narrative", before, after)
+    assert (delta["added_rows"], delta["removed_rows"], delta["revised_groups"]) == (1, 1, [])
+    assert delta["before_rows_without_identity"] == delta["after_rows_without_identity"] == 1
+
+
+def test_duplicate_only_change_is_not_classified_as_revised_values():
+    before = publication.fixture("baseline")["chemical"]
+    after = [*before, before[0].copy()]
+    delta = publication.record_changes("chemical", before, after)
+    [change] = delta["revised_groups"]
+    assert change["change"] == "multiplicity"
+    assert (delta["added_rows"], delta["removed_rows"]) == (1, 0)
+
+
+def test_sqlite_unchanged_publication_revalidates_corrupt_active_mart(db):
+    baseline = publication.publish(db, publication.fixture("baseline"))
+    active = publication.active_manifest(db)
+    adr_id = json.loads(active["generations"])["adr"]
+    adr = publication.generation(db, adr_id)
+    gold = json.loads(adr["gold_rows"])
+    gold["frequency_mix"] = []
+    with db:
+        db.execute("UPDATE generations SET gold_rows=? WHERE id=?", (publication.encode(gold), adr_id))
+    with pytest.raises(ValueError, match="Gold content reconciliation failed for adr"):
+        publication.publish(db, publication.fixture("baseline"))
+    assert publication.active_manifest(db)["id"] == baseline["manifest"]
+
+
+def test_local_dashboard_filters_only_adr_details_and_escapes_embedded_data(db):
+    publication.publish(db, publication.fixture("all-source-baseline"))
+    changed = publication.fixture("all-source-change")
+    changed["adr"][0]["term"] = "</script><img src=x onerror=alert(1)>"
+    publication.publish(db, changed)
+    dashboard = publication.render_dashboard(db, product="example a", substance="compound a")
+    assert 'value="Example A" selected' in dashboard
+    assert 'value="Compound A" selected' in dashboard
+    assert 'id="adr-count" aria-live="polite">2 matching changes' in dashboard
+    assert "<img src=x onerror=alert(1)>" not in dashboard
+    assert "Source changes" in dashboard
+
+
+def test_delta_publication_keeps_exact_source_changes_with_the_validated_receipt(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    candidates = {}
+    active = (None, {})
+
+    def stage(source, rows):
+        silver = publication.normalize(source, rows)
+        candidate = {
+            "source": source, "fingerprint": publication.fingerprint(rows),
+            "transform_version": publication.VERSIONS[source],
+            "silver_rows": publication.encode(silver),
+            "gold_rows": publication.encode(publication.build_marts(source, silver)),
+        }
+        identifier = publication.fingerprint([candidate])
+        candidates[identifier] = candidate
+        return identifier
+
+    def commit(_, expected_head, manifest_id, manifest, report):
+        nonlocal active
+        assert active[0] == expected_head
+        assert all(source in manifest["checks"] for source in publication.MARTS)
+        active = manifest_id, manifest
+        return "published", manifest_id
+
+    monkeypatch.setattr(publisher, "active_manifest", lambda: active)
+    monkeypatch.setattr(publisher, "stage", stage)
+    monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
+    monkeypatch.setattr(publisher, "commit_publication", commit)
+    monkeypatch.setattr(publisher, "finish_attempt", lambda *_: 1)
+    assert publisher.publish("all-source-baseline")[0] == "published"
+    assert publisher.publish("all-source-change")[0] == "published"
+    observed = active[1]["changes"]["source_changes"]
+    baseline = publication.fixture("all-source-baseline")
+    changed = publication.fixture("all-source-change")
+    for source in publication.MARTS:
+        assert observed[source] == publication.record_changes(
+            source, publication.normalize(source, baseline[source])["current"],
+            publication.normalize(source, changed[source])["current"],
+        )
+    assert publisher.publish("all-source-change") == ("unchanged", active[0])
