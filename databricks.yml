@@ -29,6 +29,9 @@ targets:
 
   free:
     mode: development
+    variables:
+      # Alternate provider target is deliberately rejected by runtime catalog guards.
+      target_catalog: drugsafety360_experiment_disabled
     # Second target for the Free Edition workspace (same pattern as
     # ChandraLKaikala/retail-ai-free-edition). Also mode: development:
     # Both targets inherit the paused schedule from resources/job.yml.

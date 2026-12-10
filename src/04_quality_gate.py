@@ -120,6 +120,59 @@ silver_hashes = {
     "chemical_annotations": chemical.select("source_record_hash"),
     "narrative_labels": narrative.select("source_record_hash"),
 }
+def normalized_payload_mismatches(name, snapshot, current, quarantined=None):
+    """Independently project expected Bronze values; compare exact Silver row multiplicity."""
+    projections = {
+        "adr_reference": (
+            "trim(cast(Medicinal_Product AS STRING)) AS product_name",
+            "trim(cast(Active_Substance AS STRING)) AS active_substance",
+            "cast(Date_Of_Most_Recent_SPC AS DATE) AS spc_label_date",
+            "trim(cast(Adverse_Drug_Reaction_Term AS STRING)) AS reaction_term",
+            "trim(cast(MedDRA_PT_Text AS STRING)) AS meddra_pt_text",
+            "cast(MedDRA_PT_Code AS STRING) AS meddra_pt_code",
+            "cast(MedDRA_SOC_Code AS STRING) AS meddra_soc_code",
+            "trim(cast(Age_Group AS STRING)) AS labeled_age_group",
+            "trim(cast(Gender AS STRING)) AS labeled_gender",
+            "trim(cast(Causality AS STRING)) AS causality_label",
+            "trim(cast(Frequency AS STRING)) AS frequency_category",
+            "cast(Is_Class_Warning AS BOOLEAN) AS is_class_warning",
+            "cast(Is_Clinical_Trial AS BOOLEAN) AS is_clinical_trial_source",
+            "cast(Is_Post_Marketing_Surveillance AS BOOLEAN) AS is_post_marketing_source",
+            "_captured_at AS snapshot_at",
+        ),
+        "chemical_annotations": (
+            "trim(cast(Chemical_Id AS STRING)) AS chemical_id",
+            "trim(cast(Chemical_Name AS STRING)) AS chemical_name",
+            "trim(cast(Disease_Id AS STRING)) AS disease_id",
+            "trim(cast(Disease_Name AS STRING)) AS disease_name",
+            "trim(cast(Patient_Relation_Type AS STRING)) AS annotated_relation",
+            "trim(cast(Patient_Relation_Type_Verification AS STRING)) AS verified_relation",
+            "cast(Is_Unit_Ambiguous AS BOOLEAN) AS is_ambiguous",
+            "Trusted_Judgements AS trusted_judgements",
+        ),
+        "narrative_labels": (
+            "Unit_Id AS unit_id",
+            "trim(cast(Patient_Relation_Type AS STRING)) AS relation_type",
+            "trim(cast(Patient_Relation_Description AS STRING)) AS relation_description",
+            "cast(Is_Document_Ambiguous AS BOOLEAN) AS is_document_ambiguous",
+            "Trusted_Judgements AS trusted_judgements",
+        ),
+    }
+    expected = snapshot.selectExpr(*projections[name],
+                                  "_record_hash AS source_record_hash",
+                                  "_snapshot_id AS source_snapshot_id")
+    if name == "adr_reference":
+        expected = expected.withColumn("quality_error", F.concat_ws(";",
+            F.when(F.col("product_name").isNull() | (F.length("product_name") == 0), "missing_product"),
+            F.when(F.col("reaction_term").isNull() | (F.length("reaction_term") == 0), "missing_reaction_term")
+        ))
+        actual = current.withColumn("quality_error", F.lit("")).select(*expected.columns).unionByName(
+            quarantined.select(*expected.columns))
+    else:
+        actual = current.select(*expected.columns)
+    return expected.exceptAll(actual).unionByName(actual.exceptAll(expected)).count()
+
+
 latest_ids = {}
 for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     snapshot_id, snapshot = committed_bronze_snapshot(name)
@@ -129,12 +182,15 @@ for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
            source_rows == silver_counts[name])
     expected_hashes = snapshot.select(F.col("_record_hash").alias("source_record_hash"))
     actual_hashes = silver_hashes[name]
-    missing = expected_hashes.exceptAll(actual_hashes).count()
-    unexpected = actual_hashes.exceptAll(expected_hashes).count()
-    null_hashes = (expected_hashes.where(F.col("source_record_hash").isNull()).count()
-                   + actual_hashes.where(F.col("source_record_hash").isNull()).count())
-    mismatches = missing + unexpected + null_hashes
+    # Preserve the exact two-way multiset and null checks in one Spark action.
+    mismatches = (expected_hashes.exceptAll(actual_hashes)
+        .unionByName(actual_hashes.exceptAll(expected_hashes))
+        .unionByName(expected_hashes.where(F.col("source_record_hash").isNull()))
+        .unionByName(actual_hashes.where(F.col("source_record_hash").isNull())).count())
     record(f"bronze_silver_{name}_hash_mismatch", mismatches, mismatches == 0)
+    payload_frames = {"adr_reference": adr, "chemical_annotations": chemical, "narrative_labels": narrative}
+    payload_mismatches = normalized_payload_mismatches(name, snapshot, payload_frames[name], quarantine)
+    record(f"bronze_silver_{name}_normalized_payload_mismatch", payload_mismatches, payload_mismatches == 0)
     logged_rows = int(manifest[name]["source_rows"])
     record(f"poll_source_count_{name}", abs(logged_rows - source_rows),
            logged_rows == source_rows)

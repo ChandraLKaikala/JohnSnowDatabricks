@@ -47,3 +47,10 @@ The local HTML explorer retains associations with missing active substance in th
 Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
 ### Rollback change evidence
 A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.
+
+### Screenshot requirements: provider and runtime blockers
+
+- Provider grant: not obtained or inferred. Checked-in grant remains unset and both schedules remain paused. Provider snapshot consistency and authorized logical retention require actual written terms and runtime acceptance.
+- Manual SQL is now inspection-only (14 owned tables). The alternate free target defaults to a catalog rejected by the provider notebooks; the adopted dev catalog remains unchanged. Overrides and direct notebook execution still need release review.
+- Quality independently projects the expected normalized Bronze payload, compares both directions with exact row multiplicity including quarantine reason, and checks the retained hashes separately. Hash comparison uses one Spark action. This source change needs isolated generated-data Spark acceptance; no provider execution is claimed.
+- Still open: native Delta recovery acceptance, age-aware cleanup and approved logical retention, dashboard native filters, and provider-specific snapshot/retry evidence. No deletion or provider processing is authorized by this change.
