@@ -117,3 +117,13 @@ The synthetic generation preview is read-only. Initialization creates an empty a
 The release-pin verifier retains one statement identity and attempts cancellation after a lost polling response, timeout or inconsistent statement ID. Truncated or multi-chunk verification results cannot authorize a draft change.
 Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.
 For repeatable local timing evidence, use `python -m synthetic.benchmark --copies 1000 --repeats 3`. Each repetition starts an independent in-memory SQLite publication and reports initial, unchanged-baseline, changed and unchanged-changed phases with median/min/max and sample timings. At most five repetitions and 5,000 combined copies are accepted; these are local timings, not Databricks DBU measurements.
+
+### Local synthetic input and generation identity guards
+
+The SQLite reference publisher requires the exact three-source mapping,
+nonempty string transformation versions, materialized row sequences, object
+rows, and nonempty string field names. Reader and writer share strict manifest
+map parsing (including duplicate-key rejection). A missing or cross-source
+baseline generation cannot be silently reused or replaced. These seven
+regression checks concern the local generated-data reference implementation;
+they do not certify a native Delta publication or enable marketplace data.
