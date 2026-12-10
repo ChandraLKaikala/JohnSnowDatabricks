@@ -191,7 +191,7 @@ def test_maintenance_window_and_file_threshold():
         commands.append(sql)
         if sql.startswith("DESCRIBE DETAIL "):
             files, size = table_sizes[sql.removeprefix("DESCRIBE DETAIL ")]
-            return SimpleNamespace(first=lambda: {"numFiles": files, "sizeInBytes": size})
+            return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files, "sizeInBytes": size})
 
     runtime = SimpleNamespace(conf=SimpleNamespace(set=lambda *_: None), sql=command,
                               catalog=SimpleNamespace(tableExists=table_sizes.__contains__))
@@ -209,6 +209,9 @@ def test_maintenance_window_and_file_threshold():
     assert not commands
 
     notebook["maintain_tables"](table_sizes, False)
+    assert not [cmd for cmd in commands if cmd.startswith("VACUUM ")]
+    commands.clear()
+    notebook["maintain_tables"](table_sizes, False, consumer_retention_verified=True)
     assert [cmd for cmd in commands if cmd.startswith("OPTIMIZE ")] == [
         "OPTIMIZE workspace.drugsafety360_bronze.small_files"
     ]
