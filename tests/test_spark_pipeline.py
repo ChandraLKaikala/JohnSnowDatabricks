@@ -896,3 +896,15 @@ def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_sessi
         _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(table) is before
     assert runtime.table("workspace.drugsafety360_ops.ingestion_log").where("poll_complete = false").count() == 1
+
+
+@pytest.mark.integration
+def test_quality_rejects_same_count_silver_hash_substitution(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    table = "workspace.drugsafety360_silver.adr_reference_current"
+    runtime.tables[table] = runtime.table(table).withColumn(
+        "source_record_hash", F.lit("substituted_hash"))
+    with pytest.raises(RuntimeError, match="bronze_silver_adr_reference_hash_mismatch"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert runtime.table("workspace.drugsafety360_ops.quality_check_log").where(
+        "check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = false").count() == 1

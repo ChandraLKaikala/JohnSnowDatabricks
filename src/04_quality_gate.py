@@ -110,6 +110,12 @@ silver_counts = {
     "chemical_annotations": chemical_count,
     "narrative_labels": narrative_count
 }
+silver_hashes = {
+    "adr_reference": adr.select("source_record_hash").unionByName(
+        quarantine.select("source_record_hash")),
+    "chemical_annotations": chemical.select("source_record_hash"),
+    "narrative_labels": narrative.select("source_record_hash"),
+}
 latest_ids = {}
 for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     snapshot_id, snapshot = committed_bronze_snapshot(name)
@@ -117,6 +123,14 @@ for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     source_rows = snapshot.count()
     record(f"bronze_silver_{name}_rows", abs(source_rows - silver_counts[name]),
            source_rows == silver_counts[name])
+    expected_hashes = snapshot.select(F.col("_record_hash").alias("source_record_hash"))
+    actual_hashes = silver_hashes[name]
+    missing = expected_hashes.exceptAll(actual_hashes).count()
+    unexpected = actual_hashes.exceptAll(expected_hashes).count()
+    null_hashes = (expected_hashes.where(F.col("source_record_hash").isNull()).count()
+                   + actual_hashes.where(F.col("source_record_hash").isNull()).count())
+    mismatches = missing + unexpected + null_hashes
+    record(f"bronze_silver_{name}_hash_mismatch", mismatches, mismatches == 0)
     logged_rows = int(manifest[name]["source_rows"])
     record(f"poll_source_count_{name}", abs(logged_rows - source_rows),
            logged_rows == source_rows)
