@@ -21,10 +21,10 @@
 | D18 | Licensed refresh state still sorts by timestamp with deterministic tie-break fields. A separately persisted sequence requires a compatibility-tested migration. |
 | D20, D21, D27 | Synthetic recovery reconstructs a missing generation from the exact fixture and transform contract, and rejects corrupted or duplicate generation IDs. A damaged generation is not rewritten. Licensed partial downstream recovery still rebuilds conservatively. |
 | D28, D34 | Synthetic rollback requires one previously published manifest and revalidates its immutable generations before activating a new pointer. Duplicate pointers and missing manifests fail closed. Automated duplicate-pointer repair remains deferred. |
-| D30, D38 | The Delta merge checks the expected pointer and open receipt. Reader protection and lost acknowledgement have been exercised. A controlled two-publisher Delta race and live simultaneous-reader test remain to run. |
+| D30, D38 | The Delta merge checks the expected pointer and open receipt. On December 10, 2026, two synthetic publishers raced from the same prior pointer on the existing warehouse. Exactly one won; an independent reader still saw the prior active pointer and all seven marts while both staged. The label-change publication was restored at manifest `7603b299d05040db916ce9ada1c76e5e`. |
 | D35 | Bounded preview identifies generations unreferenced by every retained manifest. Physical deletion is deferred until age and retention safeguards are available. |
 | D36 | Dashboard intelligence uses typed SQL projections. Immutable generations remain compact serialized Delta rows for the bounded fixture workload. |
-| D55, D60, D61 | Tests cover synthetic legacy manifest migration without additional generation rows, stale receipt reconciliation with a bounded age/limit, and failure recovery. |
+| D55, D60, D61 | Tests cover synthetic legacy manifest migration without new generations, bounded stale receipt reconciliation and failure recovery. The existing warehouse replay also rolled back seven validated marts, migrated the legacy manifest, and closed one stale receipt without moving the active pointer. |
 | D26 | Individual active datasets resolve the active manifest in their own query. An explicit publication selector shared across separate dashboard queries is still needed for exact cross-query pinning. |
 
 ## Synthetic intelligence and performance
