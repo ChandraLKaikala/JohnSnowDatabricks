@@ -239,6 +239,11 @@ class LiveJobExecutionContractTests(unittest.TestCase):
         live["tasks"][0]["retry_on_timeout"] = False
         check_job_timeouts(live, self.settings, "jobs.example")
 
+    def test_omitted_zero_retries_matches_live_api_defaults(self):
+        live = copy.deepcopy(self.settings)
+        del live["tasks"][1]["max_retries"]
+        check_job_timeouts(live, self.settings, "jobs.example")
+
     def test_rejects_execution_contract_drift(self):
         for name, mutate in (
             ("concurrency", lambda x: x.update(max_concurrent_runs=2)),
@@ -251,6 +256,7 @@ class LiveJobExecutionContractTests(unittest.TestCase):
             ("job timeout", lambda x: x.update(timeout_seconds=1)),
             ("task timeout", lambda x: x["tasks"][0].update(timeout_seconds=1)),
             ("retry timeout", lambda x: x["tasks"][0].update(retry_on_timeout=True)),
+            ("missing nonzero retry count", lambda x: x["tasks"][0].pop("max_retries")),
             ("retry count", lambda x: x["tasks"][0].update(max_retries=2)),
             ("provider authorization", lambda x: x["parameters"][0].update(default="true")),
             ("missing provider authorization", lambda x: x.update(parameters=[])),
