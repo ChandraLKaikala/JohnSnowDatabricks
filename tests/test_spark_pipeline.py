@@ -71,6 +71,13 @@ class _Runtime:
         self.created_schemas.append(name)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _notebook_module_path():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.syspath_prepend(str(ROOT / "src"))
+        yield
+
+
 def _execute_notebook(filename, runtime, marketplace_use_authorized="true"):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.
@@ -299,8 +306,17 @@ def _run_end_to_end_sweep(runtime, spark):
         assert new_log.where("changed = true").count() == 4  # first 3 + changed ADR
         assert new_log.select("poll_run_id").distinct().count() == 3
 
+        unaffected = {
+            name: runtime.table(name) for name in (
+                "workspace.drugsafety360_silver.chemical_evidence_current",
+                "workspace.drugsafety360_silver.narrative_labels_current",
+                "workspace.drugsafety360_gold.chemical_evidence_summary",
+                "workspace.drugsafety360_gold.narrative_label_summary",
+            )
+        }
         _execute_notebook("02_silver_standardize.py", runtime)
         _execute_notebook("03_gold_analytics.py", runtime)
+        assert all(runtime.table(name) is before for name, before in unaffected.items())
         updated = runtime.table("workspace.drugsafety360_gold.executive_metrics").first()
         assert updated["reference_rows"] == 4  # 5 source records less 1 quarantined
         assert updated["distinct_products"] == 3
@@ -573,3 +589,50 @@ def test_quality_gate_fails_on_wrong_snapshot_and_truncated_gold(spark_session, 
         _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where("passed = false").count() >= 1
+
+
+@pytest.mark.integration
+def test_refresh_skips_unchanged_and_repairs_incomplete_downstream(spark_session, monkeypatch):
+    from refresh_state import latest_state
+
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    _execute_notebook("04_quality_gate.py", runtime)
+    preserved = {name: frame for name, frame in runtime.tables.items()
+                 if "drugsafety360_silver." in name or "drugsafety360_gold." in name}
+
+    _execute_notebook("01_bronze_ingest.py", runtime)
+    _execute_notebook("02_silver_standardize.py", runtime)
+    _execute_notebook("03_gold_analytics.py", runtime)
+    status, plan = latest_state(runtime, "workspace.drugsafety360_ops")
+    assert status == "started"
+    assert plan["silver"] == plan["gold"] == []
+    assert all(runtime.tables[name] is frame for name, frame in preserved.items())
+
+    # Simulate a partial downstream failure between refresh intent and quality.
+    # The same source IDs on the next poll must not cause a skip.
+    frequency = "workspace.drugsafety360_gold.frequency_mix"
+    runtime.tables[frequency] = preserved[frequency].where("frequency_category != 'Common'")
+    _execute_notebook("01_bronze_ingest.py", runtime)
+    _execute_notebook("02_silver_standardize.py", runtime)
+    _execute_notebook("03_gold_analytics.py", runtime)
+    status, recovery = latest_state(runtime, "workspace.drugsafety360_ops")
+    assert status == "started"
+    assert recovery["snapshots"] == plan["snapshots"]
+    assert set(recovery["gold"]) == set(recovery["silver"]) == set(recovery["snapshots"])
+    assert runtime.table(frequency).where("frequency_category = 'Common'").count() == 1
+    _execute_notebook("04_quality_gate.py", runtime)
+    assert latest_state(runtime, "workspace.drugsafety360_ops")[0] == "succeeded"
+
+
+def test_transform_version_changes_only_the_affected_layer(monkeypatch):
+    import refresh_state
+
+    runtime = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: True))
+    snapshots = {name: f"{name}_snapshot" for name in refresh_state.SILVER_MARTS}
+    previous = refresh_state.refresh_plan(runtime, "workspace", "first", snapshots, None)
+    versions = {name: values.copy() for name, values in refresh_state.TRANSFORM_VERSIONS.items()}
+    versions["chemical_annotations"]["gold"] = "2"
+    monkeypatch.setattr(refresh_state, "TRANSFORM_VERSIONS", versions)
+    current = refresh_state.refresh_plan(runtime, "workspace", "next", snapshots, ("succeeded", previous))
+    assert current["silver"] == []
+    assert current["gold"] == ["chemical_annotations"]
