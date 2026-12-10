@@ -2,7 +2,7 @@ resources:
   jobs:
     drugsafety360_refresh:
       name: drugsafety360_refresh
-      description: "Historical source-change polling; NOT a real-time adverse-event feed."
+      description: "Historical source-change polling. Paused pending confirmation of Marketplace data-use rights."
       max_concurrent_runs: 1
       queue:
         enabled: true
@@ -10,6 +10,11 @@ resources:
         quartz_cron_expression: "0 0 0 * * ?"
         timezone_id: America/Chicago
         pause_status: PAUSED
+      parameters:
+        - name: marketplace_use_authorized
+          default: "false"
+        - name: run_maintenance_now
+          default: "false"
       tasks:
         - task_key: bronze_ingest
           max_retries: 1

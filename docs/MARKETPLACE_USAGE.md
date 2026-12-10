@@ -1,0 +1,21 @@
+# Marketplace usage and retention
+
+The workspace has the John Snow Labs **Adverse Drug And Product Reaction** Marketplace listing installed. The listing points to the John Snow Labs Data Library End User License Agreement for Commercial Use. The linked public agreement requires an active paid license and restricts reproduction, derivative works, automated access, copying into a database, and retention after suspension or termination. Installation alone does not establish the scope of the account's grant. The review found no listing-specific permission covering this project’s polling, downstream data and retention. [Marketplace listing](https://marketplace.databricks.com/details/d5c4e7d2-59e5-4b05-87bc-fee2038a0f66) · [Provider EULA, sections 4 and 8](https://www.johnsnowlabs.com/healthcare-data-library-eula/)
+
+The existing job retains its daily midnight America/Chicago schedule in a paused state. Both bundle targets default `marketplace_use_authorized` to `false` and preflight and the data notebooks check it before reading or writing data. Existing workspace tables and the unpublished dashboard draft were preserved. Use the synthetic Spark tests for development during the hold. Hold manual SQL and dashboard queries involving the provider data or its derivatives.
+
+Before processing again, document the applicable accepted terms or written provider permission for automated access, downstream tables and aggregates, change history, retention during and after the license term, access by operators and dashboard viewers, and any published outputs. Set `marketplace_use_authorized=true` only for the confirmed scope. Resume the schedule through the bundle after the requirements and retention rules are encoded. Resolve how to handle existing derived artifacts with the workspace owner and provider. The notebook's seven-day Delta VACUUM window governs obsolete files only. It does not age out active Bronze snapshot rows or establish a license-compliant retention period.
+
+Versioned tables, dashboard publication, retained change comparisons, and live source benchmarks are on hold. A metadata-only release manifest can track version IDs and validation results, but an atomic cutover also needs a supported way for every dashboard query to access those versions within the permitted retention window. Do not persist another provider snapshot or publish another dashboard while rights remain outstanding.
+
+## Historical performance baseline
+
+The Jobs API reported these task execution seconds for three successful December 9, 2026 manual runs of the old five-task version.
+
+| Run | Bronze | Silver | Gold | Quality | Maintenance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 72150245555678 | 57 | 20 | 26 | 33 | 102 |
+| 501339926570528 | 43 | 20 | 25 | 31 | 115 |
+| 785134983891756 | 55 | 19 | 21 | 28 | 102 |
+
+The median maintenance task took 102 seconds. For six daily runs out of seven, the new weekly window skips all table-level maintenance SQL. On Monday, Delta file metadata determines which tables are eligible for compaction. Synthetic tests verify the command decisions. Actual post-change Databricks timings require an authorized run, so the table above is a baseline only. [Databricks job runs](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277)
