@@ -540,3 +540,11 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_source_schema_distinguishes_partial_absence_from_null():
+    complete = [{"a": 1, "b": None}, {"a": 2, "b": "x"}]
+    partial = [{"a": 1, "b": None}, {"a": 2, "b": "x"}, {"a": 3}]
+    assert publication.source_schema(complete)["b"] == ["NoneType", "str"]
+    assert publication.source_schema(partial)["b"] == ["<missing>", "NoneType", "str"]
+    assert publication.source_schema(partial)["a"] == ["int"]
