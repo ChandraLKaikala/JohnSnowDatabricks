@@ -6,7 +6,8 @@ Repository pushes and pull requests validate source. On `main`, manually
 run **DrugSafety360 validation** with `operation=status`, `operation=plan`, or
 `operation=deploy`. Deployment is an explicit choice. It applies a guarded
 saved plan against the adopted `dev` target and verifies the live binding.
-It does not start the paused provider job.
+It checks the paused schedule and disabled provider authorization before apply.
+The workflow does not start the job.
 
 The shared coordinator remains a staged rollout. The checked-in project marker
 allows the native GitHub workflow and excludes this project from coordinated

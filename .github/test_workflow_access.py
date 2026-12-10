@@ -78,7 +78,7 @@ def check_workflow(workflow):
                 raise ValueError("Definition releases cannot start or deploy workloads")
             if re.search(r"\bbundle\s+deploy\b", run) and (
                 name != "deploy-databricks"
-                or 'release_check direct .github/portfolio-target.json' not in run
+                or 'release_check direct .github/portfolio-target.json "$release_dir/config.json"' not in run
                 or 'bundle deploy -t "$BUNDLE_TARGET" --plan "$release_dir/plan.json"' not in run
             ):
                 raise ValueError("Only the guarded workflow may apply an admitted saved plan")
@@ -215,13 +215,16 @@ class WorkflowAccessTests(unittest.TestCase):
                              if references_secrets(step))
         release_check = Path(__file__).resolve().with_name("databricks_release_check.py")
         marker = json.loads(release_check.with_name("portfolio-target.json").read_text())
-        for operation, direct, stale, expected in (
-            ("plan", True, False, ["validate", "plan"]),
-            ("deploy", False, False, ["validate", "plan"]),
-            ("deploy", True, True, ["validate", "plan"]),
-            ("deploy", True, False, ["validate", "plan", "deploy", "summary"]),
+        for operation, direct, stale, pause, authorize, expect_apply in (
+            ("plan", True, False, "PAUSED", "false", False),
+            ("deploy", False, False, "PAUSED", "false", False),
+            ("deploy", True, True, "PAUSED", "false", False),
+            ("deploy", True, False, "UNPAUSED", "false", False),
+            ("deploy", True, False, "PAUSED", "true", False),
+            ("deploy", True, False, "PAUSED", "false", True),
         ):
-            with self.subTest(operation=operation, direct=direct, stale=stale), TemporaryDirectory() as temporary:
+            with self.subTest(operation=operation, direct=direct, stale=stale, pause=pause,
+                              authorize=authorize), TemporaryDirectory() as temporary:
                 base = Path(temporary)
                 for command, script in {
                     "gh": """
@@ -235,6 +238,10 @@ class WorkflowAccessTests(unittest.TestCase):
                     "databricks": """
                         [[ "$1" == bundle ]] || exit 99
                         printf '%s\n' "$2" >> "$RUNNER_TEMP/calls"
+                        if [[ "$2" == validate ]]; then
+                            cat "$RUNNER_TEMP/config.json"
+                            exit 0
+                        fi
                         if [[ "$2" == deploy ]]; then
                             [[ "$5" == --plan && "$(cat "$6")" == '{}' ]] || exit 99
                         fi
@@ -242,7 +249,7 @@ class WorkflowAccessTests(unittest.TestCase):
                     """,
                     "python": """
                         if [[ "$2" == direct ]]; then
-                            exec "$REAL_PYTHON" "$RELEASE_CHECK" direct "$RUNNER_TEMP/portfolio-target.json"
+                            exec "$REAL_PYTHON" "$RELEASE_CHECK" direct "$RUNNER_TEMP/portfolio-target.json" "$4"
                         fi
                     """,
                 }.items():
@@ -250,6 +257,10 @@ class WorkflowAccessTests(unittest.TestCase):
                     file.write_text("#!/bin/bash\n" + script)
                     file.chmod(0o700)
                 (base / "portfolio-target.json").write_text(json.dumps({**marker, "direct_deployment": direct}))
+                (base / "config.json").write_text(json.dumps({"resources": {"jobs": {"drugsafety360_refresh": {
+                    "schedule": {"pause_status": pause},
+                    "parameters": [{"name": "marketplace_use_authorized", "default": authorize}],
+                }}}}))
                 result = subprocess.run(
                     ["bash", "-eo", "pipefail", "-c", workflow_step["run"]],
                     env={**os.environ, "PATH": str(base) + ":" + os.environ["PATH"], "RUNNER_TEMP": str(base),
@@ -259,8 +270,9 @@ class WorkflowAccessTests(unittest.TestCase):
                          "RELEASE_CHECK": str(release_check), "REAL_PYTHON": sys.executable},
                     capture_output=True, text=True, timeout=15,
                 )
+                expected = ["validate", "plan"] + (["deploy", "summary"] if expect_apply else [])
                 self.assertEqual((base / "calls").read_text().splitlines(), expected, result.stderr)
-                self.assertEqual(result.returncode == 0, operation == "plan" or direct and not stale)
+                self.assertEqual(result.returncode == 0, operation == "plan" or expect_apply)
 
     def test_rejects_unpinned_action(self):
         workflow = deepcopy(self.workflow)

@@ -166,7 +166,7 @@ jobs:
           fi
 
           stage=core_deployment
-          release_check direct .github/portfolio-target.json
+          release_check direct .github/portfolio-target.json "$release_dir/config.json"
           check_main_head
           env -u GH_TOKEN databricks bundle deploy -t "$BUNDLE_TARGET" --plan "$release_dir/plan.json"
           evidence --stage core_deployment --status passed

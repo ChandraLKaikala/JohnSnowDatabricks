@@ -284,7 +284,7 @@ def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
         sys.exit("Invalid or oversized Databricks release JSON evidence.")
 
 
-def check_direct_deployment(marker):
+def check_direct_deployment(marker, config):
     expected = {
         "schema_version": 1,
         "coordinator_repository": "ChandraLKaikala/retail-ai-free-edition",
@@ -297,6 +297,12 @@ def check_direct_deployment(marker):
             or marker.get("direct_deployment") is not True):
         sys.exit("This repository has not authorized direct deployment for the bound dev target.")
 
+    job = config.get("resources", {}).get("jobs", {}).get("drugsafety360_refresh", {})
+    authorization = [parameter.get("default") for parameter in job.get("parameters", [])
+                     if parameter.get("name") == "marketplace_use_authorized"]
+    if job.get("schedule", {}).get("pause_status") != "PAUSED" or authorization != ["false"]:
+        sys.exit("Direct deployment must preserve the paused Marketplace authorization hold.")
+
 
 if __name__ == "__main__":
     phase, *arguments = sys.argv[1:]
@@ -306,7 +312,7 @@ if __name__ == "__main__":
     path, *rest = arguments
     data = load_release_json(path)
     if phase == "direct":
-        check_direct_deployment(data)
+        check_direct_deployment(data, load_release_json(rest[0]))
     elif phase == "plan":
         check_compatibility(data)
         check_plan(load_release_json(rest[0]))
