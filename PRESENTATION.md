@@ -143,7 +143,7 @@ Presenter note: Mark the manual run as verified and check the Runs page separate
 - Data freshness SLO relative to provider publish timestamps, if exposed.
 - Stronger clinical terminology checks using licensed mappings.
 - Approved restricted-access analyst dashboards and external validation.
-- Enable the configured GitHub Actions deployment job with the required GitHub environment and credentials.
+- The GitHub Actions deployment succeeded on December 10. A five-task manual run completed in 252 seconds. Before enabling further source refreshes, verify the applicable provider grant for copying and retention.
 
 ---
 
