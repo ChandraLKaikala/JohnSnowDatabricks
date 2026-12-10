@@ -250,7 +250,7 @@ class DeltaPublication:
         return "published", manifest_id
 
     def rollback(self, target_id):
-        previous_id, _ = self.active_manifest()
+        previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
             SELECT payload FROM {STATE} AS manifest
             WHERE kind='manifest' AND id={literal(target_id)} AND EXISTS (
@@ -264,7 +264,7 @@ class DeltaPublication:
             raise RuntimeError("Rollback target must be one previously published synthetic manifest.")
         target = json.loads(rows[0][0])
         sources = fixture(target["scenario"])
-        checks = {}
+        checks, current = {}, {}
         for source, records in sources.items():
             candidate = self.generation(target["generations"][source])
             if (candidate["source"], candidate["fingerprint"], candidate["transform_version"]) != (
@@ -272,15 +272,29 @@ class DeltaPublication:
             ):
                 raise RuntimeError(f"Rollback target has an unsupported contract for {source}.")
             checks[source] = validate(source, records, candidate)
+            current[source] = json.loads(candidate["silver_rows"])["current"]
         if previous_id == target_id:
             return "unchanged", target_id
 
         attempt = uuid4().hex
         report = {"scenario": target["scenario"], "previous_id": previous_id,
                   "rollback_target": target_id, "rebuilt": []}
+        prior = {}
+        for source, generation_id in previous.get("generations", {}).items():
+            candidate = self.generation(generation_id)
+            if candidate["source"] != source:
+                raise RuntimeError("Rollback baseline generation has mismatched source.")
+            prior[source] = json.loads(candidate["silver_rows"])["current"]
+        changes = change_summary(prior.get("adr", []), current["adr"])
+        changes["source_changes"] = {
+            source: record_changes(source, prior.get(source, []), rows)
+            for source, rows in current.items()
+        }
+        changed_schemas = [source for source in current
+                           if previous.get("schemas", {}).get(source) != target.get("schemas", {}).get(source)]
         self.start_attempt(attempt, previous_id, report)
-        manifest = {**target, **report, "checks": checks, "changed_schemas": [],
-                    "changes": change_summary([], []), "change_details": []}
+        manifest = {**target, **report, "checks": checks, "changed_schemas": changed_schemas,
+                    "changes": changes, "change_details": typed_changes(changes)}
         return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
 
     def unreferenced_generations(self, *, limit=25):

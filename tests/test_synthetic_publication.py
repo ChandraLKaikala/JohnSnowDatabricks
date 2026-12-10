@@ -540,3 +540,36 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
                      ("get", f"/api/2.0/sql/statements/{statement_id}")]
     assert target.stat().st_mode & 0o777 == 0o640
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_native_rollback_records_actual_reverse_changes(monkeypatch):
+    baseline = publication.fixture("baseline")
+    newer = publication.fixture("label-change")
+    candidates = {}
+    def make_manifest(scenario, sources):
+        versions = {}
+        for name, rows in sources.items():
+            silver = publication.normalize(name, rows)
+            version = scenario + "-" + name
+            candidates[version] = {"source": name, "fingerprint": publication.fingerprint(rows),
+                                  "transform_version": publication.VERSIONS[name],
+                                  "silver_rows": publication.encode(silver),
+                                  "gold_rows": publication.encode(publication.build_marts(name, silver))}
+            versions[name] = version
+        return {"scenario": scenario, "generations": versions,
+                "schemas": {name: publication.source_schema(rows) for name, rows in sources.items()}}
+    old = make_manifest("baseline", baseline)
+    new = make_manifest("label-change", newer)
+    publisher = delta_publication.DeltaPublication(lambda _: [[json.dumps(old)]])
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("new", new))
+    monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
+    monkeypatch.setattr(publisher, "start_attempt", lambda *args: None)
+    captured = []
+    monkeypatch.setattr(publisher, "commit_publication",
+                        lambda attempt, prior, identity, manifest, report: captured.append(manifest))
+    publisher.rollback("old")
+    [manifest] = captured
+    assert ["Example B", "Compound B", "Reaction B"] in manifest["changes"]["added_associations"]
+    assert ["Example B", "Compound B", "Reaction C"] in manifest["changes"]["removed_associations"]
+    assert manifest["change_details"]
+    assert set(manifest["changes"]["source_changes"]) == set(publication.MARTS)
