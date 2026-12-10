@@ -1,11 +1,12 @@
 # Deploy to Databricks Free Edition from GitHub
 
 `databricks.yml` defines bundle targets and includes the resource YAML in
-`resources/`. Job tasks and Lakeflow source paths are versioned with their
-notebooks. GitHub Actions runs the repository tests on pull requests and on
+`resources/`. The five serverless Job tasks are versioned with their notebooks. GitHub Actions runs the repository tests on pull requests and on
 `main`. With deployment enabled, a successful `main` run validates the bundle,
 plans the changes, and applies that exact plan. The deployment uses serverless
-compute and does not start a job or pipeline run.
+compute. Deployment and job execution are separate actions.
+
+On December 9, 2026 (Central time), GitHub Actions validation succeeded and the deployment job was skipped. The `databricks-free` environment was absent in GitHub, and this audit's GitHub identity received HTTP 403 when reading the deployment variable. The corresponding Databricks changes were synced directly from `main`. Creating the GitHub environment and enabling Actions deployment require an identity with repository settings access.
 
 ## One-time setup
 
@@ -13,8 +14,7 @@ compute and does not start a job or pipeline run.
    user who owns the current deployment. The bundle state and workspace paths
    are scoped to that identity. Use the same identity in GitHub Actions.
 2. Check the existing resource ownership and run the adoption checks below.
-   Review the full plan before enabling CI, especially notebook paths, catalog
-   and schema, pipeline settings, and job schedules. Bind only resources that
+   Review the full plan before enabling CI, especially notebook paths, catalog, schema, and job schedules. Bind only resources that
    are not already managed under the intended target and workspace root.
 3. In GitHub, create the `databricks-free` environment and restrict deployments
    to `main`. Set environment variable `DATABRICKS_HOST` to the workspace URL
@@ -34,9 +34,7 @@ roll back a YAML or notebook change, revert its Git commit on `main` and
 inspect the resulting plan. To keep CI changes from affecting the workspace
 during maintenance, disable the repository deployment variable.
 
-The bundle deploys source files to its own workspace root. Databricks Git
-folders are independent checkouts. A jobs/pipelines deployment does not pull
-changes into those folders.
+The bundle deploys notebook source to its own workspace root. Databricks Git folders are independent checkouts and must be pulled separately. Pick the existing Workspace Gold Explorer draft in the Git folder for dashboard checks. Bundle sync excludes both dashboard definitions.
 
 
 ## Verify the existing DrugSafety360 deployment
@@ -46,6 +44,4 @@ CI reuses target `dev` and its existing workspace root. Run
 maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
-Then run `databricks bundle plan -t dev`. The deployed `dev` job runs daily at midnight America/Chicago. The
-project's scheduled unit is a job that polls the John Snow Labs Marketplace
-source and updates Delta tables through notebook tasks.
+Then run `databricks bundle plan -t dev`. The deployed `dev` job has an enabled daily midnight America/Chicago schedule that polls the Marketplace source and updates Delta tables through the five notebook tasks. On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)

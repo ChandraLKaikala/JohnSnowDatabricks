@@ -1,6 +1,6 @@
 # Existing Databricks Workspace Cleanup — Review-Only Plan
 
-This project's target is to preserve the existing **CareFlow360** and **Retail-AI** projects, and keep new **DrugSafety360** files isolated in a third folder. The requested "two folders" rule applies to **two existing projects**; it must not force this new project into an unrelated one.
+Keep DrugSafety360 isolated from CareFlow360 and Retail AI. The Databricks `DrugSafety360` Git folder holds the checkout. The `.bundle/drugsafety360_jsl/dev` directory holds deployed job files and state.
 
 ## Verified from read-only Unity Catalog inspection (2026-11-04)
 - Existing `workspace.careflow360*` and `workspace.retail_*` schemas are separate by naming/comment heuristics.
@@ -29,4 +29,4 @@ Open `src/00_workspace_readonly_audit.py` in Databricks. It uses the Workspace S
 - Databricks system catalogs, default sample catalogs, or active dashboards
 - Files referred to by an active scheduled job
 
-**Actual cleanup status:** NO workspace notebook/file moves or deletions have been performed via this repository or the connected Databricks tool. An authenticated workspace-files-capable action must first inspect dependencies, then execute a reviewed move plan.
+The inventory notebook is read-only. Live cleanup performed separately from this notebook retained the Gold Explorer draft, removed the extra Source Explorer draft, and preserved the Source Explorer definition as reference JSON in Git. See [the deployment guide](DEPLOYMENT_GUIDE.md#6-dashboard) for which dashboard to use.

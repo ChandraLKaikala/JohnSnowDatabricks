@@ -1,6 +1,6 @@
 # DrugSafety360 — Cell-by-Cell Notebook Walkthrough
 
-This guide follows the `# COMMAND ----------` boundaries in the six source notebooks under `src/`. Each numbered **code step** is a Python cell **preceded by a separate Markdown explanation cell**. Therefore, code step 1 is the *second physical notebook cell*, code step 2 is the fourth, and so on; the guide's numbers do **not** correspond to the full Databricks cell index. CI exercises these code cells with synthetic Spark data but cannot validate real Databricks permissions or Delta writes.
+This guide follows the `# COMMAND ----------` boundaries in the seven source notebooks under `src/`. Each numbered **code step** is a Python cell **preceded by a separate Markdown explanation cell**. Therefore, code step 1 is the *second physical notebook cell*, code step 2 is the fourth, and so on; the guide's numbers do **not** correspond to the full Databricks cell index. CI exercises these code cells with synthetic Spark data but cannot validate real Databricks permissions or Delta writes.
 
 ## Notebook 00_source_preflight.py — start here
 
@@ -70,12 +70,12 @@ This guide follows the `# COMMAND ----------` boundaries in the six source noteb
 ### Cell 4 — Ingest and validate
 - Validates all THREE source tables before writing. Missing/empty third-source data cannot cause a partial first/second-source refresh.
 - **No `df.cache()`** — Databricks serverless rejects cache/persist/unpersist (`CACHE_REQUIRES_NEWER_CLIENT_ON_SERVERLESS_GC`, SQLSTATE 0A000); the fixed notebook re-scans sources without caching (verified live 2026-11-05).
-- Rejects empty source tables before any workspace schema creation or snapshot write.
+- Uses `limit(1).count()` to reject empty source tables before schema creation or snapshot writes. During ingestion it still records an exact source row count for the poll.
 - Writes a new Delta **append** snapshot only when the multiset changes. Each write has `_snapshot_id`, `_captured_at`, `_source_table`, `_record_hash`.
 - On unchanged data, retains the previous Bronze snapshot and logs its REAL snapshot ID, not the string `unchanged`. Each three-source poll uses one unique `poll_run_id`.
 
 ### Cell 5 — Observability
-- Cell 4 appends `ingestion_log` only after all three source snapshot writes succeed; the log contains `poll_run_id`, source name, row count, actual active snapshot ID, changed flag, `poll_complete`, `status`, `error_message`, `job_run_id` and the check timestamp. If a poll FAILS (unreadable third source, source schema change, mid-loop write error), the failed poll is logged immediately with `poll_complete=false`, so partial polls are visible in the operational log instead of silent. No Spark cache/persist is used; source frames are simply re-scanned per action (serverless-compatible).
+- A successful poll appends `ingestion_log` after all three source checks and any required snapshot writes succeed. The log contains `poll_run_id`, source name, row count, actual active snapshot ID, changed flag, `poll_complete`, `status`, `error_message`, `job_run_id` and the check timestamp. If a poll FAILS (unreadable third source, source schema change, mid-loop write error), the failed poll is logged immediately with `poll_complete=false`, so partial polls are visible in the operational log instead of silent. No Spark cache/persist is used; source frames are simply re-scanned per action (serverless-compatible).
 - This is a low-cost basis for a freshness/operations report; it does **not** mean every change was immediately observed.
 
 ## Notebook 02_silver_standardize.py — Normalized Silver plus quarantine
@@ -148,6 +148,18 @@ This guide follows the `# COMMAND ----------` boundaries in the six source noteb
 - Raises `RuntimeError` if mandatory assertions fail so the scheduled Job is marked failed.
 - Review failures before rerunning; don't bypass failures just to produce green status.
 
+## Notebook 05_maintenance.py — Delta housekeeping
+
+### Cell 1 — Select the project tables
+- Validates the writable catalog and lists the 14 project-owned Bronze, Silver and Gold tables.
+
+### Cell 2 — Maintain each table
+- Runs `OPTIMIZE` and `VACUUM RETAIN 168 HOURS` after the quality gate. The two ops logs are outside this maintenance list.
+- Reports exact row counts only when the `report_row_counts` widget is enabled.
+
+### Cell 3 — Report the outcome
+- Prints the completed table count and fails the task if any expected table was missing.
+
 ## Suggested live demo order
 
 1. Read-only source preflight, show the three exact source tables.
@@ -157,6 +169,6 @@ This guide follows the `# COMMAND ----------` boundaries in the six source noteb
 5. Run Gold; show reference-product and frequency breakdowns.
 6. Run Quality; inspect the appended log.
 7. Re-run Bronze unchanged; confirm no new snapshot if source rows are identical.
-8. Show paused serverless Job, then demonstrate enabling scheduling *only if quotas, provider terms and runtime validation permit*.
+8. Show Maintenance and its output. Then show the deployed `dev` job's daily midnight America/Chicago schedule and distinguish manual and scheduled runs in the history.
 
 See `docs/DEPLOYMENT_GUIDE.md` for detailed commands and `docs/TROUBLESHOOTING.md` for failure modes.

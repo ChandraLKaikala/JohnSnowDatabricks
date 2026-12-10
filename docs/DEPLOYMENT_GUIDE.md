@@ -26,6 +26,7 @@ After verifying copying is permitted, run **one at a time**:
 2. `02_silver_standardize.py` → create `workspace.drugsafety360_silver`.
 3. `03_gold_analytics.py` → create `workspace.drugsafety360_gold`.
 4. `04_quality_gate.py` → append quality logs, fail on structural check violations.
+5. `05_maintenance.py` → optimize the project tables and vacuum obsolete files after the quality gate passes.
 
 Check `target_catalog` widget is `workspace`. Never set it to the provider's read-only Marketplace catalog.
 
@@ -38,7 +39,7 @@ Check `target_catalog` widget is `workspace`. Never set it to the provider's rea
 3. Open the **Deployments** pane; under Targets select **dev**.
 4. Click **Deploy**, inspect the validation and proposed resource changes, and confirm **Deploy**.
 5. Under **Bundle resources**, find the `drugsafety360_refresh` Job and click **Run** / the play control.
-6. Monitor all four tasks: Bronze → Silver → Gold → Quality. Verify real tables and quality logs before you enable its intentionally paused schedule.
+6. Monitor all five tasks in order: Bronze → Silver → Gold → Quality → Maintenance. Verify the tables and quality logs after the run.
 
 The bundle root uses the standard user-owned `/Workspace/Users/<user>/.bundle/drugsafety360_jsl/dev` path for **deployed artifacts**, separate from `/Workspace/Users/<user>/DrugSafety360` (Git checkout). Do not manually copy generated `.bundle` files into your Git folder.
 
@@ -50,9 +51,9 @@ From a **local clone** of the repository (not the Databricks browser SQL editor)
 - `databricks auth describe` — verify workspace and identity, never share tokens.
 - `databricks bundle validate -t dev` — validate configuration against the target workspace.
 - `databricks bundle deploy -t dev` — deploy code and Job.
-- `databricks bundle run drugsafety360_refresh -t dev` — run four dependent tasks.
+- `databricks bundle run drugsafety360_refresh -t dev` — run five dependent tasks.
 
-The schedule stays **PAUSED** until a clean end-to-end run is verified. This is intentional for Free Edition compute quotas and static/historical provider data.
+The `dev` target enables the daily midnight America/Chicago schedule. For a first-time isolated check that must stay paused, use the alternate `free` target after reviewing its plan. In the existing workspace, deploy to the adopted `dev` job to preserve its identity. Verify a scheduled run in Jobs & Pipelines independently of a successful manual run. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
 
 ## 5. Verify real tables; do not trust only the UI
 In Databricks SQL, run:
@@ -69,14 +70,14 @@ SELECT * FROM workspace.drugsafety360_ops.quality_check_log ORDER BY run_at DESC
 Re-run Bronze on unchanged data and confirm the poll log says `changed=false` and that Bronze snapshot count is unchanged. (Verified live 2026-11-05: 6 ingestion-log rows, 3 `changed=false`, exactly one snapshot per Bronze table.) Verify accepted + quarantined ADR rows reconcile with the **latest completed ingestion poll's committed ADR snapshot ID**, not an unlogged newer Bronze snapshot; source contents may change.
 
 ## 6. Dashboard
-The connected workspace's dashboard `DrugSafety360 — John Snow Labs Source Explorer` (id `01f1d8b32b0615ecb9c23695dd8149a4`) queries the **provider tables directly**, all visuals render, and it is published with embedded credentials. It is NOT a Gold-layer dashboard; a Gold-backed dashboard can now be added since Gold tables exist and pass quality checks.
+The connected workspace has one John Snow dashboard, the unpublished Gold Explorer draft. The seven datasets in `dashboards/gold_explorer.lvdash.json` query the seven `workspace.drugsafety360_gold` marts. Use the existing draft and check the dataset queries and visuals with the intended viewer's SQL warehouse access. [Gold Explorer draft](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3e1d8ee14bbb157e3c80cb0634b)
 
-Only after Gold tables exist and pass quality checks, create or edit an AI/BI dashboard whose queries reference `workspace.drugsafety360_gold` tables. Do not reuse a stale visualization expecting nonexistent tables.
+The Git folder provides the Gold draft. Bundle file sync excludes the dashboard definitions.
 
 ## 7. Rollback, retry and recovery
 - All three sources are checked before any Bronze writes. However, a later Delta failure can still leave some project-owned tables updated: there is no atomic transaction across Bronze, Silver and Gold. The quality gate checks latest poll lineage and aggregate reconciliations. Inspect the failure and logs before rerunning.
 - If source columns changed, update documented schema mapping and tests; do not force positional casts.
-- If permissions fail, obtain the minimum required catalog create/schema/table privileges; no credentials belong in GitHub.
+- If permissions fail, obtain the required catalog, schema, and table privileges. Keep credentials out of commits and logs.
 - If the job exhausts Free Edition quota, reduce schedule frequency, shut down unused resources, and use manual notebook runs.
 - Cleanup requires a *separate* reviewed inventory and dependencies. **Never drop CareFlow360, Retail-AI, Lakeflow-managed materialization objects, or the Marketplace source as part of this project.**
 
@@ -84,16 +85,8 @@ Only after Gold tables exist and pass quality checks, create or edit an AI/BI da
 CI checks Python syntax and configuration, and exercises notebook transformations using local PySpark with a simulated table writer. It does not run Databricks Delta/Unity Catalog writes, bundle deployment, permissions, quotas, or provider licensing checks. If a run fails, save the failing task name, error text and run ID (redact secrets/PII), then follow `docs/TROUBLESHOOTING.md`.
 
 
-## 9. Source dashboard verification and acceptance
+## 9. Optional Source Explorer reference
 
-The GitHub source-explorer dashboard was repaired to use supported queryLines datasets with real JSL source SQL and aligned widget query/encoding field names. It is a *source explorer*, not a Gold dashboard.
+The source explorer is preserved as `dashboards/jsl_source_explorer.json`. It queries the three provider tables directly. The plain JSON filename preserves the definition without registering another Workspace dashboard on Git pull.
 
-To verify real rendering in Databricks:
-1. Open the existing DrugSafety360 John Snow Labs Source Explorer draft in AI/BI Dashboards.
-2. Confirm all fourteen visualizations render rather than showing parse errors, missing selected fields or unsupported widgets.
-3. Check the SQL warehouse assigned to the dashboard and verify the viewer has permission to query all three source tables.
-4. Compare row count counters against read-only SQL reference values (64,482 ADR reference rows; 5,713 chemical annotations; 2,020 narrative labels as observed in November 2026).
-5. Review the displayed text for privacy and interpretation. Do not publish until viewer permissions and visualization rendering are confirmed.
-6. If Gold-backed dashboards are required, deploy the separate Bronze/Silver/Gold job first and build those dashboards only after the corresponding UC tables exist.
-
-A saved dashboard definition or passing static GitHub check is NOT proof of visual rendering or a deployed Medallion pipeline. See FULL_PROJECT_AUDIT.md.
+Before using the reference to recreate a preview, confirm the Marketplace terms, intended viewers' access to the source, and the dashboard's SQL warehouse permissions. Validate each chart and its interpretation before considering publication.

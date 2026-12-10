@@ -28,7 +28,7 @@ All sources are under `john_snow_labs_adverse_drug_and_product_reaction.drug_and
 | `is_clinical_trial_source` | `Is_Clinical_Trial` | Source Boolean flag |
 | `is_post_marketing_source` | `Is_Post_Marketing_Surveillance` | Source Boolean flag |
 
-Bronze metadata `_snapshot_id`, `_captured_at`, `_record_hash`, `_source_table` is project-generated. `source_record_hash` and `snapshot_at` are retained in Silver for provenance.
+Bronze metadata `_snapshot_id`, `_captured_at`, `_record_hash`, `_source_table` is project-generated. All Silver outputs retain `source_record_hash` and `source_snapshot_id` for provenance. The snapshot ID comes from the committed three-source poll manifest. The ADR outputs also retain `snapshot_at`.
 
 ## Chemical evidence Silver
 - `chemical_id`, `chemical_name` ← Chemical_Id/Name.
@@ -41,6 +41,11 @@ Bronze metadata `_snapshot_id`, `_captured_at`, `_record_hash`, `_source_table` 
 ## Narrative labels Silver
 - `unit_id`, `relation_type`, `relation_description`, `is_document_ambiguous`, `trusted_judgements`, `source_record_hash`.
 - `Remarks_by_Patient` is never selected into a Bronze snapshot. All free-text narrative fields are excluded from owned tables.
+
+## Operational tables
+
+- `workspace.drugsafety360_ops.ingestion_log` records the poll ID, source, active snapshot ID, row count, change status, completion flag and error context.
+- `workspace.drugsafety360_ops.quality_check_log` records the check name, observed value, result and run timestamp.
 
 ## Seven Gold tables
 1. `executive_metrics`: 1 row with counts, latest snapshot timestamp and computation timestamp.

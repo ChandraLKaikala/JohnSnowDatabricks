@@ -12,14 +12,15 @@ This document covers likely runtime failures without claiming all possible error
 | SQL schema changed | Provider added/renamed/removed columns | Compare preflight contract; map exact names and update tests |
 | Bronze reports unchanged | Snapshot multiset matches previous | Correct; review ingestion poll log and newest snapshot timestamp |
 | Silver table contains fewer ADR rows | Missing product/reaction placed in quarantine | Inspect quarantine and reconcile counts, do not silently drop |
-| Gold metrics out of sync | Interrupted/partial pipeline run | Run Bronze→Silver→Gold→Quality sequentially and verify |
-| Notebook schedule never runs | Schedule intentionally PAUSED | Validate one complete manual run before enabling |
+| Gold metrics out of sync | Interrupted/partial pipeline run | Run Bronze → Silver → Gold → Quality sequentially. Run Maintenance after the gate passes. |
+| Expected scheduled run is missing | The alternate `free` target stays paused, or the deployed trigger has yet to fire | Check the `dev` job's enabled midnight America/Chicago trigger. In Runs, verify a scheduled run separately from a manual success. |
+| GitHub validation passes but deployment is skipped | The deployment variable or GitHub environment is missing | Verify the deployment gate and environment with a repository admin. See [CI/CD setup](DATABRICKS_CI_CD.md). |
 | Quota exhausted | Free Edition limits | Lower frequency, avoid concurrency, monitor usage |
 | Misleading clinical chart | Counts interpreted as patient incidents | Rename metrics "reference rows" and warn users |
 | Patient remarks found in owned data | Privacy contract violated | Stop publication and investigate; do not commit/export sensitive data |
 
 ## Checks available before Databricks runtime
-- `python -m pip install pytest PyYAML`
+- `python -m pip install 'pytest>=8,<9' 'PyYAML>=6,<7' 'pyspark==3.5.3'`
 - `python -m pytest tests -q`
 - GitHub Actions also runs the real notebook Python transformations on synthetic PySpark DataFrames; `saveAsTable` is intercepted to simulate isolated owned-table writes. This **does not** verify Delta transaction or Unity Catalog behavior.
 
@@ -30,4 +31,4 @@ This document covers likely runtime failures without claiming all possible error
 - Quality log has passed checks.
 - Incremental-detection behavior is tested with an unchanged run.
 - Dashboard visuals open without SQL errors, and privacy controls are reviewed.
-- Scheduled job uses expected compute, permissions and pause mode.
+- The deployed job uses the expected compute, permissions, schedule and pause mode. Its run history identifies the trigger type.
