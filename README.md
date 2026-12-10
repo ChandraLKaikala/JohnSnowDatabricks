@@ -2,9 +2,11 @@
 
 A documented, reproducible **Databricks Free Edition-oriented** Medallion lakehouse project using **real John Snow Labs Marketplace data** in Unity Catalog. This repository contains **code and deployment definitions, not redistributed provider data**.
 
-> **Status (2026-11-05): DEPLOYED AND VALIDATED in the connected Databricks workspace.** The bundle's paused job `drugsafety360_refresh` (job_id 121764449857357) ran all four tasks end-to-end successfully; 16 Delta tables exist across four `workspace.drugsafety360_*` schemas; Bronze counts reconcile exactly with source (64,482 ADR reference / 5,713 chemical / 2,020 narrative rows, one snapshot each); 24/24 quality-gate checks passed; an unchanged-source re-run logged `changed=false` for all three sources (idempotent). The source-explorer AI/BI dashboard renders and is published. This GitHub repository is the SOURCE CODE release for that verified deployment.
+## Verified deployment
 
-> **Branch note:** this branch adds a Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) and a fifth, sequential maintenance task (`src/05_maintenance.py`). Those additions have **not yet been deployed or validated** in Databricks — bundle validate/deploy, a full job run including maintenance, and Gold dashboard rendering still need a live run (see the PR description).
+On December 9, 2026 (Central time), the connected workspace's `dev` job `drugsafety360_refresh` passed all five tasks in a manual run. The job's daily midnight America/Chicago schedule was enabled. Databricks had yet to record a scheduled run at the time of verification. [Databricks run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+
+The Workspace Gold Explorer is an unpublished draft. The optional Source Explorer is retained as reference JSON. GitHub Actions validates changes, and automated deployment requires the configuration in the [deployment runbook](docs/DATABRICKS_CI_CD.md).
 
 ## Dataset: exact installed source
 
@@ -24,7 +26,7 @@ These are **NOT a live adverse-event stream**, patient-level incidence, confirme
 
 Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.drugsafety360_bronze`; append-only snapshots, duplicate multiplicities retained) → Silver (`workspace.drugsafety360_silver`; trimmed fields, explicit quarantine, patient remarks excluded) → Gold (`workspace.drugsafety360_gold`; 7 summary marts) → Quality/operational logs (`workspace.drugsafety360_ops`) → optional AI/BI dashboard.
 
-A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The deployed `dev` job runs daily at midnight Central. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
+A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The deployed `dev` job has a daily midnight America/Chicago trigger. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
 
 The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
 
@@ -62,7 +64,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 3. **Before any write**, run `src/00_source_preflight.py`. Review the provider's Marketplace terms, especially whether downstream copying into owned Delta tables is permitted.
 4. **Preferred (no local CLI required):** open the Git folder in the Databricks **bundle editor** (it is recognized by root `databricks.yml`), choose the **Deployments** panel, select `dev`, click **Deploy** and confirm, then run the generated `drugsafety360_refresh` Job. The editor requires workspace-file support and serverless permissions; see `docs/DEPLOYMENT_GUIDE.md`.
 5. **Alternative CLI:** `databricks bundle validate -t dev`, `databricks bundle deploy -t dev`, `databricks bundle run drugsafety360_refresh -t dev`.
-6. Verify the actual tables exist and quality checks pass. Only then consider enabling the schedule. **Git-folder sync alone does not create tables, run notebooks, or deploy Jobs.**
+6. Verify the actual tables and quality logs after the first run. The `dev` target enables the schedule on deployment. Use the paused `free` target for an isolated first-time check when available. Git-folder sync updates the checkout. The bundle deploy step updates the Job and its files.
 7. Do not import this project into your CareFlow360 or Retail-AI directories. This is a **third independent project**.
 
 A manual alternative is to run the notebook sequence from the Git folder (Bronze, Silver, Gold, Quality, Maintenance). Manual notebook execution is not the same as deploying the Asset Bundle Job.
@@ -98,7 +100,7 @@ Silver reads the last completed three-source Bronze ingestion **manifest**, not 
 
 The earlier dashboard export used a broken dataset contract and unbound measure expressions. The reviewed source-dashboard JSON now uses SQL queryLines, a record_marker COUNT, and matching widget field bindings. The GitHub workflow tests these bindings. Refer to [FULL_PROJECT_AUDIT](docs/FULL_PROJECT_AUDIT.md) for verified findings and remaining risks.
 
-**Important:** the connected workspace now (2026-11-05) holds the verified live deployment: 4 schemas, 16 Delta tables, a successful four-task serverless Job run, 24/24 quality checks passed, and a proven idempotent unchanged-source re-run (`changed=false` × 3 with snapshot IDs reused, no duplicate rows). Do not interpret any of these counts as adverse-event incidence, patient risk, or causality.
+**Historical evidence (November 5, 2026):** The earlier four-task deployment produced 16 Delta tables across four schemas and passed 24 of 24 quality checks. An unchanged-source rerun logged `changed=false` for each source and reused its snapshot ID. See [the current verified deployment](#verified-deployment) for the five-task job.
 
 ## GitHub Actions deployment
 

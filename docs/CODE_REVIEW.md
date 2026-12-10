@@ -1,6 +1,6 @@
 # Code Review and Correctness Status — November 4, 2026
 
-**Scope:** \`ChandraLKaikala/JohnSnowDatabricks\`, the six notebook-source Python files, Databricks Asset Bundle YAML, docs and dashboard export.
+**Scope:** \`ChandraLKaikala/JohnSnowDatabricks\`, the six notebook-source Python files present at the time, Databricks Asset Bundle YAML, docs and dashboard export.
 
 This is an evidence-based technical review, **not** a claim of zero errors.
 
@@ -42,7 +42,7 @@ The test exercises actual PySpark transformations inside notebook source files, 
 
 To make this test work without Databricks Unity Catalog locally, it **replaces table writes with an in-memory mock**. This validates Spark transformations and written output schema/rows but **not** Delta ACID commit behavior, UC privileges, Databricks serverless execution, workflow parameters, Marketplace copying rights, or exported dashboard rendering.
 
-## Still unverified (do not claim this is deployed)
+## Open checks at the time of the November 4 review
 
 1. Marketplace provider terms permitting downstream copies.
 2. Ability of your specific Free Edition user to create \`workspace.drugsafety360_*\` schemas/tables.
@@ -58,7 +58,7 @@ To make this test work without Databricks Unity Catalog locally, it **replaces t
 
 The earlier CI did NOT test failures caused by an unreadable third source, nor did it reconcile all seven Gold marts. We corrected these gaps:
 
-- Validate and cache all three JSL source tables before any schema creation or snapshot writes. This prevents a predictable partial update if a later source is missing or empty.
+- Validate all three JSL source tables before schema creation or snapshot writes. Serverless testing later exposed unsupported DataFrame caching, and the live fix removed it. This prevents a predictable partial update if a later source is missing or empty.
 - Use a single `poll_run_id` for three source logs and record the actual active snapshot ID, including unchanged runs.
 - The quality gate now compares Bronze-to-Silver row totals, completed-poll IDs against latest Bronze snapshots, and all seven Gold marts against Silver totals.
 - Synthetic PySpark CI injects an unreadable third source after adding a source row and verifies no Bronze/log writes; it also truncates a Gold mart and requires an explicit logged quality failure.
@@ -89,7 +89,7 @@ The corrected version-controlled dashboard:
 - Has fourteen visuals using inline COUNT / COUNT DISTINCT and matching query-field/encoding names.
 - Has an independent dashboard contract test and GitHub CI checks.
 
-This is NOT evidence that all charts render in the actual Databricks dashboard. API save/read-back is a metadata check. Running a source SELECT in Genie checks SQL access, not visual rendering. Existing Unity Catalog contains no DrugSafety360 Bronze/Silver/Gold/ops schemas; deployment and actual Delta writes remain untested.
+At this November 4 review, API save and read-back established metadata checks and the source SELECT established query access. Visual rendering and the deployed Delta writes were still pending.
 
 See FULL_PROJECT_AUDIT.md for the comprehensive audit and blockers.
 
@@ -99,7 +99,7 @@ The November 4 caveats above were written before deployment. Verified in this wo
 
 - The Free Edition user CAN create `workspace.drugsafety360_*` schemas/tables: 4 schemas, 16 Delta tables exist.
 - Serverless job `drugsafety360_refresh` (bronze → silver → gold → quality) ran end-to-end; the quality gate passed and tier counts reconcile (64,482 ADR / 5,713 chemical / 2,020 narrative reference rows).
-- The published source-explorer dashboard renders and is published.
+- At that point the published Source Explorer rendered in the connected workspace.
 
 Remaining honest limits: writes are one Delta table per task, so multi-table ACID atomicity across the four tasks is still NOT guaranteed (partial runs are surfaced by the checks below, never atomic); Marketplace downstream-copy rights remain unconfirmed.
 
@@ -144,3 +144,12 @@ Additional round-2 verification notes:
 - **Dashboard drift resolved by verification, not by committing the export.** The live dashboard export was compared semantically (sorted-key JSON) against the tracked `dashboards/jsl_source_explorer.json`: identical except one `uiSettings` key (viewer theme/apply-mode state, not content). The tracked file remains canonical; re-committing per-viewer UI state would create permanent churn. Any future CONTENT change must update the tracked file.
 - **MedDRA type change now fully documented.** ARCHITECTURE and DATA_DICTIONARY previously still described `MedDRA_PT_Code`/`MedDRA_SOC_Code` as `int`; both now document the STRING cast in Silver (identifier, not arithmetic) consistent with the deployed schema, the Gold marts (which aggregate distinct code VALUES) and the dashboard (verified rendering after the round-1 change).
 - **Parallel CI fix merged.** Commit 02b0ca0 (synthetic-runtime `conf` exposure + focused-test poll-count corrections) was pulled and merged; the single conflicting comment hunk was resolved to the more explanatory wording with identical assertions, and the early-failure log expectations were layered on top.
+
+## Current deployment check — December 9, 2026 (Central time)
+
+- The existing `dev` job passed all five tasks in a manual run, including Maintenance. The daily midnight America/Chicago schedule was enabled. Scheduled execution still required a separately recorded scheduled run.
+- The Gold Explorer draft is the remaining John Snow workspace dashboard. The optional Source Explorer definition is reference JSON in Git.
+- Bronze now uses a bounded nonempty preflight before writes and retains the exact per-source row counts in the poll audit.
+- GitHub Actions validation ran. The deployment phase was skipped in the observed workflow.
+
+See [the current deployment evidence](../README.md#verified-deployment) and [the CI/CD runbook](DATABRICKS_CI_CD.md).

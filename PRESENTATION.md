@@ -44,7 +44,7 @@ Gold    —  7 analytical marts
            ↓ quality gate, operations log
 AI/BI dashboard (after Gold validation)
 ```
-Presenter note: Four dependent tasks run serially; schedule paused initially.
+Presenter note: Five tasks run in sequence. Maintenance follows the quality gate.
 
 ---
 
@@ -89,11 +89,11 @@ Presenter note: Every count is a reference/annotation count, not patient cases o
 ---
 
 ## Slide 9 — Orchestration and observability
-- Bronze → Silver → Gold → Quality in a single four-task Job.
+- Bronze → Silver → Gold → Quality → Maintenance in one serverless Job.
 - Max concurrent runs 1; tasks sequential.
 - Poll log records changed/unchanged source and row count.
 - Quality gate writes timestamped checks and fails the job on required regressions.
-- Default daily schedule PAUSED.
+- The deployed `dev` schedule is enabled daily at midnight America/Chicago. The alternate `free` target stays paused.
 Presenter note: Show `resources/job.yml`, then the Job after deployment.
 
 ---
@@ -118,10 +118,10 @@ Presenter note: "Free Edition-compatible design" is not a guarantee all features
 
 ## Slide 12 — Verification and status
 - Source catalog exists; three source table schemas and counts were inspected.
-- Repository stores runnable notebooks, documentation, tests, and a paused Job definition.
-- Static code checks are not Spark integration tests.
-- Gold tables and schedule become real **only after bundle deployment and successful execution**.
-Presenter note: Make this status distinction explicit; do not call it deployed if it isn't.
+- Repository stores notebooks, documentation, tests, and the Job definition.
+- CI checks source contracts and runs PySpark on synthetic data.
+- The December 9 manual run passed all five deployed tasks. The Gold Explorer is a Workspace draft.
+Presenter note: Mark the manual run as verified and check the Runs page separately for a scheduled result. [Current deployment evidence](README.md#verified-deployment)
 
 ---
 
@@ -133,7 +133,7 @@ Presenter note: Make this status distinction explicit; do not call it deployed i
 5. Run Silver, view quarantine.
 6. Run Gold, view reference association breakdown.
 7. Run Quality and inspect run log.
-8. Show Gold-based dashboard only if actual Gold data exist.
+8. Show the existing Gold Explorer draft and its seven Gold-backed datasets.
 
 ---
 
@@ -143,7 +143,7 @@ Presenter note: Make this status distinction explicit; do not call it deployed i
 - Data freshness SLO relative to provider publish timestamps, if exposed.
 - Stronger clinical terminology checks using licensed mappings.
 - Approved restricted-access analyst dashboards and external validation.
-- CI/CD deployment through authenticated runner with review gates.
+- Enable the configured GitHub Actions deployment job with the required GitHub environment and credentials.
 
 ---
 

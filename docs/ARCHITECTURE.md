@@ -18,7 +18,7 @@ The business goal is **product-label and text-annotation exploration**. It is **
 
 ```text
 John Snow Labs Marketplace (read-only Unity Catalog)
-     |    [full snapshot; provider licensing reviewed]
+     |    [full snapshot; review provider license before replication]
      v
 workspace.drugsafety360_bronze
      |-- adr_reference_snapshots
@@ -46,7 +46,7 @@ workspace.drugsafety360_ops.quality_check_log
      +--> Maintenance: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on all Bronze/Silver/Gold tables
 ```
 
-The published Databricks dashboard **DrugSafety360 — John Snow Labs Source Explorer** (no longer titled “[Medallion Pending]”) reads the **source tables directly** as a source-explorer preview. Update 2026-11-05: the medallion pipeline IS deployed in this workspace — job `drugsafety360_refresh` (serverless, 4 sequential tasks) maintains 16 Delta tables across `workspace.drugsafety360_bronze/silver/gold/ops`. A Gold-layer dashboard is now added in this branch as `dashboards/gold_explorer.lvdash.json` (SQL queryLines over the 7 Gold marts only, 6 visual widgets); it has **not yet been imported or rendered** in Databricks, so do not claim it is published.
+The connected workspace has a Gold Explorer draft based on `dashboards/gold_explorer.lvdash.json`. Its seven datasets query the seven Gold marts. The optional Source Explorer definition lives in `dashboards/jsl_source_explorer.json` as a reference. See [the deployment guide](DEPLOYMENT_GUIDE.md#6-dashboard) for the independent checks required before publication.
 
 ## Bronze semantics
 A source table is not a Kafka topic. There is no dependable event ID in the verified schema. A full snapshot can at best detect that the *multiset* of current source records changed. For each source:
@@ -55,7 +55,7 @@ A source table is not a Kafka topic. There is no dependable event ID in the veri
 3. Group hashes and compare their multiplicities against the newest captured snapshot.
 4. If unchanged, do not append another Bronze copy.
 5. If changed, write a new snapshot with ID, capture timestamp, source name and hash.
-6. Validate/cache ALL three provider tables before attempting the first write, including the normally last narrative source.
+6. Validate the schema and read at most one result row per source before the first write. Recheck the exact row count during ingestion for the audit log. This path uses no DataFrame caching on serverless compute.
 7. Log a unique poll run ID and the actual active source snapshot ID even when unchanged; this enables lineage checks. Multi-table writes still are not atomic.
 
 This design is **idempotent for unchanged source** in sequential runs. It is not transactional across all three sources; concurrent writers should be disabled. Full snapshot polling is finite-cost but not strictly incremental.
@@ -79,7 +79,7 @@ Silver current tables use the **last completed three-source ingestion poll's man
 No treatment suggestions, safety conclusions, side-effect probabilities, patient-level risks or diagnosis predictions are generated.
 
 ## Orchestration and \"real-time\"
-A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on the 14 Bronze/Silver/Gold tables, `max_retries: 0`, after the quality gate). Default daily 03:00 UTC schedule is PAUSED. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
+A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on the 14 Bronze/Silver/Gold tables, `max_retries: 0`, after the quality gate). The `dev` bundle target enables a daily midnight America/Chicago trigger. The alternate `free` target inherits the paused job schedule. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
 
 For Free Edition keep costs bounded: one job run at once, no simultaneous tasks, inspect compute quota, adjust recurrence downwards for static data, and turn off idle resources. Feature availability and quota can vary; confirm in your workspace.
 
@@ -106,4 +106,4 @@ For Free Edition keep costs bounded: one job run at once, no simultaneous tasks,
 The project contains a **read-only audit** notebook for user-home workspace folders. An earlier Unity Catalog scan found CareFlow360 and Retail-AI tables separated by schema. Folder placement cannot be inferred from table schema. Avoid manually deleting Lakeflow-managed `__materialization_*` tables; a \"LEGACY\" label is not a verified deletion plan.
 
 ## Failure handling and recovery
-Every write targets isolated DrugSafety360 tables. If an ingestion task fails, the next run can compare the previous successfully committed snapshot; partial multi-source snapshot writes may exist, so inspect logs. If a Gold table is invalid, rerun Silver then Gold after correcting source issues. Save backups/checkpoints before any manual destructive changes. On first deployment, run notebooks with schedule paused and verify each stage before enabling automation.
+Every write targets isolated DrugSafety360 tables. If an ingestion task fails, the next run can compare the previous successfully committed snapshot; partial multi-source snapshot writes may exist, so inspect logs. If a Gold table is invalid, rerun Silver then Gold after correcting source issues. Save backups/checkpoints before any manual destructive changes. On first deployment, verify each stage in a manual run. For an isolated deployment that must start paused, use the `free` target after checking the plan and workspace for an existing job.
