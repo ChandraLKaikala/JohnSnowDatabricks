@@ -78,20 +78,35 @@ def verify_published_release(warehouse_id, release_id):
         "format": "JSON_ARRAY",
     })
     state = response.get("status", {}).get("state")
-    while state in {"PENDING", "RUNNING"}:
-        statement_id = response.get("statement_id", "")
-        if not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
-            raise RuntimeError("Databricks did not return a valid verification statement ID.")
-        endpoint = f"{STATEMENTS}/{statement_id}"
-        if time.monotonic() >= deadline:
-            cli_api("post", f"{endpoint}/cancel", {})
-            raise RuntimeError("Timed out verifying the synthetic release.")
-        time.sleep(2)
-        response = cli_api("get", endpoint)
-        state = response.get("status", {}).get("state")
+    pending = {"PENDING", "RUNNING"}
+    statement_id = response.get("statement_id")
+    try:
+        while state in pending:
+            if not isinstance(statement_id, str) or not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+                raise RuntimeError("Databricks did not return a valid verification statement ID.")
+            endpoint = f"{STATEMENTS}/{statement_id}"
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Timed out verifying the synthetic release.")
+            time.sleep(min(2, max(0, deadline-time.monotonic())))
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Timed out verifying the synthetic release.")
+            response = cli_api("get", endpoint)
+            if response.get("statement_id", statement_id) != statement_id:
+                raise RuntimeError("Verification statement identity changed.")
+            state = response.get("status", {}).get("state")
+    except Exception:
+        if state in pending and isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+            try:
+                cli_api("post", f"{STATEMENTS}/{statement_id}/cancel", {})
+            except Exception:
+                pass
+        raise
     if state != "SUCCEEDED":
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
-    rows = response.get("result", {}).get("data_array", [])
+    result = response.get("result") or {}
+    if (response.get("manifest") or {}).get("truncated") or result.get("next_chunk_index") is not None:
+        raise RuntimeError("Synthetic release verification result is incomplete.")
+    rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")
     if any(not (type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal())
