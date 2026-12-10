@@ -25,6 +25,21 @@ The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnS
    deployment. To deploy automatically on subsequent pushes to `main`, set
    the repository Actions variable `DATABRICKS_DEPLOY_ENABLED` to `true`.
 
+## Free Edition and release checks
+
+The workflow checks reachable Git history and the checkout for credentials
+with a checksum-pinned scanner. Credential values, findings, and reports
+stay out of GitHub Actions logs and artifacts. A detected match stops the
+workflow for local redacted review. The dependency audit checks the resolved
+test packages against public advisories.
+
+The notebook contract tests reject classic Spark access, unsupported
+streaming and caching calls, DBFS root dependencies, retention safety
+bypasses, and additional SQL warehouse creation. Reported driver collections
+and cross joins need a code review of their actual input bounds. An
+authenticated preview checks environment dependencies, protected resource
+bindings, and live bundle plan actions using the deployed target.
+
 ## Plan and recovery
 
 Run the workflow on `main` with **operation** set to `plan` for an
