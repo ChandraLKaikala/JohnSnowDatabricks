@@ -1,0 +1,178 @@
+"""Stage typed DrugSafety360 Gold marts and activate one validated release."""
+
+import json
+import re
+from uuid import uuid4
+
+from pyspark.sql import functions as F
+
+GOLD_MARTS = {
+    "adr_reference": (
+        "executive_metrics", "product_reference_summary", "product_reaction_associations",
+        "frequency_mix", "source_flags_mix",
+    ),
+    "chemical_annotations": ("chemical_evidence_summary",),
+    "narrative_labels": ("narrative_label_summary",),
+}
+MART_NAMES = frozenset(name for marts in GOLD_MARTS.values() for name in marts)
+GENERATION_FIELD = "_publication_generation_id"
+MANIFEST = "publication_manifest"
+
+
+def generation_table(gold, mart):
+    if mart not in MART_NAMES:
+        raise ValueError("Unknown DrugSafety360 Gold mart.")
+    return f"{gold}.{mart}_generations"
+
+
+def parse_manifest(row):
+    generations = json.loads(row["generations"])
+    if set(generations) != MART_NAMES or any(
+        not isinstance(value, str) or not re.fullmatch("[0-9a-f]{32}", value)
+        for value in generations.values()
+    ):
+        raise RuntimeError("Gold publication manifest has an invalid generation map.")
+    return {"release_id": row["release_id"], "sequence": row["sequence"],
+            "generations": generations, "poll_id": row["poll_id"]}
+
+
+def read_head(spark, gold, release_id=None):
+    table = f"{gold}.{MANIFEST}"
+    if not spark.catalog.tableExists(table):
+        return None
+    state = spark.table(table)
+    selection = (
+        (F.col("kind") == "active") & (F.col("id") == "slot") if release_id is None
+        else (F.col("kind") == "release") & (F.col("id") == release_id)
+    )
+    rows = state.where(selection).limit(2).collect()
+    if len(rows) > 1:
+        raise RuntimeError("Gold publication control has conflicting records.")
+    return parse_manifest(rows[0]) if rows else None
+
+
+def build_gold_plan(spark, gold, affected_sources):
+    head = read_head(spark, gold)
+    previous = head["generations"] if head else {}
+    affected = set(affected_sources)
+    for source, marts in GOLD_MARTS.items():
+        if any(mart not in previous or not spark.catalog.tableExists(generation_table(gold, mart))
+               for mart in marts):
+            affected.add(source)
+    generation = uuid4().hex
+    return {
+        "gold": [source for source in GOLD_MARTS if source in affected],
+        "gold_expected_head": head["release_id"] if head else None,
+        "gold_expected_sequence": head["sequence"] if head else 0,
+        "gold_release_id": generation,
+        "gold_generations": {
+            mart: generation if source in affected else previous[mart]
+            for source, marts in GOLD_MARTS.items() for mart in marts
+        },
+    }
+
+
+def stage_mart(spark, gold, plan, mart, frame):
+    generation = plan["gold_generations"][mart]
+    if generation != plan["gold_release_id"]:
+        raise RuntimeError("Attempted to rewrite a previously published Gold generation.")
+    # One idempotent Delta transaction per immutable mart generation.
+    # A restarted Gold task cannot append a second copy or overwrite rows.
+    (frame.withColumn(GENERATION_FIELD, F.lit(generation))
+     .write.format("delta").mode("append")
+     .option("txnAppId", f"drugsafety360:{mart}:{generation}").option("txnVersion", 0)
+     .saveAsTable(generation_table(gold, mart)))
+
+
+def read_generation(spark, gold, mart, generation):
+    return (spark.table(generation_table(gold, mart))
+            .where(F.col(GENERATION_FIELD) == generation).drop(GENERATION_FIELD))
+
+
+def candidate_mart(spark, gold, plan, mart):
+    return read_generation(spark, gold, mart, plan["gold_generations"][mart])
+
+
+def published_mart(spark, gold, mart, release_id):
+    """Read the release ID pinned by a caller across multiple mart queries."""
+    manifest = read_head(spark, gold, release_id)
+    if not manifest:
+        raise RuntimeError("The requested DrugSafety360 Gold release does not exist.")
+    return read_generation(spark, gold, mart, manifest["generations"][mart])
+
+
+def sql_text(value):
+    if value is None:
+        return "CAST(NULL AS STRING)"
+    return f"decode(unhex('{value.encode().hex()}'), 'UTF-8')"
+
+
+def atomic_merge(spark, gold, plan):
+    table = f"{gold}.{MANIFEST}"
+    spark.sql(f"""
+        CREATE TABLE IF NOT EXISTS {table} (
+            kind STRING NOT NULL, id STRING NOT NULL, release_id STRING NOT NULL,
+            sequence BIGINT NOT NULL, generations STRING NOT NULL,
+            poll_id STRING NOT NULL, published_at TIMESTAMP NOT NULL
+        ) USING DELTA TBLPROPERTIES ('delta.isolationLevel' = 'Serializable')
+    """).collect()
+    target = plan["gold_release_id"]
+    generations = json.dumps(plan["gold_generations"], sort_keys=True)
+    sequence = plan["gold_expected_sequence"] + 1
+    latest = sql_text(plan["gold_expected_head"])
+    poll = sql_text(plan["poll_id"])
+    common = (f"{sql_text(target)} AS release_id, {sequence} AS sequence, "
+              f"{sql_text(generations)} AS generations, {poll} AS poll_id")
+    # Delta optimistic concurrency protects the table, and the source
+    # predicate rejects candidates validated against an outdated pointer.
+    [result] = spark.sql(f"""
+        MERGE INTO {table} AS target
+        USING (
+            SELECT candidate.* FROM (
+                SELECT 'active' AS kind, 'slot' AS id, {common}
+                UNION ALL
+                SELECT 'release' AS kind, {sql_text(target)} AS id, {common}
+            ) AS candidate
+            WHERE (
+                SELECT count(*) FROM {table}
+                WHERE kind='active' AND id='slot'
+            ) = {int(plan["gold_expected_head"] is not None)}
+            AND (
+                {latest} IS NULL OR EXISTS (
+                    SELECT 1 FROM {table} WHERE kind='active' AND id='slot'
+                      AND release_id={latest} AND sequence={sequence - 1}
+                )
+            )
+        ) AS entry
+        ON target.kind=entry.kind AND target.id=entry.id
+        WHEN MATCHED AND entry.kind='active' THEN UPDATE SET
+            release_id=entry.release_id, sequence=entry.sequence,
+            generations=entry.generations, poll_id=entry.poll_id,
+            published_at=current_timestamp()
+        WHEN NOT MATCHED THEN INSERT (
+            kind, id, release_id, sequence, generations, poll_id, published_at
+        ) VALUES (
+            entry.kind, entry.id, entry.release_id, entry.sequence,
+            entry.generations, entry.poll_id, current_timestamp()
+        )
+    """).collect()
+    if int(result[0]) != 2:
+        raise RuntimeError("Gold publication was superseded. Replan from the active release.")
+
+
+def activate_validated(spark, gold, plan):
+    if not plan["gold"]:
+        return
+    after = plan["gold_release_id"]
+    existing = read_head(spark, gold, after)
+    if not existing:
+        try:
+            atomic_merge(spark, gold, plan)
+        except Exception:
+            committed = read_head(spark, gold, after)
+            if not committed:
+                raise
+        existing = read_head(spark, gold, after)
+    if (not existing or existing["poll_id"] != plan["poll_id"]
+            or existing["generations"] != plan["gold_generations"]):
+        raise RuntimeError("The Gold publication receipt does not match the validated plan.")

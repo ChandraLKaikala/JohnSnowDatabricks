@@ -9,6 +9,7 @@
 import re
 from pyspark.sql import functions as F
 from refresh_state import started_plan
+from gold_publication import stage_mart
 
 from marketplace_authorization import require_marketplace_authorization
 
@@ -38,13 +39,12 @@ if plan["gold"]:
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {GOLD}")
 
 def publish(df, name):
-    (df.write.format("delta").mode("overwrite")
-     .option("overwriteSchema", "true").saveAsTable(f"{GOLD}.{name}"))
+    stage_mart(spark, GOLD, plan, name, df)
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC **Cell 2:** Publish executive reference metrics, product summaries and product/reaction associations. Counting a reference row is **not** estimating adverse-event incidence.
+# MAGIC **Cell 2:** Stage executive reference metrics, product summaries and product/reaction associations. Counting a reference row is **not** estimating adverse-event incidence.
 
 # COMMAND ----------
 
@@ -115,4 +115,4 @@ if "narrative_labels" in plan["gold"]:
             .agg(F.count("*").alias("annotation_rows")),
         "narrative_label_summary"
     )
-print(f"Gold refresh complete for sources: {plan['gold']}")
+print(f"Gold candidate staging complete for sources: {plan['gold']}")

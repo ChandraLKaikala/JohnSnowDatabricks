@@ -4,37 +4,39 @@ import json
 
 from pyspark.sql import functions as F
 
+from gold_publication import build_gold_plan
+
 SILVER_MARTS = {
     "adr_reference": ("adr_reference_current", "adr_reference_quarantine"),
     "chemical_annotations": ("chemical_evidence_current",),
     "narrative_labels": ("narrative_labels_current",),
 }
-GOLD_MARTS = {
-    "adr_reference": (
-        "executive_metrics", "product_reference_summary", "product_reaction_associations",
-        "frequency_mix", "source_flags_mix",
-    ),
-    "chemical_annotations": ("chemical_evidence_summary",),
-    "narrative_labels": ("narrative_label_summary",),
-}
 # CI verifies each transformation's AST fingerprint against these identifiers.
 TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749c2849e90e5746e528daf7002ac385a2245d',
-                   'gold': '552e32ba9950588635ed74181922b8a21fe6bc0191ae491590f62ced414f2b8b'},
+                   'gold': '9a21f786634ce0a0f977d771b233031db6ee48f0ee022606f76565d6fab8ac5d'},
  'chemical_annotations': {'silver': '319dfb410c0675aa25e6bc368642f3c0551c149fd7d8c8e3099ef4defac52a3f',
-                          'gold': 'bc6e80bd76b807102115aec90eb9f0f052446cc63ff65b499d916ba78df918cc'},
+                          'gold': '7cbcee3fdd0a0cda4beb9d0196b5c7f3233961f91e4513c1043ea421b2d4b010'},
  'narrative_labels': {'silver': '2dfb3a85ab3c113be168d77b25a71963f10659351a188f77440a28fe7ddaddaa',
-                      'gold': 'fdc3c4a9c0da0e705c5bc51c0a83934bbbccad4f60d2376e2881d422390056d4'}}
+                      'gold': '3c238b3a3800bfa1535913e57365babdd848190587a5e4713c8704e6fe2faa53'}}
 
 
 def latest_state(spark, ops):
     name = f"{ops}.refresh_state"
     if not spark.catalog.tableExists(name):
         return None
-    row = (spark.table(name)
-           .orderBy(F.desc("observed_at"), F.desc("status"), F.desc("poll_id"))
-           .first())
-    if row is None:
+    state = spark.table(name)
+    legacy_order = [F.desc("observed_at"), F.desc("status"), F.desc("poll_id")]
+    if "event_sequence" not in state.columns:
+        row = state.orderBy(*legacy_order).first()
+        return (row["status"], json.loads(row["plan"])) if row else None
+
+    latest = state.orderBy(F.desc_nulls_last("event_sequence"), *legacy_order).limit(2).collect()
+    if not latest:
         return None
+    row = latest[0]
+    if (len(latest) == 2 and row["event_sequence"] is not None
+            and latest[1]["event_sequence"] == row["event_sequence"]):
+        raise RuntimeError("Conflicting DrugSafety360 refresh-state sequences.")
     return row["status"], json.loads(row["plan"])
 
 
@@ -47,21 +49,28 @@ def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior):
         source_changed = previous.get("snapshots", {}).get(source) != snapshot
         silver_missing = any(not spark.catalog.tableExists(f"{catalog}.drugsafety360_silver.{mart}")
                              for mart in SILVER_MARTS[source])
-        gold_missing = any(not spark.catalog.tableExists(f"{catalog}.drugsafety360_gold.{mart}")
-                           for mart in GOLD_MARTS[source])
         if source_changed or silver_missing or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]:
             plan["silver"].append(source)
-        if source in plan["silver"] or gold_missing or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
+        if source in plan["silver"] or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
             plan["gold"].append(source)
+    plan.update(build_gold_plan(spark, f"{catalog}.drugsafety360_gold", plan["gold"]))
     return plan
 
 
 def record_state(spark, ops, status, plan):
+    table = f"{ops}.refresh_state"
+    sequence = 1
+    if spark.catalog.tableExists(table):
+        history = spark.table(table)
+        if "event_sequence" in history.columns:
+            sequence += history.agg(F.max("event_sequence")).first()[0] or 0
     event = spark.createDataFrame(
-        [(plan["poll_id"], status, json.dumps(plan, sort_keys=True))],
-        "poll_id string, status string, plan string",
+        [(plan["poll_id"], status, json.dumps(plan, sort_keys=True), sequence)],
+        "poll_id string, status string, plan string, event_sequence long",
     ).withColumn("observed_at", F.current_timestamp())
-    (event.write.format("delta").mode("append").saveAsTable(f"{ops}.refresh_state"))
+    # Databricks Jobs serializes the project writer; existing records can
+    # migrate in place, keeping timestamps only as a legacy fallback.
+    (event.write.format("delta").mode("append").option("mergeSchema", "true").saveAsTable(table))
 
 
 def started_plan(spark, ops):
