@@ -1,10 +1,11 @@
 """Refresh plans for the single-writer DrugSafety360 notebook job."""
 
 import json
+import re
 
 from pyspark.sql import functions as F
 
-from gold_publication import build_gold_plan
+from gold_publication import GOLD_MARTS, MART_NAMES, build_gold_plan
 
 SILVER_MARTS = {
     "adr_reference": ("adr_reference_current", "adr_reference_quarantine"),
@@ -55,7 +56,42 @@ def latest_state(spark, ops):
     return parse_state(row)
 
 
+def validate_snapshot_set(snapshot_ids):
+    if (not isinstance(snapshot_ids, dict) or set(snapshot_ids) != set(SILVER_MARTS)
+            or any(not isinstance(value, str) or not value.strip() for value in snapshot_ids.values())):
+        raise RuntimeError("Refresh plan requires an exact nonempty three-source snapshot set.")
+
+
+def validate_plan_membership(plan):
+    validate_snapshot_set(plan.get("snapshots"))
+    for layer in ("silver", "gold"):
+        selected = plan.get(layer)
+        if (not isinstance(selected, list)
+                or any(not isinstance(source, str) or source not in SILVER_MARTS for source in selected)
+                or len(set(selected)) != len(selected)):
+            raise RuntimeError(f"Invalid refresh plan {layer} source membership.")
+    if not set(plan["silver"]) <= set(plan["gold"]):
+        raise RuntimeError("Every refreshed Silver source must also refresh its Gold marts.")
+    generations = plan.get("gold_generations")
+    release_id = plan.get("gold_release_id")
+    expected_head = plan.get("gold_expected_head")
+    sequence = plan.get("gold_expected_sequence")
+    def valid_id(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value) is not None
+    if (not isinstance(generations, dict) or set(generations) != MART_NAMES
+            or not valid_id(release_id) or any(not valid_id(value) for value in generations.values())
+            or type(sequence) is not int or sequence < 0
+            or (sequence == 0 and expected_head is not None)
+            or (sequence > 0 and not valid_id(expected_head))):
+        raise RuntimeError("Invalid refresh plan Gold generation or expected-head identity.")
+    for source, marts in GOLD_MARTS.items():
+        if any((generations[mart] == release_id) != (source in plan["gold"]) for mart in marts):
+            raise RuntimeError("Refresh plan generation membership does not match selected Gold sources.")
+    return plan
+
+
 def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior):
+    validate_snapshot_set(snapshot_ids)
     previous = prior[1] if prior and prior[0] == "succeeded" else {}
     plan = {"poll_id": poll_id, "snapshots": snapshot_ids, "versions": TRANSFORM_VERSIONS,
             "silver": [], "gold": []}
@@ -69,7 +105,7 @@ def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior):
         if source in plan["silver"] or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
             plan["gold"].append(source)
     plan.update(build_gold_plan(spark, f"{catalog}.drugsafety360_gold", plan["gold"]))
-    return plan
+    return validate_plan_membership(plan)
 
 
 def record_state(spark, ops, status, plan):
@@ -100,7 +136,7 @@ def verify_transform_versions(plan):
         raise RuntimeError(
             "Transformation versions changed after Silver planning. Rerun Silver before Gold and quality."
         )
-    return plan
+    return validate_plan_membership(plan)
 
 
 def plan_for_quality(spark, ops, poll_id):
