@@ -7,7 +7,7 @@ applies that exact plan after the tests pass. Deployments triggered by pushes
 to `main` require a separate repository opt-in. The deployment uses serverless
 compute. Deployment and job execution are separate actions.
 
-The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. Live Marketplace processing is paused pending documented authorization.
+The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. The workspace owner subsequently directed restoration of the existing `dev` schedule while the provider’s written response is pending.
 
 ## One-time setup
 
@@ -54,4 +54,4 @@ CI reuses target `dev` and its existing workspace root. Run
 maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
-Then run `databricks bundle plan -t dev`. The deployed `dev` schedule remains paused at daily midnight America/Chicago pending documented authorization. Deployment and synthetic CI are available while Marketplace execution is disabled. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Once re-enabled, check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+Then run `databricks bundle plan -t dev`. The adopted `dev` schedule runs daily at midnight America/Chicago under the workspace owner’s direction. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)

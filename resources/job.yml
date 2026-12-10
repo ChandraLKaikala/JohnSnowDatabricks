@@ -2,7 +2,7 @@ resources:
   jobs:
     drugsafety360_refresh:
       name: drugsafety360_refresh
-      description: "Historical source-change polling. Paused pending confirmation of Marketplace data-use rights."
+      description: "Historical source-change polling for private DrugSafety360 reference analytics."
       max_concurrent_runs: 1
       queue:
         enabled: true
