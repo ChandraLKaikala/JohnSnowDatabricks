@@ -83,6 +83,22 @@ A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze 
 
 For Free Edition keep costs bounded: one job run at once, no simultaneous tasks, inspect compute quota, adjust recurrence downwards for static data, and turn off idle resources. Feature availability and quota can vary; confirm in your workspace.
 
+## Bronze snapshot stability
+
+Bronze only compares against snapshot IDs in the latest complete three-source
+poll. The first poll following a legacy deployment records the allowlisted
+column names, types and nullability as a fingerprint. Later incompatible
+selected-column changes stop writes for all three sources until the contract
+is reviewed. Extra columns outside the allowlist have no effect.
+
+Before a changed snapshot can enter the completed poll manifest, Bronze
+compares the observed row count and two independent salted aggregate sums
+over record-hash multiplicity with the staged Delta snapshot. These bounded
+integrity signals detect intervening content changes even when row counts
+match. They do not supply a provider transaction ID or prove an immutable
+shared-source read. An incomplete poll records the staged identifier for
+review and never becomes the comparison baseline.
+
 ## Selective downstream refresh and recovery
 
 Silver records an intent in `workspace.drugsafety360_ops.refresh_state` before the first overwrite. It compares the committed Bronze snapshot IDs and the source/layer versions in `src/refresh_state.py` with the last state. After a successful run, a poll with unchanged snapshots and transformation versions makes no Silver or Gold writes. A changed source or version refreshes its affected outputs. Missing tables are eligible for repair. The quality gate still checks all Gold marts and records success only after every validation passes. An unfinished intent triggers a full downstream rebuild on the next poll, including when Bronze IDs are unchanged. Keep one writer per bundle job. The contract test calculates a code fingerprint for each source and layer, including shared transformation helpers. Update the identifiers in `src/refresh_state.py` from the contract test output when the transformations change. Gold and quality reject a staged plan if the deployed transformation versions change before either task starts. Restart from Silver to record a new plan.

@@ -775,3 +775,39 @@ def test_refresh_state_sequence_supersedes_timestamps_and_rejects_duplicate_head
     runtime.tables[table] = state.unionByName(state.where("event_sequence = 2"))
     with pytest.raises(RuntimeError, match="Conflicting"):
         latest_state(runtime, "workspace.drugsafety360_ops")
+
+
+@pytest.mark.integration
+def test_bronze_rejects_same_size_source_mutation_during_write(spark_session, monkeypatch):
+    runtime = _fresh_runtime(spark_session, monkeypatch)
+    table = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    save = DataFrameWriter.saveAsTable
+
+    def changed_source(writer, name, **kwargs):
+        if name == table:
+            writer._df = (writer._df.withColumn("Medicinal_Product", F.lit("Changed at write"))
+                          .withColumn("_record_hash", F.sha2(F.concat(F.col("_record_hash"), F.lit("-changed")), 256)))
+        return save(writer, name, **kwargs)
+
+    monkeypatch.setattr(DataFrameWriter, "saveAsTable", changed_source)
+    with pytest.raises(RuntimeError, match="Source content changed before snapshot persistence"):
+        _execute_notebook("01_bronze_ingest.py", runtime)
+    assert runtime.table(table).count() == 4
+    log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    failed = log.first()
+    assert failed["snapshot_id"], "Persist the staged ID for a later recovery review."
+    assert failed["poll_complete"] is False
+
+
+@pytest.mark.integration
+def test_bronze_rejects_selected_schema_change_without_writing(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "bronze")
+    name = SOURCE + ".adverse_reaction_with_preferred_term_and_system_organ_class_codes"
+    runtime.tables[name] = runtime.table(name).withColumn("MedDRA_PT_Code", F.col("MedDRA_PT_Code").cast("string"))
+    bronze = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    before = runtime.table(bronze)
+    with pytest.raises(RuntimeError, match="Selected source schema changed"):
+        _execute_notebook("01_bronze_ingest.py", runtime)
+    assert runtime.table(bronze) is before
+    log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    assert log.where("poll_complete = false").count() == 1

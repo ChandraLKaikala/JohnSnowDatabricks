@@ -291,7 +291,11 @@ schema = StructType([
     StructField("observed", LongType()),
     StructField("passed", BooleanType())
 ])
-(spark.createDataFrame(checks, schema).withColumn("run_at", F.current_timestamp())
+candidate_release_id = plan["gold_release_id"] if plan["gold"] else plan["gold_expected_head"]
+(spark.createDataFrame(checks, schema)
+ .withColumn("run_at", F.current_timestamp())
+ .withColumn("poll_id", F.lit(committed_poll_id))
+ .withColumn("candidate_release_id", F.lit(candidate_release_id))
  .write.format("delta").mode("append").option("mergeSchema", "true")
  .saveAsTable(f"{OPS}.quality_check_log"))
 failures = [name for name, _, ok in checks if not ok]

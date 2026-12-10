@@ -6,6 +6,8 @@
 # COMMAND ----------
 
 # DBTITLE 1,Pin UTC session timezone
+import hashlib
+import json
 import re
 import uuid
 from pyspark.sql import functions as F
@@ -58,28 +60,68 @@ SOURCES = {
 
 # COMMAND ----------
 
-def latest_snapshot(table_fqn):
-    if not spark.catalog.tableExists(table_fqn):
-        return None
-    history = spark.table(table_fqn)
-    latest = (history.groupBy("_snapshot_id").agg(F.max("_captured_at").alias("at"))
-              .orderBy(F.desc("at"), F.desc("_snapshot_id")).limit(1).collect())
-    if not latest:
-        return None
-    snapshot_id = latest[0]["_snapshot_id"]
-    return snapshot_id, history.where(F.col("_snapshot_id") == F.lit(snapshot_id))
+def committed_sources():
+    log_name = f"{OPS}.ingestion_log"
+    if not spark.catalog.tableExists(log_name):
+        return {}
+    log = spark.table(log_name)
+    complete = (
+        F.coalesce(F.col("poll_complete"), F.lit(True))
+        if "poll_complete" in log.columns else F.lit(True)
+    )
+    eligible = (log.where(F.col("poll_run_id").isNotNull()).groupBy("poll_run_id")
+                .agg(F.count("*").alias("entries"),
+                     F.countDistinct("source_name").alias("sources"),
+                     F.min(complete).alias("complete"),
+                     F.max("checked_at").alias("checked_at"))
+                .where((F.col("entries") == len(SOURCES)) & (F.col("sources") == len(SOURCES))
+                       & F.col("complete"))
+                .orderBy(F.desc("checked_at"), F.desc("poll_run_id")).first())
+    if eligible is None:
+        return {}
+    selected = log.where(F.col("poll_run_id") == eligible["poll_run_id"])
+    if "source_schema_fingerprint" not in selected.columns:
+        selected = selected.withColumn("source_schema_fingerprint", F.lit(None).cast("string"))
+    rows = selected.select("source_name", "snapshot_id", "source_schema_fingerprint").limit(len(SOURCES) + 1).collect()
+    manifest = {row["source_name"]: row for row in rows}
+    if len(rows) != len(SOURCES) or set(manifest) != set(SOURCES):
+        raise RuntimeError("Completed Bronze poll has an inconsistent source manifest.")
+    return manifest
+
+
+def schema_fingerprint(raw):
+    selected = sorted((field.name, field.dataType.json(), field.nullable) for field in raw.schema)
+    return hashlib.sha256(json.dumps(selected, separators=(",", ":")).encode()).hexdigest()
+
+
+def snapshot_metrics():
+    # Two independently salted sums over SHA-256 row hash multiplicities
+    # keep the pre/post-write integrity comparison bounded in Spark.
+    count = F.coalesce(F.col("new_count"), F.lit(0))
+    aggregates = [F.sum(count).alias("source_rows")]
+    for suffix in ("first", "second"):
+        weighted = F.xxhash64(F.col("_record_hash"), F.lit(suffix)).cast("decimal(38,0)") * count
+        aggregates.append(F.sum(weighted).alias(f"signature_{suffix}"))
+    return aggregates
+
+
+def signature(row):
+    return (int(row["source_rows"] or 0), row["signature_first"], row["signature_second"])
+
 
 def compare_snapshot(new_frame, previous):
-    if previous is None:
-        return True, new_frame.count()
     new_counts = new_frame.groupBy("_record_hash").count().withColumnRenamed("count", "new_count")
+    if previous is None:
+        return True, signature(new_counts.agg(*snapshot_metrics()).first())
     old_counts = previous.groupBy("_record_hash").count().withColumnRenamed("count", "old_count")
     counts = old_counts.join(new_counts, "_record_hash", "full_outer")
     metrics = counts.agg(
         F.max((~F.col("old_count").eqNullSafe(F.col("new_count"))).cast("int")).alias("changed"),
-        F.coalesce(F.sum("new_count"), F.lit(0)).alias("source_rows"),
+        *snapshot_metrics(),
     ).first()
-    return bool(metrics["changed"]), int(metrics["source_rows"])
+    # Only rows observed in the new scan contribute to the signature.
+    # Zero-weight historical rows have no effect on a nonempty scan.
+    return bool(metrics["changed"]), signature(metrics)
 
 # COMMAND ----------
 
@@ -113,6 +155,7 @@ log_schema = StructType([
     StructField("status", StringType()),
     StructField("error_message", StringType()),
     StructField("job_run_id", StringType()),
+    StructField("source_schema_fingerprint", StringType()),
 ])
 
 def append_log(rows, complete):
@@ -125,15 +168,23 @@ def append_log(rows, complete):
 # Preflight ALL provider tables before ANY schema creation or writes.
 # NOTE: do not add df.cache()/df.persist()/df.unpersist() here; Databricks
 # serverless runtimes reject them (CACHE_REQUIRES_NEWER_CLIENT_ON_SERVERLESS_GC).
+logical_name = ""
+column_fingerprint = None
 try:
+    prior_sources = committed_sources()
     for logical_name, (physical_name, columns) in SOURCES.items():
+        column_fingerprint = None
         source_fqn = f"{SOURCE}.{physical_name}"
         source_df = spark.table(source_fqn)
         missing = sorted(set(columns) - set(source_df.columns))
         if missing:
             raise RuntimeError(f"Source schema changed in {source_fqn}: {missing}")
         raw = source_df.select(*[F.col(name) for name in columns])
-        prepared.append((logical_name, source_fqn, columns, raw))
+        column_fingerprint = schema_fingerprint(raw)
+        prior = prior_sources.get(logical_name)
+        if prior and prior["source_schema_fingerprint"] not in (None, column_fingerprint):
+            raise RuntimeError(f"Selected source schema changed for {logical_name}; review before writing.")
+        prepared.append((logical_name, source_fqn, columns, raw, column_fingerprint))
         if raw.limit(1).count() < 1:
             raise RuntimeError(f"Empty source table {source_fqn}; refusing ALL writes")
 except Exception as exc:
@@ -143,7 +194,7 @@ except Exception as exc:
     # original error is re-raised unmasked.
     try:
         append_log([(poll_run_id, logical_name, "", "", 0, False,
-                     "failed", str(exc)[:400], JOB_RUN_ID)], complete=False)
+                     "failed", str(exc)[:400], JOB_RUN_ID, column_fingerprint)], complete=False)
     except Exception:
         pass
     raise
@@ -152,16 +203,22 @@ spark.sql(f"CREATE SCHEMA IF NOT EXISTS {BRONZE}")
 spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OPS}")
 
 try:
-    for logical_name, source_fqn, columns, raw in prepared:
+    for logical_name, source_fqn, columns, raw, column_fingerprint in prepared:
+        active_snapshot_id = ""
         target_fqn = f"{BRONZE}.{logical_name}_snapshots"
         canonical = F.to_json(
             F.struct(*[F.col(name) for name in sorted(columns)]),
             options={"ignoreNullFields": "false"}
         )
         hashed = raw.withColumn("_record_hash", F.sha2(canonical, 256))
-        previous = latest_snapshot(target_fqn)
-        previous_id, previous_rows = previous if previous else (None, None)
-        changed, source_rows = compare_snapshot(hashed, previous_rows)
+        previous_source = prior_sources.get(logical_name)
+        previous_id = previous_source["snapshot_id"] if previous_source else None
+        previous_rows = (
+            spark.table(target_fqn).where(F.col("_snapshot_id") == previous_id)
+            if previous_id and spark.catalog.tableExists(target_fqn) else None
+        )
+        changed, expected_signature = compare_snapshot(hashed, previous_rows)
+        source_rows = expected_signature[0]
         if not source_rows:
             raise RuntimeError(f"Empty source table {source_fqn}; refusing snapshot write")
         if changed:
@@ -171,12 +228,16 @@ try:
              .withColumn("_source_table", F.lit(source_fqn))
              .write.format("delta").mode("append").option("mergeSchema", "true")
              .saveAsTable(target_fqn))
+            staged = spark.table(target_fqn).where(F.col("_snapshot_id") == active_snapshot_id)
+            _, staged_signature = compare_snapshot(staged, None)
+            if staged_signature != expected_signature:
+                raise RuntimeError(f"Source content changed before snapshot persistence for {logical_name}.")
         else:
             # An unchanged poll still references the real previous snapshot.
             active_snapshot_id = previous_id
         run_log.append((poll_run_id, logical_name, source_fqn,
                         active_snapshot_id, int(source_rows), changed,
-                        "succeeded", "", JOB_RUN_ID))
+                        "succeeded", "", JOB_RUN_ID, column_fingerprint))
         print(f"{logical_name}: rows={source_rows:,}; changed={changed}; snapshot={active_snapshot_id}")
 except Exception as exc:
     # Early-failure reporting (earlier review finding): persist the rows
@@ -185,8 +246,8 @@ except Exception as exc:
     # downstream (Silver and the quality gate require a complete flag set).
     try:
         append_log(list(run_log) + [
-            (poll_run_id, logical_name, source_fqn, "", 0, False,
-             "failed", str(exc)[:400], JOB_RUN_ID)], complete=False)
+            (poll_run_id, logical_name, source_fqn, active_snapshot_id, 0, False,
+             "failed", str(exc)[:400], JOB_RUN_ID, column_fingerprint)], complete=False)
     except Exception:
         pass  # observability is best-effort; never mask the original error
     raise
