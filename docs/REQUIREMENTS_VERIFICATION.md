@@ -45,3 +45,5 @@ Refresh-state readers validate the status, serialized plan object, and agreement
 The local HTML explorer retains associations with missing active substance in the unfiltered view, omits missing values from named filter options, and handles null values in Python and browser filtering. Synthetic regression coverage added; no provider data used.
 ### SQLite read integrity
 Local synthetic readers reject missing active pointers with retained history, incomplete or reused generation maps, cross-source generations, and mismatched Gold content. This is independent of native Delta manifest receipts; no provider or workspace access is needed.
+### Rollback change evidence
+A synthetic rollback records actual reverse differences against the immediately preceding active generations, including all three source summaries and typed ADR changes. It no longer publishes an empty change report for a rollback that changes source data. Synthetic mock regression added.
