@@ -27,7 +27,7 @@ WHERE (kind = 'manifest' AND id = :publication_id)
 
 
 def validate_release_id(release_id):
-    if not RELEASE_ID.fullmatch(release_id):
+    if type(release_id) is not str or not RELEASE_ID.fullmatch(release_id):
         raise ValueError("Provide the 32-character lowercase hex ID of one validated synthetic publication.")
 
 
@@ -37,11 +37,20 @@ def pin_definition(definition, release_id):
     if {dataset["name"] for dataset in datasets} != PINNED_DATASETS or len(datasets) != len(PINNED_DATASETS):
         raise ValueError("Expected exactly the three synthetic release datasets.")
 
+    # Validate every predicate before mutating any dataset.
+    replacements = []
+    previous_markers = set()
     for dataset in datasets:
         query = "".join(dataset["queryLines"])
-        pinned, count = RELEASE_MARKER.subn(f"manifest.id = '{release_id}'", query)
-        if count != 1:
+        matches = RELEASE_MARKER.findall(query)
+        if len(matches) != 1:
             raise ValueError(f"Expected one historical release predicate in {dataset['name']}.")
+        previous_markers.add(matches[0])
+        pinned = RELEASE_MARKER.sub(f"manifest.id = '{release_id}'", query)
+        replacements.append((dataset, pinned))
+    if len(previous_markers) != 1:
+        raise ValueError("Existing dashboard datasets pin different releases; review before repinning.")
+    for dataset, pinned in replacements:
         dataset["queryLines"] = [pinned]
     return definition
 
