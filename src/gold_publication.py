@@ -26,8 +26,18 @@ def generation_table(gold, mart):
 
 
 def parse_manifest(row):
-    generations = json.loads(row["generations"])
-    if set(generations) != MART_NAMES or any(
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate manifest key")
+            result[key] = value
+        return result
+    try:
+        generations = json.loads(row["generations"], object_pairs_hook=unique_object)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise RuntimeError("Gold publication manifest has invalid generation JSON.") from exc
+    if not isinstance(generations, dict) or set(generations) != MART_NAMES or any(
         not isinstance(value, str) or not re.fullmatch("[0-9a-f]{32}", value)
         for value in generations.values()
     ):
@@ -57,8 +67,14 @@ def read_head(spark, gold, release_id=None):
             raise RuntimeError("Gold publication history exists but the active pointer is missing.")
         return None
     manifest = parse_manifest(rows[0])
-    if release_id is not None and manifest["release_id"] != release_id:
-        raise RuntimeError("Gold publication history has conflicting release identities.")
+    if release_id is not None:
+        if manifest["release_id"] != release_id:
+            raise RuntimeError("Gold publication history has conflicting release identities.")
+    else:
+        receipts = state.where((F.col("kind") == "release") &
+                               (F.col("id") == manifest["release_id"])).limit(2).collect()
+        if len(receipts) != 1 or parse_manifest(receipts[0]) != manifest:
+            raise RuntimeError("Gold active pointer has no unique matching immutable release receipt.")
     return manifest
 
 
