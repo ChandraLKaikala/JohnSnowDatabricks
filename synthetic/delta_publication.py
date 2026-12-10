@@ -259,12 +259,11 @@ class DeltaPublication:
     def rollback(self, target_id):
         previous_id, _ = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT payload FROM {STATE} AS manifest
-            WHERE kind='manifest' AND id={literal(target_id)} AND EXISTS (
-                SELECT 1 FROM {STATE} AS attempt
-                WHERE kind='attempt' AND manifest_id=manifest.id
-                  AND get_json_object(payload, '$.status')='published'
-            )
+            SELECT manifest.payload FROM {STATE} AS manifest
+            JOIN {STATE} AS attempt ON attempt.kind='attempt'
+                AND attempt.manifest_id=manifest.id
+                AND get_json_object(attempt.payload, '$.status')='published'
+            WHERE manifest.kind='manifest' AND manifest.id={literal(target_id)}
             LIMIT 2
         """)
         if len(rows) != 1:

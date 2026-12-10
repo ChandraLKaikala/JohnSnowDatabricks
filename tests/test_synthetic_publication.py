@@ -630,3 +630,14 @@ def test_native_gold_reader_rejects_cross_source_generation(monkeypatch):
     monkeypatch.setattr(publisher, "generation", lambda _: {"source": "chemical"})
     with pytest.raises(RuntimeError, match="another source"):
         publisher.active_gold()
+
+def test_native_rollback_rejects_duplicate_successful_receipts(monkeypatch):
+    calls = []
+    def query(sql):
+        calls.append(sql)
+        return [["{}"], ["{}"]]
+    publisher = delta_publication.DeltaPublication(query)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
+    with pytest.raises(RuntimeError, match="previously published synthetic manifest"):
+        publisher.rollback("ambiguous")
+    assert len(calls) == 1 and "JOIN" in calls[0] and "LIMIT 2" in calls[0]
