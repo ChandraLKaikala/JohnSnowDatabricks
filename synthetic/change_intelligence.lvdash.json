@@ -4,18 +4,7 @@
       "name": "publication",
       "displayName": "Active synthetic publication",
       "queryLines": [
-        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at,",
-        "  get_json_object(manifest.payload, '$.scenario') AS scenario,",
-        "  get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources,",
-        "  get_json_object(manifest.payload, '$.checks') AS source_checks,",
-        "  get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas,",
-        "  get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes,",
-        "  size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations,",
-        "  size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations,",
-        "  size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations",
-        "FROM workspace.drugsafety360_synthetic.publication_state AS active",
-        "JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id",
-        "WHERE active.kind = 'active' AND active.id = 'slot'"
+        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id WHERE active.kind = 'active' AND active.id = 'slot'"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -24,11 +13,7 @@
       "name": "attempts",
       "displayName": "Recent synthetic publication attempts",
       "queryLines": [
-        "SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts",
-        "FROM (",
-        "  SELECT payload FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt'",
-        "  ORDER BY recorded_at DESC, id DESC LIMIT 100",
-        ") GROUP BY 1"
+        "SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts FROM ( SELECT payload FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt' ORDER BY recorded_at DESC, id DESC LIMIT 100 ) GROUP BY 1"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
