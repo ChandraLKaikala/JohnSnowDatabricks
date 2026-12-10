@@ -199,7 +199,7 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
         if observed.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
-        if "max_retries" in task and observed.get("max_retries") != task["max_retries"]:
+        if "max_retries" in task and observed.get("max_retries", 0) != task["max_retries"]:
             sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
     # The provider job's explicit authorization flag is part of its safety contract.
     expected_flags = [p.get("default") for p in expected.get("parameters", [])
