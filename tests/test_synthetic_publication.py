@@ -205,3 +205,139 @@ def test_ambiguous_delta_response_reconciles_success_without_false_failure(monke
     monkeypatch.setattr(publisher, "attempt_result", lambda _: (receipt["status"], receipt["manifest_id"]))
     assert publisher.publish("baseline") == ("published", receipt["manifest_id"])
     assert receipt["status"] == "published"
+
+
+def test_correlated_label_changes_are_visible_with_identical_marginal_counts():
+    baseline = publication.fixture("baseline")["adr"][0]
+    old = [baseline, {**baseline, "term": "Preferred alternative", "frequency": "Rare"}]
+    new = [{**baseline, "frequency": "Rare"}, {**baseline, "term": "Preferred alternative"}]
+    result = publication.change_summary(old, new)
+    assert not result["added_associations"] and not result["removed_associations"]
+    [change] = result["label_or_terminology_changes"]
+    assert change["fields"] == ["label_combination"]
+    assert change["values"]["label_combination"]["before"] != change["values"]["label_combination"]["after"]
+    assert result["added_reference_rows"] == result["removed_reference_rows"] == 2
+
+
+@pytest.mark.parametrize("results,error", [
+    ([["one", "{}"], ["two", "{}"]], "Conflicting"),
+    ([["unreachable", None]], "missing manifest"),
+])
+def test_native_active_manifest_rejects_ambiguous_or_damaged_pointer(results, error):
+    publisher = delta_publication.DeltaPublication(lambda _: results)
+    with pytest.raises(RuntimeError, match=error):
+        publisher.active_manifest()
+
+
+def test_native_generation_distinguishes_missing_from_integrity_failure():
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    with pytest.raises(delta_publication.MissingGeneration):
+        publisher.generation("missing")
+    publisher.run_sql = lambda _: [["adr", "altered", "1", "{}", "{}"]]
+    with pytest.raises(RuntimeError, match="content identifier"):
+        publisher.generation("damaged")
+
+
+def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypatch):
+    pending = [["first", "old", '{"status":"started"}'], ["racing", "old", '{"status":"started"}']]
+    statements = []
+
+    def read(sql):
+        statements.append(sql)
+        return pending
+
+    publisher = delta_publication.DeltaPublication(read)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("last-good", {}))
+    calls = []
+
+    def finish(attempt, status, prior_id, report):
+        calls.append((attempt, status, prior_id, report["active_id_at_reconciliation"]))
+        return int(attempt == "first")
+
+    monkeypatch.setattr(publisher, "finish_attempt", finish)
+    assert publisher.abandon_stale_attempts(age_minutes=50, limit=2) == ["first"]
+    [sql] = statements
+    assert "timestampadd(MINUTE, -50, current_timestamp())" in sql and "LIMIT 2" in sql
+    assert calls == [
+        ("first", "abandoned", "old", "last-good"),
+        ("racing", "abandoned", "old", "last-good"),
+    ]
+    with pytest.raises(ValueError, match="receipt age"):
+        publisher.abandon_stale_attempts(age_minutes=1)
+
+
+def test_legacy_unchanged_manifest_migrates_typed_details_without_staging(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    fixtures = publication.fixture("label-change")
+    changes = publication.change_summary(publication.fixture("baseline")["adr"], fixtures["adr"])
+    old = {
+        "scenario": "label-change",
+        "generations": {source: source for source in fixtures},
+        "contracts": {source: (publication.fingerprint(rows), publication.VERSIONS[source])
+                      for source, rows in fixtures.items()},
+        "changes": changes,
+    }
+    activated = []
+
+    def generation(source):
+        rows = fixtures[source]
+        silver = publication.normalize(source, rows)
+        return {
+            "source": source, "fingerprint": publication.fingerprint(rows),
+            "transform_version": publication.VERSIONS[source],
+            "silver_rows": publication.encode(silver),
+            "gold_rows": publication.encode(publication.build_marts(source, silver)),
+        }
+
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("legacy", old))
+    monkeypatch.setattr(publisher, "generation", generation)
+    monkeypatch.setattr(publisher, "stage", lambda *_: pytest.fail("Migration must reuse generations."))
+    monkeypatch.setattr(publisher, "activate", lambda *args: activated.append(args))
+    assert publisher.publish("label-change")[0] == "published"
+    [(_, prior, _, manifest, report)] = activated
+    assert prior == "legacy" and report["migrated_from"] == "legacy"
+    assert manifest["generations"] == old["generations"]
+    assert manifest["change_details"] == publication.typed_changes(changes)
+
+
+def test_rollback_rejects_unpublished_manifest_without_writing(monkeypatch):
+    statements = []
+    def select(sql):
+        statements.append(sql)
+        return []
+
+    publisher = delta_publication.DeltaPublication(select)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
+    with pytest.raises(RuntimeError, match="previously published"):
+        publisher.rollback("unpublished")
+    [statement] = statements
+    assert statement.strip().startswith("SELECT")
+    assert "get_json_object(payload, '$.status')='published'" in statement
+
+
+def test_canonical_fingerprint_keeps_types_and_unicode_distinct():
+    from datetime import date
+    from decimal import Decimal
+
+    first = {"accent": "é", "date": date(2026, 12, 10), "decimal": Decimal("10.02"), "null": None}
+    reordered = dict(reversed(list(first.items())))
+    assert publication.fingerprint([first]) == publication.fingerprint([reordered])
+    for key, alternative in (
+        ("accent", "e\u0301"), ("date", "2026-12-10"), ("decimal", "10.02"), ("null", ""),
+    ):
+        assert publication.fingerprint([first]) != publication.fingerprint([{**first, key: alternative}])
+
+
+def test_quarantine_reconciles_alternate_reasons_and_missing_codes():
+    rows = publication.fixture("baseline")["adr"]
+    rows[0]["pt"] = None
+    rows.append({**rows[1], "product": " ", "reaction": " "})
+    silver = publication.normalize("adr", rows)
+    candidate = {
+        "silver_rows": publication.encode(silver),
+        "gold_rows": publication.encode(publication.build_marts("adr", silver)),
+    }
+    result = publication.validate("adr", rows, candidate)
+    assert result["source_rows"] == result["current_rows"] + result["quarantined_rows"] == 3
+    assert result["missing_terminology_rows"] == 1
+    assert result["quarantine_reasons"] == {"missing_product": 1, "missing_reaction": 1}

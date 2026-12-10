@@ -4,7 +4,7 @@
       "name": "publication",
       "displayName": "Active synthetic publication",
       "queryLines": [
-        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id WHERE active.kind = 'active' AND active.id = 'slot'"
+        "SELECT manifest.id AS publication_id, active.recorded_at AS activated_at, (SELECT MAX(recorded_at) FROM workspace.drugsafety360_synthetic.publication_state WHERE kind = 'attempt' AND get_json_object(payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM workspace.drugsafety360_synthetic.publication_state AS active JOIN workspace.drugsafety360_synthetic.publication_state AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id WHERE active.kind = 'active' AND active.id = 'slot'"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -317,6 +317,86 @@
             "y": 9,
             "width": 12,
             "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "publication_freshness",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "publication",
+                  "fields": [
+                    {
+                      "name": "publication_id",
+                      "expression": "`publication_id`"
+                    },
+                    {
+                      "name": "scenario",
+                      "expression": "`scenario`"
+                    },
+                    {
+                      "name": "activated_at",
+                      "expression": "`activated_at`"
+                    },
+                    {
+                      "name": "last_successful_source_check",
+                      "expression": "`last_successful_source_check`"
+                    },
+                    {
+                      "name": "source_checks",
+                      "expression": "`source_checks`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "publication_id",
+                    "displayName": "Publication ID",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "scenario",
+                    "displayName": "Scenario",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "activated_at",
+                    "displayName": "Activated",
+                    "type": "datetime"
+                  },
+                  {
+                    "fieldName": "last_successful_source_check",
+                    "displayName": "Last successful source check",
+                    "type": "datetime"
+                  },
+                  {
+                    "fieldName": "source_checks",
+                    "displayName": "Quality checks by source",
+                    "type": "string"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Publication freshness and source quality"
+              },
+              "version": 1,
+              "widgetType": "table",
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 12,
+            "height": 4
           }
         }
       ],
