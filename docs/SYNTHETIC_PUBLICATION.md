@@ -54,6 +54,19 @@ before/after value counts, plus queries for recent publication attempts. It read
 definition as a separate dashboard draft if you need it in the workspace.
 Bundle sync excludes both the generated runner and the draft definition.
 
+During recovery, replaying an older active manifest adds typed detail while
+reusing its validated generations. A missing generation is reconstructed only
+when its content identifier matches the expected fixture. A damaged generation
+or duplicate pointer raises an explicit error. Use `publisher.rollback(manifest_id)`
+to restore a previously published, revalidated synthetic release. The new
+manifest records the target and preserves publication history.
+
+`publisher.abandon_stale_attempts(age_minutes=60, limit=25)` marks stale open
+receipts without changing the active pointer. `publisher.unreferenced_generations()`
+is a read-only preview across retained manifests. For a bounded local replay,
+run `python -m synthetic.benchmark --copies 2000` (8,000 generated inputs per
+scenario). See [checklist evidence](REQUIREMENTS_VERIFICATION.md) for limits.
+
 ## Workspace verification
 
 On December 10, 2026 (Central time), the isolated Databricks Delta replay at GitHub commit `f7ce761` used only the two tables in `workspace.drugsafety360_synthetic`. An injected failure after staging left baseline manifest `2ea3037dec234c9395876bcd9840cf68` and all seven marts readable. A retry activated `7fa71007abdf4773b489869a84647f80`, rebuilt ADR only, and reused the chemical and narrative generations. A repeat returned unchanged, and the generation row count stayed stable throughout the replay.

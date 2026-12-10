@@ -1,0 +1,38 @@
+# DrugSafety360 checklist evidence
+
+## Provider authorization
+
+| IDs | Evidence and remaining work |
+| --- | --- |
+| D08, D59 | Both targets pause the existing daily trigger and default the operator flag to false. The independent grant check rejects absent, expired, not-yet-effective, and mismatched grants, even if the operator sets the flag to true. |
+| D09 | The installed listing and workspace are identified in the release control. The provider has not answered the written request. Exact agreement/version, effective dates, allowed retention, and disclosure terms remain unverified. |
+| D10, D48 | Synthetic code accepts generated fixture scenarios and uses only the reserved synthetic schema. The draft uses only that schema. Association changes represent historical reference records and cannot establish incidence, causality or patient risk. |
+| D24, D25 | Generated-data Gold uses atomic validated publication and immutable candidates. The paused provider workflow still uses separate Gold table writes. A live compatible cutover and retention design remain pending the applicable grant. |
+| D52 | The synthetic draft and all queries were verified with the current identity, without publishing or granting access. Viewer role and warehouse sharing require separate verification before publication. |
+
+## Recovery and validation
+
+| IDs | Evidence and remaining work |
+| --- | --- |
+| D11, D12, D19 | Gold checks the Bronze job hand-off against the Silver intent. Quality excludes failed or structurally incomplete polls when counting abandoned Bronze records. Bronze candidate retries and job-context fallback still warrant additional recovery tests. |
+| D13 | Provider snapshot mutation between discovery, comparison, and persistence has not been verified. A synthetic version-pinned source integration is still needed. |
+| D15, D16, D32 | Synthetic releases retain schema fingerprints and detect required-field removal. Local tests distinguish dates, decimals, Unicode sequences and nulls in canonical fingerprinting. The licensed source schema and serverless hashing evolution remain unverified. |
+| D17, D29, D31, D33 | CI enforces source/layer transformation fingerprints. Synthetic Delta validates all seven marts, including reused candidates; a warehouse test previously recovered a successful commit after an injected lost acknowledgement. |
+| D18 | Licensed refresh state still sorts by timestamp with deterministic tie-break fields. A separately persisted sequence requires a compatibility-tested migration. |
+| D20, D21, D27 | Synthetic recovery reconstructs a missing generation from the exact fixture and transform contract, and rejects corrupted or duplicate generation IDs. A damaged generation is not rewritten. Licensed partial downstream recovery still rebuilds conservatively. |
+| D28, D34 | Synthetic rollback requires one previously published manifest and revalidates its immutable generations before activating a new pointer. Duplicate pointers and missing manifests fail closed. Automated duplicate-pointer repair remains deferred. |
+| D30, D38 | The Delta merge checks the expected pointer and open receipt. Reader protection and lost acknowledgement have been exercised. A controlled two-publisher Delta race and live simultaneous-reader test remain to run. |
+| D35 | Bounded preview identifies generations unreferenced by every retained manifest. Physical deletion is deferred until age and retention safeguards are available. |
+| D36 | Dashboard intelligence uses typed SQL projections. Immutable generations remain compact serialized Delta rows for the bounded fixture workload. |
+| D55, D60, D61 | Tests cover synthetic legacy manifest migration without additional generation rows, stale receipt reconciliation with a bounded age/limit, and failure recovery. |
+| D26 | Individual active datasets resolve the active manifest in their own query. An explicit publication selector shared across separate dashboard queries is still needed for exact cross-query pinning. |
+
+## Synthetic intelligence and performance
+
+| IDs | Evidence and remaining work |
+| --- | --- |
+| D37, D54 | The generated benchmark accepts up to 8,000 input rows per scenario. A local 8,000-row replay observed about 0.13 seconds for the baseline and 0.03 seconds unchanged. These are SQLite measurements, not Databricks or maintenance benchmarks. |
+| D39, D40 | Generated scenarios include terminology changes and duplicate/multiplicity tests. The isolated native workflow runs manually on the existing warehouse. |
+| D41, D53 | The synthetic draft separates activation time from the last successful source check and surfaces publication identity and quality checks. |
+| D42, D45, D46, D58 | Synthetic change metrics count duplicate additions/removals and detect correlated label combinations even when each field distribution is unchanged. Quality retains missing terminology counts and overlapping quarantine reasons. Frequency distributions are included in change metadata. |
+| D43, D44, D49, D50 | Quality is recorded per source and publication. Typed association detail is ADR-specific. Chemical and narrative association-level change analysis, source-specific modification histories, and comparison filters remain pending. |

@@ -23,6 +23,11 @@ def literal(value):
     return f"decode(unhex('{value.encode().hex()}'), 'UTF-8')"
 
 
+
+class MissingGeneration(RuntimeError):
+    """A referenced immutable generation is absent."""
+
+
 @dataclass
 class DeltaPublication:
     """The callable runs one Spark SQL statement and returns its result rows."""
@@ -52,13 +57,46 @@ class DeltaPublication:
         """)
 
     def active_manifest(self):
-        row = self.run_sql(f"""
-            SELECT manifest.id, manifest.payload
+        rows = self.run_sql(f"""
+            SELECT active.manifest_id, manifest.payload
             FROM {STATE} AS active
-            JOIN {STATE} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
+            LEFT JOIN {STATE} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
             WHERE active.kind = 'active' AND active.id = 'slot'
+            LIMIT 2
         """)
-        return (row[0][0], json.loads(row[0][1])) if row else (None, {})
+        if len(rows) > 1:
+            raise RuntimeError("Conflicting synthetic publication pointers or manifests; activation blocked.")
+        if not rows or rows[0][0] is None:
+            return None, {}
+        manifest_id, payload = rows[0]
+        if payload is None:
+            raise RuntimeError("The active synthetic pointer references a missing manifest.")
+        return manifest_id, json.loads(payload)
+
+    def abandon_stale_attempts(self, *, age_minutes=60, limit=25):
+        if type(age_minutes) is not int or not 15 <= age_minutes <= 1440:
+            raise ValueError("Use a receipt age of 15 to 1440 minutes.")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Select 1 to 100 stale receipts.")
+        active_id, _ = self.active_manifest()
+        rows = self.run_sql(f"""
+            SELECT id, manifest_id, payload
+            FROM {STATE}
+            WHERE kind='attempt' AND get_json_object(payload, '$.status')='started'
+              AND recorded_at < timestampadd(MINUTE, -{age_minutes}, current_timestamp())
+            ORDER BY recorded_at, id
+            LIMIT {limit}
+        """)
+        abandoned = []
+        for attempt, prior_id, payload in rows:
+            result = self.finish_attempt(attempt, "abandoned", prior_id, {
+                **json.loads(payload),
+                "reason": "stale unfinished attempt",
+                "active_id_at_reconciliation": active_id,
+            })
+            if result == 1:
+                abandoned.append(attempt)
+        return abandoned
 
     def active_gold(self):
         _, manifest = self.active_manifest()
@@ -73,8 +111,10 @@ class DeltaPublication:
             SELECT source, fingerprint, transform_version, silver_rows, gold_rows
             FROM {GENERATIONS} WHERE id = {literal(generation_id)}
         """)
+        if not rows:
+            raise MissingGeneration("Referenced synthetic generation is missing.")
         if len(rows) != 1:
-            raise RuntimeError("Expected one immutable synthetic generation.")
+            raise RuntimeError("Duplicate immutable synthetic generation identifier.")
         candidate = dict(zip(
             ("source", "fingerprint", "transform_version", "silver_rows", "gold_rows"), rows[0]
         ))
@@ -108,7 +148,7 @@ class DeltaPublication:
         return tuple(rows[0])
 
     def finish_attempt(self, attempt, status, manifest_id, report):
-        self.run_sql(f"""
+        [result] = self.run_sql(f"""
             UPDATE {STATE} SET
                 manifest_id = {literal(manifest_id)},
                 payload = {literal(encode({**report, "status": status}))},
@@ -116,6 +156,7 @@ class DeltaPublication:
             WHERE kind='attempt' AND id={literal(attempt)}
               AND get_json_object(payload, '$.status')='started'
         """)
+        return int(result[0])
 
     def activate(self, attempt, previous_id, manifest_id, manifest, report):
         published = encode({**report, "status": "published"})
@@ -155,6 +196,89 @@ class DeltaPublication:
         if int(result[0]) != 3:
             raise RuntimeError("Synthetic publication was superseded. Retry against the active manifest.")
 
+    def start_attempt(self, attempt, previous_id, report):
+        self.run_sql(f"""
+            INSERT INTO {STATE}
+            SELECT 'attempt', {literal(attempt)}, {literal(previous_id)},
+                {literal(encode({**report, "status": "started"}))}, current_timestamp()
+        """)
+
+    def commit_publication(self, attempt, previous_id, manifest_id, manifest, report):
+        try:
+            self.activate(attempt, previous_id, manifest_id, manifest, report)
+        except Exception:
+            # The failed update and activation both require an open receipt.
+            # A published receipt therefore proves activation won the race.
+            try:
+                self.finish_attempt(attempt, "failed", previous_id, report)
+            except Exception:
+                pass
+            try:
+                outcome, committed = self.attempt_result(attempt)
+            except Exception as read_error:
+                raise RuntimeError(
+                    f"Synthetic activation outcome could not be confirmed for attempt {attempt}."
+                ) from read_error
+            if outcome == "published":
+                return outcome, committed
+            if outcome != "failed":
+                raise RuntimeError(f"Synthetic activation remains unresolved for attempt {attempt}.")
+            raise
+        return "published", manifest_id
+
+    def rollback(self, target_id):
+        previous_id, _ = self.active_manifest()
+        rows = self.run_sql(f"""
+            SELECT payload FROM {STATE} AS manifest
+            WHERE kind='manifest' AND id={literal(target_id)} AND EXISTS (
+                SELECT 1 FROM {STATE} AS attempt
+                WHERE kind='attempt' AND manifest_id=manifest.id
+                  AND get_json_object(payload, '$.status')='published'
+            )
+            LIMIT 2
+        """)
+        if len(rows) != 1:
+            raise RuntimeError("Rollback target must be one previously published synthetic manifest.")
+        target = json.loads(rows[0][0])
+        sources = fixture(target["scenario"])
+        checks = {}
+        for source, records in sources.items():
+            candidate = self.generation(target["generations"][source])
+            if (candidate["source"], candidate["fingerprint"], candidate["transform_version"]) != (
+                source, fingerprint(records), VERSIONS[source]
+            ):
+                raise RuntimeError(f"Rollback target has an unsupported contract for {source}.")
+            checks[source] = validate(source, records, candidate)
+        if previous_id == target_id:
+            return "unchanged", target_id
+
+        attempt = uuid4().hex
+        report = {"scenario": target["scenario"], "previous_id": previous_id,
+                  "rollback_target": target_id, "rebuilt": []}
+        self.start_attempt(attempt, previous_id, report)
+        manifest = {**target, **report, "checks": checks, "changed_schemas": [],
+                    "changes": change_summary([], []), "change_details": []}
+        return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
+
+    def unreferenced_generations(self, *, limit=25):
+        """Preview candidates without modifying the generation table or history."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Select 1 to 100 preview candidates.")
+        self.active_manifest()
+        rows = self.run_sql(f"""
+            WITH referenced AS (
+                SELECT explode(map_values(from_json(
+                    get_json_object(payload, '$.generations'), 'map<string,string>'
+                ))) AS generation_id
+                FROM {STATE} WHERE kind='manifest'
+            )
+            SELECT generation.id FROM {GENERATIONS} AS generation
+            LEFT ANTI JOIN referenced ON generation.id=referenced.generation_id
+            ORDER BY generation.id
+            LIMIT {limit}
+        """)
+        return [row[0] for row in rows]
+
     def publish(self, scenario, *, fail_before_activation=False):
         if scenario not in SCENARIOS:
             raise ValueError("Select one of the built-in synthetic scenarios.")
@@ -169,28 +293,32 @@ class DeltaPublication:
         schemas = {source: source_schema(records) for source, records in sources.items()}
         rebuilt = []
         report = {"scenario": scenario, "rebuilt": rebuilt, "previous_id": previous_id}
-        self.run_sql(f"""
-            INSERT INTO {STATE}
-            SELECT 'attempt', {literal(attempt)}, {literal(previous_id)},
-                {literal(encode({**report, "status": "started"}))}, current_timestamp()
-        """)
-        activation_started = False
+        self.start_attempt(attempt, previous_id, report)
         try:
+            candidates = {}
+            repaired = []
             for source, records in sources.items():
                 if tuple(previous.get("contracts", {}).get(source, ())) != contracts[source]:
                     generations[source] = self.stage(source, records)
                     rebuilt.append(source)
-
-            candidates = {source: self.generation(version) for source, version in generations.items()}
+                try:
+                    candidates[source] = self.generation(generations[source])
+                except MissingGeneration:
+                    restored = self.stage(source, records)
+                    if restored != generations[source]:
+                        raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
+                    candidates[source] = self.generation(restored)
+                    repaired.append(source)
             for source, candidate in candidates.items():
                 if (candidate["source"] != source
                         or (candidate["fingerprint"], candidate["transform_version"]) != contracts[source]):
                     raise RuntimeError(f"Synthetic generation contract mismatch for {source}.")
             checks = {source: validate(source, rows, candidates[source])
                       for source, rows in sources.items()}
-            if not rebuilt:
-                self.finish_attempt(attempt, "unchanged", previous_id, report)
-                return "unchanged", previous_id
+            if not rebuilt and "change_details" in previous:
+                outcome = "repaired" if repaired else "unchanged"
+                self.finish_attempt(attempt, outcome, previous_id, {**report, "repaired": repaired})
+                return outcome, previous_id
 
             previous_adr = (
                 json.loads(self.generation(previous["generations"]["adr"])["silver_rows"])["current"]
@@ -198,7 +326,10 @@ class DeltaPublication:
             )
             current_adr = json.loads(candidates["adr"]["silver_rows"])["current"]
             previous_schemas = previous.get("schemas", {})
-            changes = change_summary(previous_adr, current_adr)
+            if not rebuilt:
+                report["migrated_from"] = previous_id
+            changes = (change_summary(previous_adr, current_adr) if rebuilt
+                       else previous.get("changes") or change_summary([], current_adr))
             manifest = {
                 **report,
                 "generations": generations,
@@ -207,6 +338,7 @@ class DeltaPublication:
                 "change_details": typed_changes(changes),
                 "contracts": contracts,
                 "schemas": schemas,
+                "schema_fingerprints": {source: fingerprint([schema]) for source, schema in schemas.items()},
                 "changed_schemas": [
                     source for source in previous_schemas if schemas[source] != previous_schemas[source]
                 ],
@@ -214,28 +346,7 @@ class DeltaPublication:
             manifest_id = uuid4().hex
             if fail_before_activation:
                 raise RuntimeError("Injected synthetic publication failure before activation.")
-            activation_started = True
-            self.activate(attempt, previous_id, manifest_id, manifest, report)
         except Exception:
-            # Activation and its receipt share one Delta commit. Read back a
-            # lost response before reporting the attempt as a failure.
-            if not activation_started:
-                self.finish_attempt(attempt, "failed", previous_id, report)
-                raise
-            try:
-                self.finish_attempt(attempt, "failed", previous_id, report)
-            except Exception:
-                # A concurrent successful activation may win this update.
-                pass
-            try:
-                outcome, committed = self.attempt_result(attempt)
-            except Exception as read_error:
-                raise RuntimeError(
-                    f"Synthetic activation outcome could not be confirmed for attempt {attempt}."
-                ) from read_error
-            if outcome == "published":
-                return outcome, committed
-            if outcome != "failed":
-                raise RuntimeError(f"Synthetic activation remains unresolved for attempt {attempt}.")
+            self.finish_attempt(attempt, "failed", previous_id, report)
             raise
-        return "published", manifest_id
+        return self.commit_publication(attempt, previous_id, manifest_id, manifest, report)

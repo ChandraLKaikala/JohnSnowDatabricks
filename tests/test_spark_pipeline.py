@@ -589,6 +589,15 @@ def test_silver_ignores_uncommitted_orphan_snapshot(spark_session, monkeypatch):
     # The orphan fixture selects the unique Drug B record, not duplicate Drug A.
     assert orphan.count() == 1
     runtime.tables[bronze] = runtime.table(bronze).unionByName(orphan)
+    log_table = "workspace.drugsafety360_ops.ingestion_log"
+    log = runtime.table(log_table)
+    # A failed poll may know the staged ID. Its incomplete log must not
+    # make the snapshot appear committed during orphan reconciliation.
+    failed = (log.where("source_name = 'adr_reference'")
+              .withColumn("poll_run_id", F.lit("FAILED_POLL"))
+              .withColumn("snapshot_id", F.lit("UNCOMMITTED_ORPHAN"))
+              .withColumn("poll_complete", F.lit(False)))
+    runtime.tables[log_table] = log.unionByName(failed)
     _execute_notebook("02_silver_standardize.py", runtime)
     accepted = runtime.table("workspace.drugsafety360_silver.adr_reference_current")
     assert accepted.count() == 3
@@ -598,7 +607,8 @@ def test_silver_ignores_uncommitted_orphan_snapshot(spark_session, monkeypatch):
     _execute_notebook("04_quality_gate.py", runtime)
     quality = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert quality.where(
-        "check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND passed = true").count() >= 1
+        "check_name = 'uncommitted_bronze_snapshot_rows_ignored' AND passed = true AND observed = 1"
+    ).count() >= 1
     assert quality.where("passed = false").count() == 0
 
 

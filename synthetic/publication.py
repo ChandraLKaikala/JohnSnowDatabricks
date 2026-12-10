@@ -3,6 +3,8 @@
 import argparse
 from collections import Counter, defaultdict
 from contextlib import closing
+from datetime import date, datetime
+from decimal import Decimal
 import hashlib
 from html import escape
 import json
@@ -72,7 +74,14 @@ def fixture(scenario):
 
 
 def encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    def typed_scalar(item):
+        if isinstance(item, (date, datetime)):
+            return {"python_date_type": type(item).__name__, "value": item.isoformat()}
+        if isinstance(item, Decimal):
+            return {"python_decimal": str(item)}
+        raise TypeError(f"Unsupported synthetic value type: {type(item).__name__}")
+
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=typed_scalar)
 
 
 def fingerprint(rows):
@@ -149,6 +158,13 @@ def change_summary(before, after):
     old, new = groups(before, key), groups(after, key)
     comparisons = []
     for association in sorted(old.keys() & new.keys(), key=encode):
+        def combinations(rows):
+            return Counter(encode({field: row[field] for field in fields}) for row in rows)
+
+        previous_combinations = combinations(old[association])
+        current_combinations = combinations(new[association])
+        if previous_combinations == current_combinations:
+            continue
         changed = {}
         for field in fields:
             previous = Counter(r[field] for r in old[association])
@@ -158,11 +174,20 @@ def change_summary(before, after):
                     "before": sorted(previous.items(), key=encode),
                     "after": sorted(current.items(), key=encode),
                 }
-        if changed:
-            comparisons.append({"association": association, "fields": sorted(changed), "values": changed})
+        if not changed:
+            changed["label_combination"] = {
+                "before": sorted(previous_combinations.items()),
+                "after": sorted(current_combinations.items()),
+            }
+        comparisons.append({"association": association, "fields": sorted(changed), "values": changed})
     old_counts = Counter(map(encode, before))
     new_counts = Counter(map(encode, after))
+    def category_counts(rows):
+        return sorted(Counter(row["frequency"] for row in rows).items(), key=encode)
+
     return {
+        "frequency_distribution_before": category_counts(before),
+        "frequency_distribution_after": category_counts(after),
         "added_associations": sorted(new.keys() - old.keys(), key=encode),
         "removed_associations": sorted(old.keys() - new.keys(), key=encode),
         "label_or_terminology_changes": comparisons,
@@ -235,8 +260,15 @@ def validate(source, expected_input, candidate):
     for mart, rows in gold.items():
         if sum(row[count_column] for row in rows) != len(current):
             raise ValueError(f"Gold row conservation failed for {mart}")
-    return {"source_rows": len(expected_input), "current_rows": len(current),
-            "quarantined_rows": len(quarantine), "gold_marts_validated": len(gold)}
+    counts = {"source_rows": len(expected_input), "current_rows": len(current),
+              "quarantined_rows": len(quarantine), "gold_marts_validated": len(gold)}
+    if source == "adr":
+        counts["missing_terminology_rows"] = sum(not (row["pt"] and row["soc"]) for row in current)
+        counts["quarantine_reasons"] = {
+            f"missing_{field}": sum(not row[field] for row in quarantine)
+            for field in ("product", "reaction")
+        }
+    return counts
 
 
 def source_schema(rows):

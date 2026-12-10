@@ -40,15 +40,15 @@ log = spark.table(f"{OPS}.ingestion_log").where(F.col("poll_run_id").isNotNull()
 # explicit false always disqualifies the poll.
 complete_flag = (F.lit(True) if "poll_complete" not in set(log.columns)
                  else F.coalesce(F.col("poll_complete"), F.lit(True)))
-polls = (log.groupBy("poll_run_id")
+eligible_polls = (log.groupBy("poll_run_id")
          .agg(F.count("*").alias("entries"),
               F.countDistinct("source_name").alias("unique_sources"),
               F.max("checked_at").alias("at"),
               F.min(complete_flag).alias("transactionally_complete"))
          .where((F.col("entries") == len(SOURCE_NAMES)) &
                 (F.col("unique_sources") == len(SOURCE_NAMES)) &
-                F.col("transactionally_complete"))
-         .orderBy(F.desc("at"), F.desc("poll_run_id")).limit(1).collect())
+                F.col("transactionally_complete")))
+polls = eligible_polls.orderBy(F.desc("at"), F.desc("poll_run_id")).limit(1).collect()
 if not polls:
     raise RuntimeError("No completed three-source ingestion poll; cannot validate Silver")
 committed_poll_id = polls[0]["poll_run_id"]
@@ -151,15 +151,15 @@ record("quarantine_rows_observed", quarantine_count, True)
 # Silver ignores these orphans by design; surface their size so partial runs
 # are visible instead of silent. Informational (always passes) because
 # orphan rows are expected artifacts of a failed, recoverable poll.
-committed = (log.where(F.col("snapshot_id").isNotNull())
+committed = (log.join(eligible_polls.select("poll_run_id"), "poll_run_id", "left_semi")
+             .where(F.col("snapshot_id").isNotNull())
              .select(F.col("snapshot_id").alias("_snapshot_id")).distinct())
-orphan_rows = 0
-for name in SOURCE_NAMES:
-    history = spark.table(f"{BRONZE}.{name}_snapshots")
-    # left_anti join is NULL-safe (review round 2): a NOT IN membership set
-    # containing NULL silently drops EVERY row from the result, mislabeling
-    # uncommitted rows as committed. Anti-join never has that failure mode.
-    orphan_rows += history.join(committed, "_snapshot_id", "left_anti").count()
+histories = [spark.table(f"{BRONZE}.{name}_snapshots").select("_snapshot_id")
+             for name in SOURCE_NAMES]
+history = histories[0]
+for source_history in histories[1:]:
+    history = history.unionByName(source_history)
+orphan_rows = history.join(committed, "_snapshot_id", "left_anti").count()
 record("uncommitted_bronze_snapshot_rows_ignored", orphan_rows, True)
 
 # The committed poll must carry the explicit poll_complete transaction flag

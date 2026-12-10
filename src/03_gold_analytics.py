@@ -24,6 +24,16 @@ OPS = f"{catalog}.drugsafety360_ops"
 # Pin UTC so computed_at/latest_snapshot_at match the Bronze/Silver layers.
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 plan = started_plan(spark, OPS)
+try:
+    job_poll_id = dbutils.jobs.taskValues.get(
+        taskKey="bronze_ingest", key="committed_poll_id",
+        default=None, debugValue=None)
+except Exception:
+    job_poll_id = None
+if job_poll_id and job_poll_id != plan["poll_id"]:
+    raise RuntimeError(
+        f"Job hand-off poll {job_poll_id} does not match the planned Silver poll {plan['poll_id']}."
+    )
 if plan["gold"]:
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {GOLD}")
 
