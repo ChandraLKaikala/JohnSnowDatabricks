@@ -141,3 +141,14 @@ Read-only resource verification confirms the identity returned by the Jobs, Pipe
 The static retention safety check reconstructs literal SQL fragments in interpolated and concatenated SQL calls. A dynamic table identifier does not conceal a short or dynamically specified VACUUM retention interval. This is a source-pattern check, not a proof of every runtime SQL path.
 The Free Edition source guard also covers literal dynamic access to classic Spark attributes, classic-module subimports, and explicit GPU transfers such as `model.cuda()` or `model.to('cuda')`. CPU transfers and ordinary attribute inspection remain allowed. Static checks cannot certify arbitrary runtime reflection.
 Saved release evidence is parsed as strict UTF-8 JSON with unique keys and finite JSON constants. Ambiguous, malformed, non-object, or larger-than-16-MiB release files stop verification without logging their contents. The limit is an explicit conservative bound for these small Free Edition projects.
+## Live job execution contract
+
+The post-deployment read-only smoke check compares the bound job with the
+resolved bundle configuration: exact unique task keys, dependency edges,
+run conditions, job and task timeouts, explicit retry counts, timeout retry
+policy, queue enablement, and maximum concurrent runs. A mismatch fails the
+release check rather than reporting success. The provider authorization
+flag must remain false by default; the schedule remains paused. These checks
+do not start any job, prove account-wide quota availability, or replace a full
+Databricks workflow acceptance run. Offline regression tests are in
+`.github/test_databricks_release_check.py`.

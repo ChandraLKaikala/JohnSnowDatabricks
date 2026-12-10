@@ -218,6 +218,49 @@ class StrictReleaseJsonTests(unittest.TestCase):
             path.write_bytes(b'{"large":"payload"}')
             with self.assertRaisesRegex(SystemExit, "oversized"):
                 load_release_json(path, max_bytes=4)
+class LiveJobExecutionContractTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = {
+            "timeout_seconds": 3000,
+            "max_concurrent_runs": 1,
+            "queue": {"enabled": True},
+            "tasks": [
+                {"task_key": "ingest", "timeout_seconds": 900, "max_retries": 1},
+                {"task_key": "validate", "timeout_seconds": 600, "max_retries": 0,
+                 "depends_on": [{"task_key": "ingest"}]},
+            ],
+            "parameters": [{"name": "marketplace_use_authorized", "default": "false"}],
+        }
+
+    def test_exact_graph_accepts_reordered_tasks_and_explicit_defaults(self):
+        live = copy.deepcopy(self.settings)
+        live["tasks"].reverse()
+        live["tasks"][0]["run_if"] = "ALL_SUCCESS"
+        live["tasks"][0]["retry_on_timeout"] = False
+        check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_rejects_execution_contract_drift(self):
+        for name, mutate in (
+            ("concurrency", lambda x: x.update(max_concurrent_runs=2)),
+            ("queue", lambda x: x.update(queue={"enabled": False})),
+            ("extra task", lambda x: x["tasks"].append({"task_key": "unexpected"})),
+            ("duplicate task", lambda x: x["tasks"].append(copy.deepcopy(x["tasks"][0]))),
+            ("missing task", lambda x: x["tasks"].pop()),
+            ("dependencies", lambda x: x["tasks"][1].update(depends_on=[])),
+            ("run condition", lambda x: x["tasks"][1].update(run_if="ALL_DONE")),
+            ("job timeout", lambda x: x.update(timeout_seconds=1)),
+            ("task timeout", lambda x: x["tasks"][0].update(timeout_seconds=1)),
+            ("retry timeout", lambda x: x["tasks"][0].update(retry_on_timeout=True)),
+            ("retry count", lambda x: x["tasks"][0].update(max_retries=2)),
+            ("provider authorization", lambda x: x["parameters"][0].update(default="true")),
+            ("missing provider authorization", lambda x: x.update(parameters=[])),
+        ):
+            with self.subTest(name=name):
+                live = copy.deepcopy(self.settings)
+                mutate(live)
+                with self.assertRaises(SystemExit):
+                    check_job_timeouts(live, self.settings, "jobs.example")
+
 
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):
