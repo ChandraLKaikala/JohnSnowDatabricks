@@ -911,3 +911,30 @@ def test_quality_rejects_same_count_silver_hash_substitution(spark_session, monk
         _execute_notebook("04_quality_gate.py", runtime)
     assert runtime.table("workspace.drugsafety360_ops.quality_check_log").where(
         "check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = false").count() == 1
+def test_native_manifest_rejects_non_object_and_duplicate_json_keys():
+    import gold_publication as gp
+    generations = {mart: "a"*32 for mart in gp.MART_NAMES}
+    row = {"release_id":"a"*32, "sequence":1, "poll_id":"poll",
+           "generations":json.dumps(generations)}
+    assert gp.parse_manifest(row)["generations"] == generations
+    for payload in ("null", "[]", "{", json.dumps(generations)[:-1] + ',"executive_metrics":"' + "b"*32 + '"}'):
+        with pytest.raises(RuntimeError, match="invalid generation"):
+            gp.parse_manifest({**row, "generations":payload})
+
+
+@pytest.mark.integration
+def test_native_gold_active_pointer_requires_matching_receipt(spark_session):
+    import gold_publication as gp
+    runtime = _Runtime(spark_session)
+    table = f"{TEST_GOLD}.{gp.MANIFEST}"
+    identifier = "a"*32
+    payload = json.dumps({mart: identifier for mart in gp.MART_NAMES})
+    fields = "kind string, id string, release_id string, sequence long, generations string, poll_id string"
+    active = ("active", "slot", identifier, 1, payload, "poll")
+    for rows in ([active], [active, ("release", identifier, identifier, 1, payload, "different")]):
+        runtime.tables[table] = spark_session.createDataFrame(rows, fields)
+        with pytest.raises(RuntimeError, match="matching immutable release receipt"):
+            gp.read_head(runtime, TEST_GOLD)
+    runtime.tables[table] = spark_session.createDataFrame(
+        [active, ("release", identifier, identifier, 1, payload, "poll")], fields)
+    assert gp.read_head(runtime, TEST_GOLD)["release_id"] == identifier
