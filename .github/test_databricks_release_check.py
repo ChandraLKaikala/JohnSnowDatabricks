@@ -159,6 +159,17 @@ class LiveTimeoutTests(unittest.TestCase):
     def test_matching_timeout_settings_pass(self):
         check_job_timeouts(self.settings, copy.deepcopy(self.settings), "jobs.example")
 
+    def test_extra_duplicate_and_unbounded_tasks_fail(self):
+        for tasks in (self.settings["tasks"] * 2,
+                      self.settings["tasks"] + [{"task_key": "extra", "timeout_seconds": 900}],
+                      [{"task_key": "refresh", "timeout_seconds": True}],
+                      [{"task_key": "refresh", "timeout_seconds": 900, "retry_on_timeout": "false"}]):
+            with self.subTest(tasks=tasks), self.assertRaisesRegex(SystemExit, "timeout"):
+                check_job_timeouts({**self.settings, "tasks": tasks}, self.settings, "jobs.example")
+        with self.assertRaisesRegex(SystemExit, "timeout"):
+            check_job_timeouts({**self.settings, "timeout_seconds": 0},
+                               {**self.settings, "timeout_seconds": 0}, "jobs.example")
+
     def test_missing_job_timeout_and_drifted_task_timeout_fail(self):
         for live in (
             {"tasks": self.settings["tasks"]},
