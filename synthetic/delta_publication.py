@@ -119,19 +119,23 @@ class DeltaPublication:
 
     def activate(self, attempt, previous_id, manifest_id, manifest, report):
         published = encode({**report, "status": "published"})
-        values = ", ".join(
-            f"({', '.join(map(literal, row))})"
-            for row in (
-                ("active", "slot", manifest_id, None),
-                ("manifest", manifest_id, manifest_id, encode(manifest)),
-                ("attempt", attempt, manifest_id, published),
+        columns = ("kind", "id", "manifest_id", "payload")
+        candidates = (
+            ("active", "slot", manifest_id, None),
+            ("manifest", manifest_id, manifest_id, encode(manifest)),
+            ("attempt", attempt, manifest_id, published),
+        )
+        source = " UNION ALL ".join(
+            "SELECT " + ", ".join(
+                f"{literal(value)} AS {column}" for column, value in zip(columns, row)
             )
+            for row in candidates
         )
         [result] = self.run_sql(f"""
             MERGE INTO {STATE} AS target
             USING (
                 SELECT candidate.*
-                FROM VALUES {values} AS candidate(kind, id, manifest_id, payload)
+                FROM ({source}) AS candidate
                 WHERE EXISTS (
                     SELECT 1 FROM {STATE}
                     WHERE kind='active' AND id='slot'
