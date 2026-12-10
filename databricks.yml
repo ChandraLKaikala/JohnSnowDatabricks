@@ -15,6 +15,7 @@ sync:
   exclude:
     - dashboards/*.lvdash.json
     - dashboards/jsl_source_explorer.json
+    - synthetic/**
 
 targets:
   dev:
