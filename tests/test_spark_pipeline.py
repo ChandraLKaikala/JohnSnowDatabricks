@@ -896,3 +896,19 @@ def test_bronze_rejects_corrupted_payload_with_unchanged_stored_hash(spark_sessi
         _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(table) is before
     assert runtime.table("workspace.drugsafety360_ops.ingestion_log").where("poll_complete = false").count() == 1
+
+
+@pytest.mark.integration
+def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log_table = "workspace.drugsafety360_ops.ingestion_log"
+    log = runtime.table(log_table)
+    malformed = (log.withColumn("poll_run_id", F.lit("FAILED_COMPLETE"))
+                 .withColumn("status", F.lit("failed"))
+                 .withColumn("poll_complete", F.lit(True))
+                 .withColumn("checked_at", F.current_timestamp()))
+    runtime.tables[log_table] = malformed
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("02_silver_standardize.py", runtime)
+    with pytest.raises(RuntimeError, match="No completed three-source"):
+        _execute_notebook("04_quality_gate.py", runtime)
