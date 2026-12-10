@@ -182,16 +182,16 @@ def test_marketplace_authorization_required_before_any_spark_access(notebook):
 def test_maintenance_window_and_file_threshold():
     commands = []
     table_sizes = {
-        "workspace.drugsafety360_bronze.small_files": (9, 9 * 1024 * 1024),
-        "workspace.drugsafety360_bronze.large_files": (9, 9 * 16 * 1024 * 1024),
-        "workspace.drugsafety360_bronze.few_files": (2, 1024),
+        "workspace.drugsafety360_bronze.adr_reference_snapshots": (9, 9 * 1024 * 1024),
+        "workspace.drugsafety360_bronze.chemical_annotations_snapshots": (9, 9 * 16 * 1024 * 1024),
+        "workspace.drugsafety360_bronze.narrative_labels_snapshots": (2, 1024),
     }
 
     def command(sql):
         commands.append(sql)
         if sql.startswith("DESCRIBE DETAIL "):
             files, size = table_sizes[sql.removeprefix("DESCRIBE DETAIL ")]
-            return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files, "sizeInBytes": size})
+            return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files, "sizeInBytes": size, "id": sql.removeprefix("DESCRIBE DETAIL ")})
 
     runtime = SimpleNamespace(conf=SimpleNamespace(set=lambda *_: None), sql=command,
                               catalog=SimpleNamespace(tableExists=table_sizes.__contains__))
@@ -203,7 +203,7 @@ def test_maintenance_window_and_file_threshold():
     assert notebook["maintenance_due"](monday_ct, False)
     assert notebook["maintenance_due"](monday_utc_sunday_ct, True)
 
-    missing = "workspace.drugsafety360_bronze.missing"
+    missing = "workspace.drugsafety360_silver.adr_reference_current"
     with pytest.raises(RuntimeError, match="missing tables"):
         notebook["maintain_tables"]([*table_sizes, missing], False)
     assert not commands
@@ -213,7 +213,7 @@ def test_maintenance_window_and_file_threshold():
     commands.clear()
     notebook["maintain_tables"](table_sizes, False, consumer_retention_verified=True)
     assert [cmd for cmd in commands if cmd.startswith("OPTIMIZE ")] == [
-        "OPTIMIZE workspace.drugsafety360_bronze.small_files"
+        "OPTIMIZE workspace.drugsafety360_bronze.adr_reference_snapshots"
     ]
     assert [cmd for cmd in commands if cmd.startswith("VACUUM ")] == [
         f"VACUUM {table} RETAIN 168 HOURS" for table in table_sizes
