@@ -10,6 +10,13 @@ import re
 from pyspark.sql import functions as F
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
+dbutils.widgets.dropdown("marketplace_use_authorized", "false", ["false", "true"])
+if dbutils.widgets.get("marketplace_use_authorized") != "true":
+    raise PermissionError(
+        "Marketplace data use is disabled. Confirm listing-specific authorization "
+        "for automated use and downstream retention before setting marketplace_use_authorized=true."
+    )
+
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
 if catalog != "workspace" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):

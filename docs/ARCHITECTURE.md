@@ -43,7 +43,7 @@ workspace.drugsafety360_gold
 workspace.drugsafety360_ops.quality_check_log
      |
      +--> AI/BI Dashboard (after validating Gold outputs)
-     +--> Maintenance: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on all Bronze/Silver/Gold tables
+     +--> Maintenance: weekly file-metadata check, conditional OPTIMIZE, seven-day Delta VACUUM
 ```
 
 The connected workspace has a Gold Explorer draft based on `dashboards/gold_explorer.lvdash.json`. Its seven datasets query the seven Gold marts. The optional Source Explorer definition lives in `dashboards/jsl_source_explorer.json` as a reference. See [the deployment guide](DEPLOYMENT_GUIDE.md#6-dashboard) for the independent checks required before publication.
@@ -79,7 +79,7 @@ Silver current tables use the **last completed three-source ingestion poll's man
 No treatment suggestions, safety conclusions, side-effect probabilities, patient-level risks or diagnosis predictions are generated.
 
 ## Orchestration and \"real-time\"
-A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on the 14 Bronze/Silver/Gold tables, `max_retries: 0`, after the quality gate). The `dev` bundle target enables a daily midnight America/Chicago trigger. The alternate `free` target inherits the paused job schedule. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
+A Databricks Asset Bundle defines a sequential five-task serverless Job: Bronze → Silver → Gold → Quality → Maintenance (`src/05_maintenance.py`, weekly compaction according to Delta file metadata and a seven-day file-retention window, `max_retries: 0`, after the quality gate). Both targets keep the daily midnight America/Chicago schedule paused pending listing-specific authorization. A daily batch provides eventual detection of **Marketplace changes only if the provider publishes them**; it cannot make a static 2006–2016 dataset real-time. Triggered/continuous streaming would require a separately licensed live source (and different event-time/event-ID contracts).
 
 For Free Edition keep costs bounded: one job run at once, no simultaneous tasks, inspect compute quota, adjust recurrence downwards for static data, and turn off idle resources. Feature availability and quota can vary; confirm in your workspace.
 
@@ -88,7 +88,7 @@ For Free Edition keep costs bounded: one job run at once, no simultaneous tasks,
 - Writes are explicitly restricted to new `workspace.drugsafety360_*` schemas.
 - The ingestion allowlist excludes `Remarks_by_Patient`, long source sentences, comments and judgment remarks.
 - Verify provider Marketplace terms before copying into your own Delta tables, exporting, publishing, or redistributing output.
-- **Marketplace downstream-copy rights remain unconfirmed.** Do not claim otherwise.
+- Marketplace processing is disabled by default. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 - Do not commit Marketplace data, account tokens, user details, patient text or notebook output containing narratives into GitHub.
 - Use Unity Catalog privileges for separate reader/writer roles; the example does **not** automatically grant access to users or service principals.
 
@@ -99,7 +99,7 @@ For Free Edition keep costs bounded: one job run at once, no simultaneous tasks,
 - Gold: descriptive aggregates and timestamped computation.
 - Quality gate: check the committed poll's Bronze-to-Silver counts, verify `source_snapshot_id` on each nonempty Silver output (not only record counts), and validate all seven Gold marts by RECOMPUTING each aggregation from Silver and comparing the full row multisets in both directions (`exceptAll`) — wrong grouping labels or incorrect per-group distinct metrics fail, not just wrong totals. The committed poll must carry `poll_complete=true` (legacy NULL rows predate the flag and pass; an explicit `false` fails), orphan Bronze snapshot rows from failed polls are surfaced informationally via a NULL-safe `left_anti` join, and the Job task value `committed_poll_id` published by Bronze is cross-checked so tasks never independently resolve 'latest'.
 - **No `drugsafety360_quality` schema — BY DESIGN.** There is deliberately no `workspace.drugsafety360_quality` schema. `src/04_quality_gate.py` writes every check result to `workspace.drugsafety360_ops.quality_check_log` (alongside the ingestion log in the same ops schema), and no notebook or SQL file references a `drugsafety360_quality` schema. Do not create that schema; its absence is not a gap.
-- Maintenance: OPTIMIZE + VACUUM RETAIN 168 HOURS (7 days) on Bronze/Silver/Gold only; ops audit logs are not vacuumed. A missing table fails the maintenance task loudly instead of being silently treated as maintained.
+- Maintenance: on Mondays in America/Chicago, use `DESCRIBE DETAIL` to detect eight or more active files averaging under 16 MiB, compact those tables, and retain seven days of obsolete Delta files. This applies to Bronze, Silver and Gold only. A missing table fails the maintenance task loudly instead of being silently treated as maintained.
 - Limitations: no automated medical/coding validation, no source SLA, no reliable source event-time latency measure, no regulatory compliance certification.
 
 ## Existing-workspace cleanup isolation
