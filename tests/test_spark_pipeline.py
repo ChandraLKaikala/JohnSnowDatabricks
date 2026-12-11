@@ -65,6 +65,11 @@ class _Runtime:
         return self.session.createDataFrame(*args, **kwargs)
 
     def sql(self, command):
+        catalog = SOURCE.split(".", 1)[0]
+        if command == f"SHOW CATALOGS LIKE '{catalog}'":
+            exists = any(name.startswith(SOURCE + ".") for name in self.tables)
+            rows = [(catalog,)] if exists else []
+            return self.session.createDataFrame(rows, "catalog string")
         prefix = "CREATE SCHEMA IF NOT EXISTS "
         assert command.startswith(prefix), f"Unexpected SQL write: {command}"
         name = command[len(prefix):]
@@ -540,6 +545,14 @@ def _prepare(spark_session, monkeypatch, through):
     for name in _STAGE_STAGES[through]:
         _execute_notebook(name, runtime)
     return runtime
+
+
+@pytest.mark.integration
+def test_source_preflight_fails_when_catalog_is_not_visible(spark_session):
+    runtime = _Runtime(spark_session)
+    with pytest.raises(RuntimeError, match="source catalog is not visible"):
+        _execute_notebook("00_source_preflight.py", runtime)
+    assert runtime.created_schemas == []
 
 
 @pytest.mark.integration

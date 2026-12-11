@@ -8,37 +8,21 @@ from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
 
-# JSD-001: Catalog existence validation for Free Edition compatibility
-def validate_catalog_exists(spark, catalog_name):
-    """Verify that the target catalog exists in Unity Catalog.
+SOURCE_SCHEMA = "john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction"
 
-    Args:
-        spark: SparkSession
-        catalog_name: Name of the catalog to validate
 
-    Raises:
-        RuntimeError: If catalog does not exist or is not accessible
-    """
+def validate_source_catalog(spark, catalog_name):
+    """Check exact catalog visibility after the Marketplace authorization guard."""
     import re
     if not isinstance(catalog_name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog_name):
-        raise ValueError(f"Invalid catalog name: {catalog_name}")
+        raise ValueError("Invalid source catalog identifier")
+    catalogs = spark.sql(f"SHOW CATALOGS LIKE '{catalog_name}'").limit(2).collect()
+    if len(catalogs) != 1 or catalogs[0][0] != catalog_name:
+        raise RuntimeError("The expected Marketplace source catalog is not visible to this identity")
 
-    try:
-        result = spark.sql(f"SHOW CATALOGS LIKE '{catalog_name}'").collect()
-        if not result:
-            raise RuntimeError(
-                f"Catalog '{catalog_name}' does not exist or is not accessible. "
-                f"Ensure the catalog is created in Unity Catalog before running this notebook."
-            )
-    except Exception as e:
-        if "does not exist" in str(e).lower() or "not accessible" in str(e).lower():
-            raise RuntimeError(f"Catalog '{catalog_name}' validation failed: {e}")
-        raise
 
-# Validate the John Snow Labs source catalog exists before proceeding
-validate_catalog_exists(spark, "john_snow_labs_adverse_drug_and_product_reaction")
+validate_source_catalog(spark, SOURCE_SCHEMA.split(".", 1)[0])
 
-SOURCE_SCHEMA = "john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction"
 EXPECTED = {
     "adverse_reaction_with_preferred_term_and_system_organ_class_codes": [
         "Medicinal_Product", "Active_Substance", "Date_Of_Most_Recent_SPC",
