@@ -10,7 +10,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - Declares the fully qualified Unity Catalog source schema `john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction`.
 - Lists three exact table names and required columns separately.
 - Why: a generic "adverse events" API schema would be incorrect for this listing.
-- Expected: variables `SOURCE_SCHEMA` and `EXPECTED` exist. No Spark action yet.
+- After provider authorization, verifies that the exact source catalog is visible via a bounded read-only catalog lookup. The three source tables are still checked separately in the next cell.
 
 ### Cell 2 — Validate and count
 - Uses `spark.table` on each table; `frame.columns` detects missing fields.
