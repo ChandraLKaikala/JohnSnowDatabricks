@@ -93,6 +93,23 @@ def test_job_has_an_authorization_gate_before_its_five_processing_tasks():
     assert maintenance["notebook_task"]["notebook_path"] == "../src/05_maintenance.py"
     assert maintenance["notebook_task"]["base_parameters"]["target_catalog"] == "${var.target_catalog}"
     assert all(task.get("run_if", "ALL_SUCCESS") == "ALL_SUCCESS" for task in job["tasks"])
+def test_release_guard_rejects_the_wrong_branch_and_downstream_bypass(monkeypatch):
+    import runpy
+    import pytest
+
+    monkeypatch.syspath_prepend(str(ROOT / ".github"))
+    check = runpy.run_path(str(ROOT / ".github/databricks_release_check.py"))["check_scheduled_authorization"]
+    job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
+    check(job)
+    bronze = job["tasks"][2]
+    bronze["depends_on"][0]["outcome"] = "false"
+    with pytest.raises(SystemExit, match="Unsafe provider task dependency"):
+        check(job)
+    bronze["depends_on"][0]["outcome"] = "true"
+    job["tasks"][-1]["run_if"] = "ALL_DONE"
+    with pytest.raises(SystemExit, match="Unsafe provider task dependency"):
+        check(job)
+
 def test_source_is_real_and_privacy_is_preserved():
     bronze = (ROOT / "src/01_bronze_ingest.py").read_text()
     assert EXPECTED_SOURCE in bronze
