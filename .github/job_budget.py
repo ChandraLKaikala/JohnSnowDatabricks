@@ -31,18 +31,27 @@ def execution_budget(job):
         key = task.get("task_key")
         if not isinstance(key, str) or not key.strip() or key in indexed:
             raise ValueError("Invalid or duplicate task key")
-        if any(field in task for field in ("for_each_task", "run_job_task", "condition_task")):
+        if any(field in task for field in ("for_each_task", "run_job_task")):
             raise ValueError("Nested or conditional task budgets require a separate reviewed bound")
-        timeout = nonnegative(task.get("timeout_seconds"), f"{key} timeout", positive=True)
-        retries = nonnegative(task.get("max_retries"), f"{key} max_retries")
+        conditional = "condition_task" in task
+        if conditional and (
+            {field for field in task if field.endswith("_task")} != {"condition_task"}
+            or any(task.get(field, 0) != 0 for field in ("timeout_seconds", "max_retries", "min_retry_interval_millis"))
+            or task.get("retry_on_timeout", False) is not False
+        ):
+            raise ValueError("A condition task must be a non-compute branch without retries")
+        timeout = 0 if conditional else nonnegative(task.get("timeout_seconds"), f"{key} timeout", positive=True)
+        retries = nonnegative(task.get("max_retries", 0 if conditional else None), f"{key} max_retries")
         interval_ms = nonnegative(task.get("min_retry_interval_millis", 0), f"{key} retry interval")
-        if type(task.get("retry_on_timeout")) is not bool:
+        if type(task.get("retry_on_timeout", False if conditional else None)) is not bool:
             raise ValueError("Every task needs an explicit timeout retry policy")
         if "notebook_task" in task and task.get("disable_auto_optimization") is not True:
             raise ValueError("Serverless automatic retries must be disabled to bound notebook attempts")
         dependencies[key] = []
         for dependency in task.get("depends_on", []):
-            if not isinstance(dependency, dict) or set(dependency) != {"task_key"}:
+            if (not isinstance(dependency, dict) or set(dependency) - {"task_key", "outcome"}
+                    or not isinstance(dependency.get("task_key"), str)
+                    or ("outcome" in dependency and dependency["outcome"] not in ("true", "false"))):
                 raise ValueError("Invalid task dependency")
             dependencies[key].append(dependency["task_key"])
         if len(set(dependencies[key])) != len(dependencies[key]):
@@ -51,6 +60,10 @@ def execution_budget(job):
         costs[key] = timeout + retries * max(timeout, (interval_ms + 999) // 1000)
     if any(dep not in indexed for parents in dependencies.values() for dep in parents):
         raise ValueError("Unknown task dependency")
+    for task in tasks:
+        for dependency in task.get("depends_on", []):
+            if ("outcome" in dependency) != ("condition_task" in indexed[dependency["task_key"]]):
+                raise ValueError("A condition dependency requires an explicit branch outcome")
     visiting, totals = set(), {}
 
     def duration(key):

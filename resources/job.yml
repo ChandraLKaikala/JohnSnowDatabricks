@@ -2,22 +2,39 @@ resources:
   jobs:
     drugsafety360_refresh:
       name: drugsafety360_refresh
-      description: "Historical source-change polling for private DrugSafety360 reference analytics."
+      description: "Daily authorization check and gated source-change polling for private DrugSafety360 reference analytics."
       max_concurrent_runs: 1
-      timeout_seconds: 7800
+      timeout_seconds: 8100
       queue:
         enabled: true
       schedule:
         quartz_cron_expression: "0 0 0 * * ?"
         timezone_id: America/Chicago
-        pause_status: PAUSED
+        pause_status: UNPAUSED
       parameters:
         - name: marketplace_use_authorized
           default: "false"
         - name: run_maintenance_now
           default: "false"
       tasks:
+        - task_key: check_marketplace_authorization
+          disable_auto_optimization: true
+          timeout_seconds: 180
+          max_retries: 0
+          retry_on_timeout: false
+          notebook_task:
+            notebook_path: ../src/00_check_marketplace_authorization.py
+        - task_key: marketplace_processing_allowed
+          depends_on:
+            - task_key: check_marketplace_authorization
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.check_marketplace_authorization.values.authorized}}"
+            right: "true"
         - task_key: bronze_ingest
+          depends_on:
+            - task_key: marketplace_processing_allowed
+              outcome: "true"
           disable_auto_optimization: true
           timeout_seconds: 900
           max_retries: 1

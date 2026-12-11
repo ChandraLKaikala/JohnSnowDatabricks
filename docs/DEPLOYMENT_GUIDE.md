@@ -39,7 +39,7 @@ Check `target_catalog` widget is `workspace`. Never set it to the provider's rea
 3. Open the **Deployments** pane; under Targets select **dev**.
 4. Click **Deploy**, inspect the validation and proposed resource changes, and confirm **Deploy**.
 5. Under **Bundle resources**, find the `drugsafety360_refresh` Job and click **Run** / the play control.
-6. Monitor all five tasks in order: Bronze → Silver → Gold → Quality → Maintenance. Verify the tables and quality logs after the run.
+6. Verify the authorization check and branch first. After a documented grant and operator approval, monitor Bronze → Silver → Gold → Quality → Maintenance and verify the published evidence.
 
 The bundle root uses the standard user-owned `/Workspace/Users/<user>/.bundle/drugsafety360_jsl/dev` path for **deployed artifacts**, separate from `/Workspace/Users/<user>/DrugSafety360` (Git checkout). Do not manually copy generated `.bundle` files into your Git folder.
 
@@ -53,7 +53,7 @@ From a **local clone** of the repository (not the Databricks browser SQL editor)
 - `databricks bundle deploy -t dev` — deploy code and Job.
 - `databricks bundle run drugsafety360_refresh -t dev` — run five dependent tasks.
 
-Deploy to the adopted `dev` job to preserve its identity and paused midnight America/Chicago schedule. The alternate `free` target also stays paused. Verify a scheduled run after a reviewed grant and future release re-enable processing. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
+Deploy to the adopted `dev` job to preserve its identity and its midnight America/Chicago schedule. The alternate `free` target stays inactive. Verify the scheduled authorization check in Runs. With the grant absent, the five processing tasks should be skipped. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
 
 ## 5. Verify real tables; do not trust only the UI
 In Databricks SQL, run:
@@ -94,8 +94,8 @@ Before using the reference to recreate a preview, confirm the Marketplace terms,
 
 ## Versioned Gold rollout after provider authorization
 
-The paused bundle includes the Gold publication path. Before re-enabling the
-job, review the grant for staged private copies, previous validated releases,
+The bundle includes the Gold publication path. Before enabling provider
+processing, review the grant for staged private copies, previous validated releases,
 retention and named reader access. The first authorized run creates the
 typed generation tables and validates all seven marts before activating a
 release. Existing dashboard queries continue reading their current legacy

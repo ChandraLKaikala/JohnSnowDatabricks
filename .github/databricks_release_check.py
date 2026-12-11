@@ -187,7 +187,8 @@ def check_job_timeouts(live, expected, resource):
         for task in tasks:
             key = task.get("task_key")
             if (not isinstance(key, str) or not key.strip() or key in result
-                    or not positive_timeout(task) or type(task.get("retry_on_timeout", False)) is not bool):
+                    or ("condition_task" not in task and not positive_timeout(task))
+                    or type(task.get("retry_on_timeout", False)) is not bool):
                 sys.exit(f"Invalid or duplicate task timeout metadata: {resource}")
             result[key] = task
         return result
@@ -219,7 +220,7 @@ def check_job_timeouts(live, expected, resource):
         if (dependencies(observed) != dependencies(task)
                 or observed.get("run_if", "ALL_SUCCESS") != task.get("run_if", "ALL_SUCCESS")):
             sys.exit(f"Live task dependencies differ from the deployment target: {resource}/{key}")
-        if observed["timeout_seconds"] != task["timeout_seconds"]:
+        if observed.get("timeout_seconds", 0) != task.get("timeout_seconds", 0):
             sys.exit(f"Live task timeout differs from the deployment target: {resource}/{key}")
         if observed.get("retry_on_timeout", False) != task.get("retry_on_timeout", False):
             sys.exit(f"Live timeout retry policy differs from the deployment target: {resource}/{key}")
@@ -283,6 +284,9 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
                     or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
                 mismatch(key)
+        elif kind == "condition_task":
+            if target_entry != actual_entry:
+                mismatch(key)
         elif kind == "pipeline_task":
             target_id = resolve_pipeline(target_entry.get("pipeline_id"), key)
             actual_id = actual_entry.get("pipeline_id")
@@ -301,7 +305,11 @@ def check_saved_job_entrypoints(plan, config):
             continue
         entry = plan["plan"][f"resources.{resource}"]
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
-        check_job_entrypoints(observed, config["resources"]["jobs"][key], resource, saved_plan=True)
+        target = config["resources"]["jobs"][key]
+        check_job_entrypoints(observed, target, resource, saved_plan=True)
+        if "marketplace_use_authorized" in {p.get("name") for p in target.get("parameters", [])}:
+            check_scheduled_authorization(target)
+            check_scheduled_authorization(observed)
 
 
 def smoke_check(summary, config):
@@ -317,6 +325,7 @@ def smoke_check(summary, config):
             target = config["resources"]["jobs"][key]
             check_job_timeouts(settings, target, resource)
             check_job_entrypoints(settings, target, resource)
+            check_scheduled_authorization(settings)
             live_schedule = settings.get("schedule", {})
             target_schedule = target["schedule"]
             fields = ("pause_status", "quartz_cron_expression", "timezone_id")
@@ -367,11 +376,48 @@ def check_direct_deployment(marker, config):
             or marker.get("direct_deployment") is not True):
         sys.exit("This repository has not authorized direct deployment for the bound dev target.")
 
-    job = config.get("resources", {}).get("jobs", {}).get("drugsafety360_refresh", {})
+    check_scheduled_authorization(config.get("resources", {}).get("jobs", {}).get("drugsafety360_refresh", {}))
+
+
+def check_scheduled_authorization(job):
+    """Keep the adopted schedule running while closing every provider task behind the gate."""
     authorization = [parameter.get("default") for parameter in job.get("parameters", [])
                      if parameter.get("name") == "marketplace_use_authorized"]
-    if job.get("schedule", {}).get("pause_status") != "PAUSED" or authorization != ["false"]:
-        sys.exit("Direct deployment must preserve the paused Marketplace authorization hold.")
+    if job.get("schedule", {}).get("pause_status") != "UNPAUSED" or authorization != ["false"]:
+        sys.exit("The adopted schedule must be enabled with provider processing disabled by default.")
+
+    tasks = job.get("tasks", [])
+    keys = [task.get("task_key") for task in tasks]
+    dependencies = {
+        "check_marketplace_authorization": [],
+        "marketplace_processing_allowed": [{"task_key": "check_marketplace_authorization"}],
+        "bronze_ingest": [{"task_key": "marketplace_processing_allowed", "outcome": "true"}],
+        "silver_standardize": [{"task_key": "bronze_ingest"}],
+        "gold_analytics": [{"task_key": "silver_standardize"}],
+        "quality_gate": [{"task_key": "gold_analytics"}],
+        "maintenance": [{"task_key": "quality_gate"}],
+    }
+    if len(keys) != len(dependencies) or set(keys) != set(dependencies):
+        sys.exit("Expected the exact authorization-gated provider task graph.")
+    indexed = {task["task_key"]: task for task in tasks}
+    for key, expected in dependencies.items():
+        actual = indexed[key]
+        if actual.get("depends_on", []) != expected or actual.get("run_if", "ALL_SUCCESS") != "ALL_SUCCESS":
+            sys.exit(f"Unsafe provider task dependency: {key}")
+
+    check = indexed["check_marketplace_authorization"].get("notebook_task", {})
+    guard_path = check.get("notebook_path", "")
+    expected_path = "src/00_check_marketplace_authorization"
+    if (not isinstance(guard_path, str)
+            or not guard_path.removesuffix(".py").endswith("/" + expected_path)
+            or check.get("source", "WORKSPACE") != "WORKSPACE"):
+        sys.exit("Expected the dedicated authorization-only notebook.")
+    if indexed["marketplace_processing_allowed"].get("condition_task") != {
+        "op": "EQUAL_TO",
+        "left": "{{tasks.check_marketplace_authorization.values.authorized}}",
+        "right": "true",
+    }:
+        sys.exit("Expected the provider task branch to require positive authorization.")
 
 
 if __name__ == "__main__":
