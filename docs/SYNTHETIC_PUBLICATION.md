@@ -255,5 +255,4 @@ corrupt disposable namespaces, available for inspection. The runner does
 not execute `DROP`, `DELETE`, `VACUUM`, or dashboard publication. Any later
 cleanup is a separate reviewed action. No live execution of this new matrix
 is claimed by the code change; successful local tests validate its guards
-and generated transformations only. The provider grant and paused schedule
-remain in force independently of this synthetic work.
+and generated transformations only. The Marketplace authorization gate remains in force independently of this synthetic work.

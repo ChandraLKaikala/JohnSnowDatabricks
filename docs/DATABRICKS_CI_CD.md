@@ -6,7 +6,7 @@ Repository pushes and pull requests validate source. On `main`, manually
 run **DrugSafety360 validation** with `operation=status`, `operation=plan`, or
 `operation=deploy`. Deployment is an explicit choice. It applies a guarded
 saved plan against the adopted `dev` target and verifies the live binding.
-It checks the paused schedule and disabled provider authorization before apply.
+It checks the enabled daily schedule, authorization branch, and disabled provider-processing default before apply and in live readback.
 The workflow does not start the job.
 
 The shared coordinator remains a staged rollout. The checked-in project marker
@@ -15,7 +15,7 @@ deployment. See [coordinated releases and acceptance evidence](PORTFOLIO_RELEASE
 
 Historical deployment evidence:
 
-The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. The adopted `dev` schedule was briefly restored by owner instruction. The latest release reinstates the provider authorization hold.
+The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48482219256) validated and deployed the paused job definition using the `databricks-free` environment. That release predates the current schedule, which runs only an authorization check while the provider hold is active.
 
 
 ## One-time setup
@@ -141,7 +141,7 @@ CI reuses target `dev` and its existing workspace root. Run
 maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
-Then run `databricks bundle plan -t dev`. The adopted `dev` schedule stays paused at midnight America/Chicago pending a documented grant. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+Then run `databricks bundle plan -t dev`. The adopted `dev` job checks the provider gate at midnight America/Chicago. A closed gate produces a successful check and skipped processing tasks. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
 
 The workflow access check requires the currently reviewed first-party action families as well as full commit pins, and inspects all expression strings for secret-context references, including case variations and indirect expressions. Any new action family requires an explicit reviewed allowlist change. Only the protected release step may receive the two expected Databricks secret expressions.
 The read-only schedule check reports `HISTORY_NOT_EVALUATED` when the bounded history contains duplicate run IDs, future timestamps, malformed required metadata, or exceeds the requested limit. It does not certify success or a missed schedule from ambiguous evidence.
@@ -163,7 +163,7 @@ resolved bundle configuration: exact unique task keys, dependency edges,
 run conditions, job and task timeouts, explicit retry counts, timeout retry
 policy, queue enablement, and maximum concurrent runs. A mismatch fails the
 release check rather than reporting success. The provider authorization
-flag must remain false by default; the schedule remains paused. These checks
+flag defaults to false, and the daily schedule stays enabled. Deployment checks the authorization test and every downstream dependency. These checks
 do not start any job, prove account-wide quota availability, or replace a full
 Databricks workflow acceptance run. Offline regression tests are in
 `.github/test_databricks_release_check.py`.

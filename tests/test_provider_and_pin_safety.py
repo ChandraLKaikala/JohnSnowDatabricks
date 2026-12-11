@@ -112,3 +112,26 @@ def test_valid_grant_still_requires_exact_operator_opt_in(operator):
     widgets = SimpleNamespace(dropdown=lambda *args: None, get=lambda _: operator)
     with patch.dict(authorize.__globals__, {"PROVIDER_GRANT": grant()}):
         assert authorize(widgets) is False
+
+
+def test_scheduled_guard_short_circuits_without_any_data_access(monkeypatch):
+    from types import SimpleNamespace
+
+    class Widgets:
+        def dropdown(self, name, default, options):
+            assert name == "marketplace_use_authorized"
+
+        def get(self, name):
+            return "true"  # Operator approval alone cannot enable a missing grant.
+
+    values = {}
+    monkeypatch.syspath_prepend(str(ROOT / "src"))
+    runpy.run_path(
+        str(ROOT / "src/00_check_marketplace_authorization.py"),
+        init_globals={"dbutils": SimpleNamespace(
+            widgets=Widgets(), jobs=SimpleNamespace(taskValues=SimpleNamespace(
+                set=lambda *, key, value: values.update({key: value})
+            ))
+        )},
+    )
+    assert values == {"authorized": "false"}

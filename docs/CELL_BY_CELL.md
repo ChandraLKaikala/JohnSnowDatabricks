@@ -1,5 +1,13 @@
 # DrugSafety360 — Cell-by-Cell Notebook Walkthrough
 
+## Scheduled authorization check
+
+`src/00_check_marketplace_authorization.py` evaluates the existing provider grant
+and the operator flag, then emits a Boolean result as a task value. The
+Databricks condition task opens the processing branch only for an affirmative
+result. The notebook checks authorization metadata in code and never opens the
+Marketplace catalog or workspace tables.
+
 This guide follows the `# COMMAND ----------` boundaries in the seven source notebooks under `src/`. Each numbered **code step** is a Python cell **preceded by a separate Markdown explanation cell**. Therefore, code step 1 is the *second physical notebook cell*, code step 2 is the fourth, and so on; the guide's numbers do **not** correspond to the full Databricks cell index. CI exercises these code cells with synthetic Spark data but cannot validate real Databricks permissions or Delta writes.
 
 ## Notebook 00_source_preflight.py — start here

@@ -34,7 +34,12 @@ targets:
       target_catalog: drugsafety360_experiment_disabled
     # Second target for the Free Edition workspace (same pattern as
     # ChandraLKaikala/retail-ai-free-edition). Also mode: development:
-    # Both targets inherit the paused schedule from resources/job.yml.
+    resources:
+      jobs:
+        drugsafety360_refresh:
+          schedule:
+            pause_status: PAUSED
+    # Keep the undeployed experimental target inactive.
     # `dev` stays the default target, so the deployed job
     # [dev lokeshchandra_kaikala] drugsafety360_refresh is unaffected.
     workspace:

@@ -89,11 +89,11 @@ Presenter note: Every count is a reference/annotation count, not patient cases o
 ---
 
 ## Slide 9 — Orchestration and observability
-- Bronze → Silver → Gold → Quality → Maintenance in one serverless Job.
+- The daily job checks Marketplace authorization before Bronze → Silver → Gold → Quality → Maintenance.
 - Max concurrent runs 1; tasks sequential.
 - Poll log records changed/unchanged source and row count.
 - Quality gate writes timestamped checks and fails the job on required regressions.
-- Both targets retain the midnight America/Chicago schedule in a paused state pending written Marketplace authorization.
+- The adopted job runs at midnight America/Chicago. A closed authorization gate skips the processing tasks. The experimental target stays inactive.
 Presenter note: Show `resources/job.yml`, then the Job after deployment.
 
 ---

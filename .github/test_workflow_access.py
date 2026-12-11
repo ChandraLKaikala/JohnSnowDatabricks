@@ -216,12 +216,12 @@ class WorkflowAccessTests(unittest.TestCase):
         release_check = Path(__file__).resolve().with_name("databricks_release_check.py")
         marker = json.loads(release_check.with_name("portfolio-target.json").read_text())
         for operation, direct, stale, pause, authorize, expect_apply in (
-            ("plan", True, False, "PAUSED", "false", False),
-            ("deploy", False, False, "PAUSED", "false", False),
-            ("deploy", True, True, "PAUSED", "false", False),
-            ("deploy", True, False, "UNPAUSED", "false", False),
-            ("deploy", True, False, "PAUSED", "true", False),
-            ("deploy", True, False, "PAUSED", "false", True),
+            ("plan", True, False, "UNPAUSED", "false", False),
+            ("deploy", False, False, "UNPAUSED", "false", False),
+            ("deploy", True, True, "UNPAUSED", "false", False),
+            ("deploy", True, False, "PAUSED", "false", False),
+            ("deploy", True, False, "UNPAUSED", "true", False),
+            ("deploy", True, False, "UNPAUSED", "false", True),
         ):
             with self.subTest(operation=operation, direct=direct, stale=stale, pause=pause,
                               authorize=authorize), TemporaryDirectory() as temporary:
@@ -257,10 +257,11 @@ class WorkflowAccessTests(unittest.TestCase):
                     file.write_text("#!/bin/bash\n" + script)
                     file.chmod(0o700)
                 (base / "portfolio-target.json").write_text(json.dumps({**marker, "direct_deployment": direct}))
-                (base / "config.json").write_text(json.dumps({"resources": {"jobs": {"drugsafety360_refresh": {
-                    "schedule": {"pause_status": pause},
-                    "parameters": [{"name": "marketplace_use_authorized", "default": authorize}],
-                }}}}))
+                config = yaml.safe_load((release_check.parents[1] / "resources/job.yml").read_text())
+                job = config["resources"]["jobs"]["drugsafety360_refresh"]
+                job["schedule"]["pause_status"] = pause
+                job["parameters"][0]["default"] = authorize
+                (base / "config.json").write_text(json.dumps(config))
                 result = subprocess.run(
                     ["bash", "-eo", "pipefail", "-c", workflow_step["run"]],
                     env={**os.environ, "PATH": str(base) + ":" + os.environ["PATH"], "RUNNER_TEMP": str(base),

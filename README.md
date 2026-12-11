@@ -4,7 +4,7 @@ A documented, reproducible **Databricks Free Edition-oriented** Medallion lakeho
 
 ## Verified deployment
 
-On December 9, 2026 (Central time), the connected workspace's `dev` job `drugsafety360_refresh` passed all five tasks in a manual run. The latest release pauses the daily midnight America/Chicago trigger pending documented provider authorization. See [Marketplace usage and retention](docs/MARKETPLACE_USAGE.md). [Databricks run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+On December 9, 2026 (Central time), the connected workspace's `dev` job `drugsafety360_refresh` passed all five tasks in a manual run. The daily midnight America/Chicago trigger checks authorization. Provider tasks are skipped until documented authorization and operator approval are in place. See [Marketplace usage and retention](docs/MARKETPLACE_USAGE.md). [Databricks run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
 
 The Workspace Gold Explorer is an unpublished draft. The optional Source Explorer is retained as reference JSON. GitHub Actions validates changes, and automated deployment requires the configuration in the [deployment runbook](docs/DATABRICKS_CI_CD.md).
 
@@ -26,7 +26,7 @@ These are **NOT a live adverse-event stream**, patient-level incidence, confirme
 
 Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.drugsafety360_bronze`; append-only snapshots, duplicate multiplicities retained) → Silver (`workspace.drugsafety360_silver`; trimmed fields, explicit quarantine, patient remarks excluded) → Gold (`workspace.drugsafety360_gold`; 7 summary marts) → Quality/operational logs (`workspace.drugsafety360_ops`) → optional AI/BI dashboard.
 
-A serverless five-task Databricks Job runs **Bronze → Silver → Gold → Quality → Maintenance** sequentially. The `dev` job retains a paused daily midnight America/Chicago trigger. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
+The adopted `dev` Databricks job runs daily at midnight America/Chicago. It evaluates the Marketplace authorization gate before the five sequential processing tasks: **Bronze → Silver → Gold → Quality → Maintenance**. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
 
 The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
 
@@ -51,7 +51,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `docs/CELL_BY_CELL.md`: **cell-by-cell explanations** matching each notebook's explicit `# COMMAND ----------` boundaries.
 - `docs/ARCHITECTURE.md`: detailed design and governance explanation.
 - [GitHub release guide](docs/DATABRICKS_CI_CD.md) covers the guarded
-  manual `dev` deployment. The DrugSafety360 job remains paused pending provider authorization.
+  manual `dev` deployment. The DrugSafety360 schedule is enabled with Marketplace processing gated.
 - `docs/DEPLOYMENT_GUIDE.md`: deployment **directly from the Databricks Git-folder bundle editor** or from a separate authenticated CLI, verification and rollback.
 - `docs/DATA_DICTIONARY.md`: source-to-target lineage.
 - `docs/WORKSPACE_CLEANUP.md`: cautious audit plan for existing projects.
@@ -66,14 +66,14 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 3. Confirm rights to automated access, copying, and retention before using the Marketplace data. See [Marketplace usage and retention](docs/MARKETPLACE_USAGE.md).
 4. **Preferred (no local CLI required):** open the Git folder in the Databricks **bundle editor** (it is recognized by root `databricks.yml`), choose the **Deployments** panel, select `dev`, click **Deploy** and confirm, then check the `drugsafety360_refresh` job. The editor requires workspace-file support and serverless permissions; see `docs/DEPLOYMENT_GUIDE.md`.
 5. **Alternative CLI:** `databricks bundle validate -t dev`, `databricks bundle deploy -t dev`.
-6. Both targets keep the job paused with provider processing disabled. Use synthetic tests for isolated checks. Git-folder sync updates the checkout. The bundle deploy step updates the Job and its files.
+6. The adopted `dev` job keeps its schedule enabled with provider processing disabled by default. The alternate `free` target stays inactive. Use synthetic tests for isolated checks. Git-folder sync updates the checkout. The bundle deploy step updates the Job and its files.
 7. Do not import this project into your CareFlow360 or Retail-AI directories. This is a **third independent project**.
 
 Once authorized, a manual alternative is to run the notebook sequence from the Git folder (Bronze, Silver, Gold, Quality, Maintenance). Manual notebook execution is not the same as deploying the Asset Bundle Job.
 
 ## Boundaries, Free Edition and safety
 
-- This project targets serverless notebooks/Jobs **where enabled** for the account and subject to Free Edition quota. It uses 5 dependent tasks and `max_concurrent_runs: 1`.
+- This project targets serverless notebooks/Jobs **where enabled** for the account and subject to Free Edition quota. It uses a sequential task graph and `max_concurrent_runs: 1`.
 - The project **does not** touch `workspace.careflow360*` or `workspace.retail_*`; its writes are restricted to `workspace.drugsafety360_*`.
 - Source `Remarks_by_Patient`, `Form_Sentence`, unstructured comments and judgment narratives are deliberately excluded; don't put these into public dashboards.
 - A source change is detected by comparing SHA-256 hashes **and multiplicities** across snapshot versions. There is no stable source event ID, so full snapshot polling is used; do not claim exactly-once streaming.
@@ -102,7 +102,7 @@ Silver reads the last completed three-source Bronze ingestion **manifest**, not 
 
 The earlier dashboard export used a broken dataset contract and unbound measure expressions. The reviewed source-dashboard JSON now uses SQL queryLines, a record_marker COUNT, and matching widget field bindings. The GitHub workflow tests these bindings. Refer to [FULL_PROJECT_AUDIT](docs/FULL_PROJECT_AUDIT.md) for verified findings and remaining risks.
 
-**Historical evidence (November 5, 2026):** The earlier four-task deployment produced 16 Delta tables across four schemas and passed 24 of 24 quality checks. An unchanged-source rerun logged `changed=false` for each source and reused its snapshot ID. See [the current verified deployment](#verified-deployment) for the five-task job.
+**Historical evidence (November 5, 2026):** The earlier four-task deployment produced 16 Delta tables across four schemas and passed 24 of 24 quality checks. An unchanged-source rerun logged `changed=false` for each source and reused its snapshot ID. See [the current verified deployment](#verified-deployment) for the pre-gate processing job.
 
 ## GitHub Actions deployment
 
@@ -111,7 +111,7 @@ See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle ado
 ## Generated-data release acceptance and change detail
 
 The provider grant remains unset, the operator flag remains false, and the
-Marketplace schedule remains paused. The generated-data path now includes
+daily schedule skips the Marketplace path. The generated-data path includes
 an isolated native acceptance runner, `synthetic/native_acceptance.py`, that
 executes the actual publisher SQL in fresh synthetic-only namespaces. It
 checks staged failure, retry, lost acknowledgement, stale-writer fencing,

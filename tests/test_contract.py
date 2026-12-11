@@ -27,11 +27,14 @@ def test_asset_bundle_references():
     assert "/.bundle/" in deployment_root
     assert "/DrugSafety360/.bundle/" not in deployment_root
     assert job["max_concurrent_runs"] == 1
-    assert job["schedule"]["pause_status"] == "PAUSED"
+    assert job["schedule"]["pause_status"] == "UNPAUSED"
     assert {p["name"]: p["default"] for p in job["parameters"]}["marketplace_use_authorized"] == "false"
-    assert all("resources" not in target for target in bundle["targets"].values())
-    assert len(job["tasks"]) == 5
+    assert "resources" not in bundle["targets"]["dev"]
+    experimental = bundle["targets"]["free"]["resources"]["jobs"]["drugsafety360_refresh"]
+    assert experimental == {"schedule": {"pause_status": "PAUSED"}}
     for task in job["tasks"]:
+        if "condition_task" in task:
+            continue
         assert (ROOT / "resources" / task["notebook_task"]["notebook_path"]).resolve().is_file()
 def test_bundle_has_dev_and_free_targets():
     # Free Edition second target, same pattern as retail-ai-free-edition:
@@ -65,15 +68,22 @@ def test_quality_schema_absence_is_by_design():
         assert "drugsafety360_quality" in text
         assert "BY DESIGN" in text
         assert "drugsafety360_ops.quality_check_log" in text
-def test_job_has_five_tasks_in_order_ending_in_maintenance():
+def test_job_has_an_authorization_gate_before_its_five_processing_tasks():
     job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
     assert job["max_concurrent_runs"] == 1
     task_keys = [task["task_key"] for task in job["tasks"]]
     assert task_keys == [
-        "bronze_ingest", "silver_standardize", "gold_analytics",
+        "check_marketplace_authorization", "marketplace_processing_allowed", "bronze_ingest", "silver_standardize", "gold_analytics",
         "quality_gate", "maintenance",
     ]
     depends = {task["task_key"]: [d["task_key"] for d in task.get("depends_on", [])] for task in job["tasks"]}
+    assert depends["marketplace_processing_allowed"] == ["check_marketplace_authorization"]
+    assert job["tasks"][1]["condition_task"] == {
+        "op": "EQUAL_TO",
+        "left": "{{tasks.check_marketplace_authorization.values.authorized}}",
+        "right": "true",
+    }
+    assert job["tasks"][2]["depends_on"] == [{"task_key": "marketplace_processing_allowed", "outcome": "true"}]
     assert depends["silver_standardize"] == ["bronze_ingest"]
     assert depends["gold_analytics"] == ["silver_standardize"]
     assert depends["quality_gate"] == ["gold_analytics"]
@@ -82,9 +92,24 @@ def test_job_has_five_tasks_in_order_ending_in_maintenance():
     assert maintenance["max_retries"] == 0
     assert maintenance["notebook_task"]["notebook_path"] == "../src/05_maintenance.py"
     assert maintenance["notebook_task"]["base_parameters"]["target_catalog"] == "${var.target_catalog}"
-    # Five sequential tasks, one run at a time: within the Free Edition limit
-    # of 5 concurrent job tasks per account.
-    assert len(job["tasks"]) == 5
+    assert all(task.get("run_if", "ALL_SUCCESS") == "ALL_SUCCESS" for task in job["tasks"])
+def test_release_guard_rejects_the_wrong_branch_and_downstream_bypass(monkeypatch):
+    import runpy
+    import pytest
+
+    monkeypatch.syspath_prepend(str(ROOT / ".github"))
+    check = runpy.run_path(str(ROOT / ".github/databricks_release_check.py"))["check_scheduled_authorization"]
+    job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
+    check(job)
+    bronze = job["tasks"][2]
+    bronze["depends_on"][0]["outcome"] = "false"
+    with pytest.raises(SystemExit, match="Unsafe provider task dependency"):
+        check(job)
+    bronze["depends_on"][0]["outcome"] = "true"
+    job["tasks"][-1]["run_if"] = "ALL_DONE"
+    with pytest.raises(SystemExit, match="Unsafe provider task dependency"):
+        check(job)
+
 def test_source_is_real_and_privacy_is_preserved():
     bronze = (ROOT / "src/01_bronze_ingest.py").read_text()
     assert EXPECTED_SOURCE in bronze
