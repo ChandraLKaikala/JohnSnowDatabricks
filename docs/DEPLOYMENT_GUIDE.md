@@ -104,3 +104,15 @@ tables at this point. Validate a pinned release with
 record the selected release ID before moving any consumer. The legacy
 maintenance task leaves the new generation tables untouched pending a
 provider-aligned retention policy.
+
+
+### Scheduled poll identity and interactive repair
+
+The adopted Jobs workflow passes its run ID and the committed Bronze poll ID
+to Silver, Gold, and Quality through Databricks dynamic values. These tasks
+stop before writes if the scheduled identity is missing, unresolved, or
+different from the eligible poll or persisted refresh plan. Run an authorized
+interactive repair with both widgets empty when you want the notebook to
+resolve the current committed poll and plan. Inspect the existing receipt and
+repair Bronze first if the original run could not publish its task value. The
+Marketplace authorization check remains a prerequisite for both paths.
