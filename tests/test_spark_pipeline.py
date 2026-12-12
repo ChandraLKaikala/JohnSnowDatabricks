@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+import traceback
 
 if os.environ.get("CI"):
     # Review remediation: never silently skip Spark coverage in CI. A missing
@@ -462,7 +463,7 @@ def _run_end_to_end_sweep(runtime, spark):
         bronze_rows_before = runtime.table(bronze).count()
         poll_rows_before = runtime.table("workspace.drugsafety360_ops.ingestion_log").count()
         try:
-            with pytest.raises(RuntimeError, match="Table missing in synthetic runtime"):
+            with pytest.raises(RuntimeError, match="Bronze source preflight failed"):
                 _execute_notebook("01_bronze_ingest.py", runtime)
         finally:
             runtime.tables[missing_name] = saved_narrative
@@ -657,7 +658,7 @@ def test_failed_third_source_prevents_all_bronze_writes(spark_session, monkeypat
         "workspace.drugsafety360_bronze.adr_reference_snapshots").count()
     poll_rows_before = runtime.table("workspace.drugsafety360_ops.ingestion_log").count()
     try:
-        with pytest.raises(RuntimeError, match="Table missing in synthetic runtime"):
+        with pytest.raises(RuntimeError, match="Bronze source preflight failed") as caught:
             _execute_notebook("01_bronze_ingest.py", runtime)
     finally:
         runtime.tables[missing_name] = saved_narrative
@@ -673,7 +674,8 @@ def test_failed_third_source_prevents_all_bronze_writes(spark_session, monkeypat
     assert failed_row is not None
     assert failed_row["poll_complete"] is False
     assert failed_row["source_name"] == "narrative_labels"
-    assert "Table missing in synthetic runtime" in failed_row["error_message"]
+    assert failed_row["error_message"] == "Bronze source preflight failed."
+    assert missing_name not in "".join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.integration
@@ -1032,15 +1034,18 @@ def test_partial_bronze_write_is_not_committed_and_retry_recovers(spark_session,
 
     def interrupt(writer, name, **kwargs):
         if name == chemical:
-            raise RuntimeError("synthetic interrupted second source")
+            raise RuntimeError("provider diagnostic contains a generated confidential value")
         return save(writer, name, **kwargs)
 
     with monkeypatch.context() as patcher:
         patcher.setattr(DataFrameWriter, "saveAsTable", interrupt)
-        with pytest.raises(RuntimeError, match="synthetic interrupted second source"):
+        with pytest.raises(RuntimeError, match="Bronze snapshot processing failed") as caught:
             _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(adr).count() > 0
     assert runtime.table(log_name).where("poll_complete = true").count() == 0
+    failed = runtime.table(log_name).where("status = 'failed'").first()
+    assert failed["error_message"] == "Bronze snapshot processing failed."
+    assert "generated confidential value" not in "".join(traceback.format_exception(caught.value))
     _execute_notebook("01_bronze_ingest.py", runtime)
     committed = runtime.table(log_name).where("poll_complete = true")
     assert committed.count() == 3
