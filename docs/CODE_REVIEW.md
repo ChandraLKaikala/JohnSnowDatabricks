@@ -153,3 +153,5 @@ Additional round-2 verification notes:
 - GitHub Actions validation ran. The deployment phase was skipped in the observed workflow.
 
 See [the current deployment evidence](../README.md#verified-deployment) and [the CI/CD runbook](DATABRICKS_CI_CD.md).
+
+The earlier truncated Bronze error text is superseded in source by fixed diagnostic messages for provider and Spark failures. Generated Spark tests inject failure messages and verify the operational log and notebook traceback expose only the safe task message. This check does not validate retention or access for rows written by older revisions.

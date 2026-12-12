@@ -84,6 +84,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 5 — Observability
 - A successful poll appends `ingestion_log` after all three source checks and any required snapshot writes succeed. The log contains `poll_run_id`, source name, row count, actual active snapshot ID, changed flag, `poll_complete`, `status`, `error_message`, `job_run_id` and the check timestamp. If a poll FAILS (unreadable third source, source schema change, mid-loop write error), the failed poll is logged immediately with `poll_complete=false`, so partial polls are visible in the operational log instead of silent. No Spark cache/persist is used; source frames are simply re-scanned per action (serverless-compatible).
+- Failure messages are assigned by the notebook. Unexpected provider or Spark exceptions produce a fixed stage message in the audit log and task failure. Use the stage, source name, audit identifiers, and schema fingerprint to triage. Access engine diagnostics separately under the workspace's existing access controls.
 - This is a low-cost basis for a freshness/operations report; it does **not** mean every change was immediately observed.
 
 ## Notebook 02_silver_standardize.py — Normalized Silver plus quarantine
