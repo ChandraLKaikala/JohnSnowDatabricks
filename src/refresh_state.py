@@ -21,6 +21,25 @@ TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749
                       'gold': '3c238b3a3800bfa1535913e57365babdd848190587a5e4713c8704e6fe2faa53'}}
 
 
+def scheduled_poll_id(widgets):
+    """Return the exact Bronze hand-off, or an empty value for interactive repair."""
+    widgets.text("job_run_id", "")
+    widgets.text("bronze_poll_id", "")
+    run_id = widgets.get("job_run_id").strip()
+    poll_id = widgets.get("bronze_poll_id").strip()
+    if not run_id and not poll_id:
+        return ""
+    if (not re.fullmatch(r"[0-9]{1,32}", run_id)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", poll_id)):
+        raise RuntimeError("Scheduled DrugSafety task requires an exact committed Bronze poll hand-off.")
+    return poll_id
+
+
+def check_poll_handoff(expected, observed):
+    if expected and expected != observed:
+        raise RuntimeError("Job hand-off poll does not match the committed Bronze poll or refresh plan.")
+
+
 def _unique_json_object(pairs):
     values = {}
     for key, value in pairs:

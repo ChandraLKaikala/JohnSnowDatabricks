@@ -91,7 +91,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ### Cell 1 — Resolve the latest completed poll manifest
 - Validates writable catalog, creates only `workspace.drugsafety360_silver`.
-- Reads `workspace.drugsafety360_ops.ingestion_log`, identifies the last complete three-source `poll_run_id`, and uses its recorded snapshot IDs. A poll is eligible ONLY if every log row in it carries `poll_complete=true` (legacy NULL rows predate the flag and are validated by the three-entry rule; an explicit `false` — e.g. from a failed poll — always disqualifies). Inside a Job, Bronze publishes its `committed_poll_id` task value and Silver cross-checks it, so tasks never independently resolve 'latest'. Validates all selected committed Bronze snapshots before writing any Silver table. Newer unlogged/orphaned Bronze snapshots are excluded. Before the first overwrite, Silver persists a refresh intent with source IDs and layer versions. A previous successful intent lets it skip unaffected Silver tables. An unfinished intent rebuilds all downstream tables.
+- Reads `workspace.drugsafety360_ops.ingestion_log`, identifies the last complete three-source `poll_run_id`, and uses its recorded snapshot IDs. A poll is eligible ONLY if every log row in it carries `poll_complete=true` (legacy NULL rows predate the flag and are validated by the three-entry rule; an explicit `false` — e.g. from a failed poll — always disqualifies). Inside the adopted Job, Silver receives Bronze's `committed_poll_id` task value and the numeric Jobs run ID through dynamic parameters. It checks that the exact committed poll matches the supplied value before any writes. Interactive repair with both parameters empty retains the log-derived poll behavior. Validates all selected committed Bronze snapshots before writing any Silver table. Newer unlogged/orphaned Bronze snapshots are excluded. Before the first overwrite, Silver persists a refresh intent with source IDs and layer versions. A previous successful intent lets it skip unaffected Silver tables. An unfinished intent rebuilds all downstream tables.
 - `publish()` overwrites each **project-owned** current Silver table only. Every output retains `source_snapshot_id` so the quality gate can prove the source generation, even when row counts match.
 
 ### Cell 2 — Product–reaction reference
@@ -116,6 +116,8 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 
 ## Notebook 03_gold_analytics.py — Seven analytical marts
 
+The adopted Jobs task verifies the committed Bronze hand-off against the stored Silver plan before staging any Gold marts.
+
 ### Cell 1 — Read Gold inputs
 - Validates catalog and creates `workspace.drugsafety360_gold`.
 - Reads Silver current tables; `publish()` only overwrites project-owned Gold objects.
@@ -137,6 +139,8 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - This creates seven Gold outputs total, with no free-text public exposure.
 
 ## Notebook 04_quality_gate.py — Gate and operational audit
+
+The adopted Jobs task verifies the same Bronze hand-off before writing quality results or activating Gold.
 
 ### Cell 1 — Isolate quality outputs
 - Uses `workspace.drugsafety360_ops`; reads Silver and Gold only.

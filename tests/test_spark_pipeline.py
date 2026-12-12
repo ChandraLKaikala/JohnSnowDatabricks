@@ -162,18 +162,53 @@ def test_incomplete_grant_cannot_enable_provider_job(monkeypatch, missing_field)
         _execute_notebook("01_bronze_ingest.py", None)
 
 
-def _execute_notebook(filename, runtime, marketplace_use_authorized="true"):
+def _execute_notebook(filename, runtime, marketplace_use_authorized="true", *, parameters=None):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.
     path = ROOT / "src" / filename
     code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    widgets = _Widgets(marketplace_use_authorized)
+    widgets.values.update(parameters or {})
     ns = {
         "__name__": "__notebook_test__",
         "spark": runtime,
-        "dbutils": SimpleNamespace(widgets=_Widgets(marketplace_use_authorized)),
+        "dbutils": SimpleNamespace(widgets=widgets),
     }
     exec(code, ns)
     return ns
+
+
+@pytest.mark.parametrize("notebook", [
+    "02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py",
+])
+@pytest.mark.parametrize("parameters", [
+    {"job_run_id": "123", "bronze_poll_id": ""},
+    {"job_run_id": "123", "bronze_poll_id": "{{tasks.bronze_ingest.values.committed_poll_id}}"},
+    {"job_run_id": "{{job.run_id}}", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
+    {"job_run_id": "", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
+])
+def test_downstream_notebooks_require_both_valid_scheduled_parameters_before_spark(notebook, parameters):
+    with pytest.raises(RuntimeError, match="requires an exact committed Bronze poll"):
+        _execute_notebook(notebook, None, parameters=parameters)
+
+
+def test_downstream_tasks_stop_before_writes_for_a_different_committed_poll(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "silver")
+    previous_tables = dict(runtime.tables)
+    previous_schemas = list(runtime.created_schemas)
+    mismatched = {"job_run_id": "123", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"}
+    for notebook in ("02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py"):
+        with pytest.raises(RuntimeError, match="Job hand-off poll does not match"):
+            _execute_notebook(notebook, runtime, parameters=mismatched)
+    assert runtime.created_schemas == previous_schemas
+    assert runtime.tables.keys() == previous_tables.keys()
+    assert all(runtime.tables[key] is frame for key, frame in previous_tables.items())
+
+    committed_poll = runtime.table("workspace.drugsafety360_ops.ingestion_log").first()["poll_run_id"]
+    exact = {"job_run_id": "123", "bronze_poll_id": committed_poll}
+    _execute_notebook("03_gold_analytics.py", runtime, parameters=exact)
+    _execute_notebook("04_quality_gate.py", runtime, parameters=exact)
+    assert _published(runtime, "executive_metrics").first()["reference_rows"] == 3
 
 
 @pytest.mark.parametrize("notebook", [

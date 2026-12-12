@@ -350,6 +350,12 @@ def test_bronze_job_linkage_uses_public_dynamic_parameter():
     job = yaml.safe_load((ROOT / "resources/job.yml").read_text())["resources"]["jobs"]["drugsafety360_refresh"]
     bronze = next(task for task in job["tasks"] if task["task_key"] == "bronze_ingest")
     assert bronze["notebook_task"]["base_parameters"]["job_run_id"] == "{{job.run_id}}"
+    downstream = ("silver_standardize", "gold_analytics", "quality_gate")
+    for task in job["tasks"]:
+        if task["task_key"] in downstream:
+            parameters = task["notebook_task"]["base_parameters"]
+            assert parameters["job_run_id"] == "{{job.run_id}}"
+            assert parameters["bronze_poll_id"] == "{{tasks.bronze_ingest.values.committed_poll_id}}"
     assert "dbruntime.databricks_repl_context" not in source
     handoff = next(node for node in tree.body if isinstance(node, ast.Try)
                    and any(isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
