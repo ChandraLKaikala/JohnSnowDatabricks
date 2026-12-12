@@ -195,3 +195,7 @@ quality fails, a reader can continue using its previous pinned release.
 
 ### Maintenance retention gate
 Even after the provider grant and operator approval are satisfied, the default maintenance run only compacts eligible tables. All owned table metadata must describe valid Delta storage before any commands run. Set `verified_consumer_retention=true` only after reviewing licensed retention, every pinned reader and rollback window, and excluding concurrent writers. The seven-day physical file-retention interval is unchanged. This does not authorize deletion of logical snapshots.
+
+The Silver refresh preserves repeated source records so committed snapshot counts
+and downstream reconciliation use the same multiplicity. Stored refresh plans with
+duplicate JSON keys are rejected before they can control recovery.

@@ -15,9 +15,7 @@ from marketplace_authorization import require_marketplace_authorization
 require_marketplace_authorization(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
-dbutils.widgets.dropdown("enable_deduplication", "true", ["true", "false"])
 catalog = dbutils.widgets.get("target_catalog").strip()
-enable_deduplication = dbutils.widgets.get("enable_deduplication") == "true"
 if catalog != "workspace" or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", catalog):
     raise ValueError("Unexpected target catalog")
 BRONZE = f"{catalog}.drugsafety360_bronze"
@@ -105,15 +103,7 @@ def latest(name):
 def clean(name):
     return F.trim(F.col(name).cast("string"))
 
-def deduplicate(df, name):
-    """Remove duplicate records based on source_record_hash and source_snapshot_id."""
-    if "source_record_hash" in df.columns and "source_snapshot_id" in df.columns:
-        return df.dropDuplicates(["source_record_hash", "source_snapshot_id"])
-    return df
-
 def publish(df, name):
-    if enable_deduplication:
-        df = deduplicate(df, name)
     (df.write.format("delta").mode("overwrite")
      .option("overwriteSchema", "true").saveAsTable(f"{SILVER}.{name}"))
 

@@ -970,6 +970,17 @@ def test_refresh_state_rejects_inconsistent_identity_and_status():
             parse_state({**row, **changed})
 
 
+@pytest.mark.parametrize("plan", [
+    '{"poll_id":"other","poll_id":"poll"}',
+    '{"poll_id":"poll","versions":{"silver":"a","silver":"b"}}',
+])
+def test_refresh_state_rejects_duplicate_json_keys(plan):
+    from refresh_state import parse_state
+
+    with pytest.raises(RuntimeError, match="Invalid refresh state plan"):
+        parse_state({"status": "started", "poll_id": "poll", "plan": plan})
+
+
 @pytest.mark.integration
 def test_silver_ignores_structurally_complete_but_failed_poll(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "gold")
