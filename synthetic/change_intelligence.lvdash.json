@@ -4,7 +4,38 @@
       "name": "publication",
       "displayName": "Pinned synthetic publication",
       "queryLines": [
-        "WITH selected AS (SELECT MIN(manifest.id) AS id, MIN(manifest.payload) AS payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' HAVING COUNT(*) = 1 AND COUNT_IF(manifest.manifest_id = manifest.id AND manifest.payload IS NOT NULL AND receipt.recorded_at IS NOT NULL) = 1) SELECT manifest.id AS publication_id, manifest.released_at AS activated_at, (SELECT MAX(attempt.recorded_at) FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS bound WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= bound.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(attempt.payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM selected AS manifest"
+        "WITH selected AS (SELECT MIN(manifest.id) AS id, MIN(manifest.payload) AS payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' HAVING COUNT(*) = 1 AND COUNT_IF(manifest.manifest_id = manifest.id AND manifest.payload IS NOT NULL AND receipt.recorded_at IS NOT NULL) = 1\n",
+        "), observed_publications AS (\n",
+        "    SELECT observed.id, MIN(receipt.recorded_at) AS checked_at,\n",
+        "           CASE WHEN COUNT(*) = 1 AND COUNT_IF(observed.manifest_id = observed.id) = 1\n",
+        "                THEN MIN(observed.payload) END AS payload,\n",
+        "           COUNT(*) = 1 AND COUNT_IF(get_json_object(receipt.payload, '$.rollback_target') IS NOT NULL) = 1 AS is_rollback\n",
+        "    FROM workspace.drugsafety360_synthetic.publication_state AS observed\n",
+        "    JOIN workspace.drugsafety360_synthetic.publication_state AS receipt\n",
+        "      ON receipt.kind = 'attempt' AND receipt.manifest_id = observed.id\n",
+        "     AND get_json_object(receipt.payload, '$.status') = 'published'\n",
+        "    CROSS JOIN selected AS bound\n",
+        "    WHERE observed.kind = 'manifest' AND receipt.recorded_at <= bound.released_at\n",
+        "    GROUP BY observed.id\n",
+        "), fingerprints AS (\n",
+        "    SELECT checked_at, array(\n",
+        "        get_json_object(payload, '$.contracts.adr[0]'),\n",
+        "        get_json_object(payload, '$.contracts.chemical[0]'),\n",
+        "        get_json_object(payload, '$.contracts.narrative[0]')\n",
+        "    ) AS fingerprints\n",
+        "    FROM observed_publications WHERE NOT is_rollback\n",
+        "), observations AS (\n",
+        "    SELECT checked_at,\n",
+        "           CASE WHEN COUNT(*) = 1 AND COUNT_IF(forall(fingerprints, value -> value RLIKE '^[0-9a-f]{64}$')) = 1\n",
+        "                THEN MIN(fingerprints) END AS fingerprints\n",
+        "    FROM fingerprints\n",
+        "    GROUP BY checked_at\n",
+        "), compared AS (\n",
+        "    SELECT checked_at, fingerprints, LAG(fingerprints) OVER (ORDER BY checked_at) AS previous_fingerprints\n",
+        "    FROM observations\n",
+        ")\n",
+        "SELECT manifest.id AS publication_id, manifest.released_at AS activated_at, (SELECT MAX(attempt.recorded_at) FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS bound WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= bound.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(attempt.payload, '$.rollback_target') IS NULL) AS last_successful_source_check,\n",
+        "       (SELECT MAX(checked_at) FROM compared WHERE fingerprints <> previous_fingerprints) AS last_changed_source_snapshot, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM selected AS manifest"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -439,6 +470,10 @@
                       "expression": "`last_successful_source_check`"
                     },
                     {
+                      "name": "last_changed_source_snapshot",
+                      "expression": "`last_changed_source_snapshot`"
+                    },
+                    {
                       "name": "source_checks",
                       "expression": "`source_checks`"
                     }
@@ -468,6 +503,11 @@
                   {
                     "fieldName": "last_successful_source_check",
                     "displayName": "Last successful source check",
+                    "type": "datetime"
+                  },
+                  {
+                    "fieldName": "last_changed_source_snapshot",
+                    "displayName": "Last observed source snapshot change",
                     "type": "datetime"
                   },
                   {

@@ -74,8 +74,12 @@ Bundle sync excludes both the generated runner and the draft definition.
 
 The checked-in draft pins the same validated synthetic release across all
 three datasets. The attempts chart and last successful source check stop at
-the pinned release's committed receipt. A newer active publication does not
-change those results. To move the draft, run
+the pinned release's committed receipt. The last observed source snapshot
+change compares the three source fingerprints in successive successfully
+published observations through that same boundary. A first observation has no
+previous snapshot for comparison. An ambiguous or incomplete observation
+breaks the comparison, and a rollback does not count as a new source check.
+Activation remains a separate timestamp. To move the draft, run
 `python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id> --warehouse-id <existing-warehouse-id>`
 from the repository root with the authenticated Databricks CLI and read
 access to the synthetic publication table. The utility uses a parameterized
