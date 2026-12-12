@@ -4,6 +4,4 @@ Synthetic publication refuses nonfinite manifest JSON and reused generation IDs.
 
 Workspace inventory requires a canonical user-home root and marks malformed/nested paths, duplicate children and unreadable folders as incomplete. Dashboard pinning validates dataset/query representations and rejects duplicate JSON keys, symlinks and observed concurrent changes. The final local replacement is still not an interprocess compare-and-swap.
 
-Synthetic rollback verifies that the retained manifest identifies itself and that its only successful receipt has a valid attempt ID, a timestamp and the same generated scenario. The exact historical SQL read was tested with generated Spark rows. Malformed evidence cannot start a rollback, and valid evidence still restores seven validated marts.
-
 These are offline checks; the changed Delta MERGE/UPDATE and workspace API behavior require isolated native acceptance. No provider grant, production data access, live dashboard repin, retention execution or workspace modification was performed.
