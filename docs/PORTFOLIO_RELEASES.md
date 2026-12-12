@@ -1,147 +1,84 @@
 # Coordinated releases and acceptance evidence
 
-Implementation updated December 10, 2026. Local checks and GitHub validation are
-separate from a deployed bundle, a successful workspace workload, native Delta
-acceptance, and a multi-day model release. This change does not claim those live
-stages have run.
+## Current GitHub release paths
 
-## Current DrugSafety360 release path
+Dispatch each project's own workflow on `main`. Start with `operation=plan`
+to verify the bundle target and review proposed actions. An authorized
+`operation=deploy` validates the exact main commit, saves and checks a fresh
+plan, applies it, then reads the bound resources back. These operations do not
+start a Databricks job or Lakeflow update.
 
-The native GitHub workflow remains the manual deploy path. This project's
-marker sets `direct_deployment` to `true`, which prevents coordinator admission.
-During a future cutover, finish all native releases, lock the repository, and
-validate the coordinator's plan path. Set the marker to `false` in the same
-change that removes the native apply option. Unlock the coordinator only after
-it verifies the exact adopted binding and latest validated source.
-
-## Planned shared release entry point
-
-Use **Coordinated portfolio release** in
-[`ChandraLKaikala/retail-ai-free-edition`](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/workflows/portfolio-release.yml).
-Its single workflow-level `databricks-shared-workspace-release` concurrency group
-covers every selected repository, the core release, and the optional App. GitHub
-concurrency groups are scoped to a repository; repeating a name in three
-repositories does not create a shared lock. The repository validation workflows
-therefore expose only `status` and `plan`, and never apply a bundle or start an
-App. Pushes to `main` validate source without deploying it.
-
-The coordinator is a manual workflow on `main`. Select a project and supply its
-full 40-character **current main commit SHA**. It checks the latest push validation
-run on main for that exact commit, including the expected validation job and
-exact run attempt. The coordinator commit must also have successful Retail
-validation. It then checks out
-the immutable commit. A source marker must confirm that the target repository
-has adopted this coordinator. It rechecks both target and coordinator main heads
-before mutation. A superseded commit fails closed.
-
-| Project input | Repository | Bound target | Required validation job |
+| Project | Workflow | Bound target | Required source validation |
 | --- | --- | --- | --- |
-| `retail` | `ChandraLKaikala/retail-ai-free-edition` | `free` | `validate` |
-| `careflow` | `ChandraLKaikala/Careflow360` | `ci` | `static-validation` |
-| `johnsnow` | `ChandraLKaikala/JohnSnowDatabricks` | `dev` | `validate` |
+| Retail AI | [Retail AI validation](https://github.com/ChandraLKaikala/retail-ai-free-edition/actions/workflows/static-checks.yml) | `free` | `validate` |
+| CareFlow360 | [CareFlow360 repository checks](https://github.com/ChandraLKaikala/Careflow360/actions/workflows/careflow360-static-checks.yml) | `ci` | `static-validation` |
+| DrugSafety360 | [DrugSafety360 validation](../.github/workflows/static-checks.yml) | `dev` | `validate` |
 
-Use `operation=plan` first. `operation=deploy` creates a fresh plan, verifies the
-existing protected bindings, applies that exact plan, and reads the deployed
-configuration back. Neither operation starts a job or a Lakeflow update. Source
-GitHub tokens and Databricks credentials are separated in child-process
-environments. Only reviewed, commit-pinned first-party actions are permitted.
+Each release uses its repository's existing `databricks-free` environment,
+restricted to `main`. DrugSafety applies only by manual dispatch. The CareFlow
+and Retail workflows also support automatic main-push deployment when their
+own repository-level `DATABRICKS_DEPLOY_ENABLED` variable is `true`. Each
+repository's `DATABRICKS_DEPLOY_LOCKED` switch blocks new guarded plans and
+applies. It leaves read-only status available and does not stop an in-flight
+apply.
 
-The coordinator uses Retail's existing `databricks-free` environment and its
-deployment identity for the same protected workspace. Configure that environment
-with a `main` branch restriction. Set the coordinator switches as **Retail
-repository-level Actions variables**, since job conditions run before environment
-variables become available. `PORTFOLIO_DEPLOY_ENABLED=true` explicitly enables mutations; missing or false keeps them disabled. Set
-`DATABRICKS_DEPLOY_LOCKED=true` at that repository level to stop new coordinator releases. Per-repository
-locks still block local plan previews; they do not replace the coordinator lock.
-The former `DATABRICKS_DEPLOY_ENABLED` variable no longer enables push deployment.
+Retail's previous coordinator proposal has not been adopted. The DrugSafety
+marker at [`.github/portfolio-target.json`](../.github/portfolio-target.json)
+permits the native workflow to apply. A future shared coordinator needs a
+reviewed cutover of all participating repositories, an authenticated preview
+for each bound target, and a verified common deployment lock before any
+coordinated apply.
 
-### Rollout order
+## Shared workspace coordination
 
-1. Freeze the old deployment entry points and let in-flight releases finish before
-   changing their routing. A repository variable cannot stop an already-running
-   process. Inspect any interrupted Databricks operation before resuming.
-2. Merge the coordinator marker and read-only workflow changes in all three
-   repositories. Their main-commit validation runs must pass.
-3. Verify the coordinator's protected environment, existing workspace identity,
-   bindings, and all three read-only previews. Then enable coordinator deployment
-   explicitly and release one reviewed commit at a time.
+GitHub concurrency groups apply within one repository. Each workflow
+serializes its own apply operations. Across repositories, review the state of
+the other releases and coordinate one apply at a time. Manual CLI releases,
+Databricks schedules, and notebook execution have their own execution controls.
+CareFlow's scheduled job triggers its existing Lakeflow pipeline. Retail's
+managed Lakeflow update is on demand, so check the CareFlow pipeline before
+starting Retail's optional update.
 
-This mutex coordinates these GitHub releases. Manual CLI deployments, scheduled
-jobs, and notebook execution are outside its scope and must be coordinated by
-the operator. Do not start Retail's optional pipeline while CareFlow occupies the
-workspace's active pipeline allowance. The default GitHub concurrency queue can
-supersede an older pending dispatch; a canceled request must be reviewed and
-redispatched with the then-current source SHA. Running releases are not canceled
-by a newer dispatch.
-
-## Independent Retail core and optional App outcomes
-
-The **Core bundle result** job finishes after deployment and resource readback.
-The **Optional Retail App result** job runs only for `project=retail`,
-`operation=deploy`, and explicit `deploy_app=true`, after the core has passed.
-It revalidates the same source SHA and checks the App source path against the
-successful core output. App start, deploy, and verification run in that separate
-job with separate evidence. An App failure leaves the completed core job and its
-evidence successful; the overall workflow can still be red to expose the App
-failure. A skipped App is not a failed core deployment.
+Retail's optional App deploy is an explicitly requested phase of the Retail
+workflow after core apply and resource readback. Its GitHub summary reports
+core and App outcomes independently. An App failure can make the workflow
+fail after a successful core apply and readback. Inspect both stages before
+deciding whether to retry.
 
 ## Timeout and retry budgets
 
-`.github/job_budget.py` checks the longest dependency path using every configured
-task attempt. Error retries still consume budget when `retry_on_timeout=false`:
-an error just before a deadline can be retried. A task costs
-`timeout + max_retries * max(timeout, ceil(min_retry_interval_millis / 1000))`,
-because the retry interval is measured from the previous attempt's start.
-Branches use their longest path and joins wait for all dependencies. Cycles,
-unknown dependencies, unbounded retries, and unreviewed nested graphs are rejected.
+Use the bundle source and live Jobs settings for each project's configured
+deadlines. DrugSafety's [budget calculator](../.github/job_budget.py) checks
+the longest dependency path using every configured task attempt:
 
-| Job | Configured retry path | Job deadline | Remaining allowance |
-| --- | ---: | ---: | ---: |
-| Retail | 10,740 seconds | 11,400 seconds (190 minutes) | 660 seconds |
-| CareFlow360 | 6,000 seconds | 6,600 seconds (110 minutes) | 600 seconds |
-| JohnSnow | 7,200 seconds | 7,800 seconds (130 minutes) | 600 seconds |
+```sh
+python .github/job_budget.py resources/job.yml
+```
 
-Every task now has explicit retry and timeout policies. Notebook tasks disable
-serverless auto-optimization retries, which can otherwise add retries beyond
-`max_retries`. CareFlow's tasks have zero automatic application retries; Retail
-and JohnSnow retain the existing eligible error retry counts. Live readback
-checks the explicit retry-policy fields. These are configuration budgets, not
-observed durations or a guarantee against queue/compute delays. The finite job
-deadline still stops a run that consumes its allowance. Single-writer limits,
-queueing, schedules, and JohnSnow's provider hold remain in place.
+A task costs `timeout + max_retries * max(timeout, ceil(min_retry_interval_millis / 1000))`.
+The retry interval is measured from the previous attempt's start. An error
+can be retried even when `retry_on_timeout=false`. The current adopted
+DrugSafety job has an 8,100-second deadline, a 7,380-second configured retry
+path, and 720 seconds of allowance. This is a configuration budget. Actual
+durations also depend on queue and compute availability.
 
-## Commit-specific evidence
+## Commit-specific evidence and schedule checks
 
-The coordinator retains sanitized JSON artifacts for 30 days, including failure
-outcomes. Records identify repository, exact source SHA, target, workflow run and
-attempt, observed UTC time, stage results, and SHA-256 hashes of reviewed input
-JSON. Raw plans, configuration bodies, credentials, and provider records are not
-uploaded. Core and App records are independent. A source-validation failure has
-its own artifact before workspace credentials are used.
+The DrugSafety workflow retains a sanitized JSON evidence artifact for 30 days.
+The artifact records the exact source SHA, bundle target, GitHub run and
+attempt, timestamps and stage outcomes. Raw plan files, configuration bodies,
+credentials and provider records are kept out of the artifact.
+[Release evidence writer](../.github/release_evidence.py)
 
-Stages are explicit: source validation, workspace authentication, plan, core
-deployment, core readback, optional App, workload execution, and model acceptance.
-An unexecuted stage stays `not_run` or `skipped`. The evidence writer refuses to
-turn a local check, preview, or bundle deployment into runtime/model acceptance,
-and refuses to overwrite a terminal failure with success in the same record.
-Failed operations require a distinct workflow attempt and fresh evidence.
-
-Retail receives the exact source SHA through `deployment_commit` and its
-`source_commit` notebook parameter. CareFlow receives the source SHA through
-`model_code_revision`. The target source SHA can differ from the coordinator
-commit, and both identities are recorded. Retail's multi-day receipt validator
-and JohnSnow's native synthetic acceptance report supply separate runtime
-evidence when their required workloads actually execute.
-
-## Shared operational monitoring
-
-Dispatch the coordinator with `operation=monitor` to inspect the existing jobs,
-pipelines, and optional Retail App without starting resources. The monitor writes
-a bounded, sanitized report and distinguishes core status from optional App
-status. Expected JohnSnow pause is preserved; unexpected provider execution or
-authorization drift alerts. Read failures are `unknown`, never healthy.
-See [the monitoring contract](https://github.com/ChandraLKaikala/retail-ai-free-edition/blob/main/docs/PORTFOLIO_MONITORING.md).
-Job success alone does not prove output freshness or model acceptance.
+Use `operation=status` in each existing workflow to inspect bounded Jobs
+history, periodic triggers, and the latest observed successful run. For
+DrugSafety, the adopted job's daily midnight America/Chicago schedule runs
+with the Marketplace authorization gate closed. Verify the successful gate
+and excluded processing tasks in the existing run. A successful Jobs record
+does not establish output freshness, a new ML release, or authorization to use
+provider data. Use the [DrugSafety deployment runbook](DATABRICKS_CI_CD.md),
+[generated-only acceptance](SYNTHETIC_PUBLICATION.md), and
+[Marketplace usage](MARKETPLACE_USAGE.md) for those separate checks.
 
 ## Platform references
 
