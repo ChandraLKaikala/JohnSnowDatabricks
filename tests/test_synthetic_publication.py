@@ -550,17 +550,17 @@ def test_delta_publication_keeps_exact_source_changes_with_the_validated_receipt
 @pytest.mark.parametrize(
     "response, expected",
     [
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["0", "0"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["0", "0", "0", "0"]]}},
          "exactly one recorded manifest"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "0"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "0", "1", "0"]]}},
          "no successful publication receipt"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["2", "1"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["2", "1", "2", "1"]]}},
          "exactly one recorded manifest"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "2"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "2", "1", "2"]]}},
          "exactly one successful receipt"),
         ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": None}},
          "Unexpected response"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[True, 1]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[True, 1, 1, 1]]}},
          "Invalid counts"),
         ({"status": {"state": "FAILED"}}, "verification did not succeed"),
         ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[]]}},
@@ -611,7 +611,7 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
             return {"statement_id": statement_id, "status": {"state": "PENDING"}}
         return {"status": {"state": "SUCCEEDED"},
                 "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
-                "result": {"data_array": [["1", "1"]]}}
+                "result": {"data_array": [["1", "1", "1", "1"]]}}
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
     monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)

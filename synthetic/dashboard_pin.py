@@ -19,7 +19,11 @@ RELEASE_CHECK = """
 SELECT
   count_if(kind = 'manifest' AND id = :publication_id) AS manifest_count,
   count_if(kind = 'attempt' AND manifest_id = :publication_id
-           AND get_json_object(payload, '$.status') = 'published') AS published_receipts
+           AND get_json_object(payload, '$.status') = 'published') AS published_receipts,
+  count_if(kind = 'manifest' AND id = :publication_id AND manifest_id = id
+           AND payload IS NOT NULL) AS complete_manifests,
+  count_if(kind = 'attempt' AND manifest_id = :publication_id AND recorded_at IS NOT NULL
+           AND get_json_object(payload, '$.status') = 'published') AS timestamped_receipts
 FROM workspace.drugsafety360_synthetic.publication_state
 WHERE (kind = 'manifest' AND id = :publication_id)
    OR (kind = 'attempt' AND manifest_id = :publication_id)
@@ -131,18 +135,20 @@ def verify_published_release(warehouse_id, release_id):
             or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
     rows = result.get("data_array", [])
-    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 2:
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 4:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")
     if any(not (type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal())
            for value in rows[0]):
         raise RuntimeError("Invalid counts from the synthetic release verification query.")
-    manifests, receipts = map(int, rows[0])
+    manifests, receipts, complete_manifests, timestamped_receipts = map(int, rows[0])
     if manifests != 1:
         raise ValueError("The requested synthetic publication must have exactly one recorded manifest.")
     if receipts == 0:
         raise ValueError("The requested synthetic publication has no successful publication receipt.")
     if receipts != 1:
         raise ValueError("The requested synthetic publication must have exactly one successful receipt.")
+    if (complete_manifests, timestamped_receipts) != (1, 1):
+        raise ValueError("The requested synthetic publication has incomplete evidence.")
 
 
 def pin_dashboard(path, warehouse_id, release_id):
