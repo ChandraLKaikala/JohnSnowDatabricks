@@ -83,7 +83,15 @@ read-only SQL query on that existing warehouse to verify one matching
 manifest and exactly one successful publication receipt before replacing the local
 definition. Missing, failed, ambiguous or inaccessible releases leave the
 file unchanged. Review all three updated predicates in the same Git change.
-The draft's queries also require a successful receipt at read time.
+The three dataset reads require one matching manifest and one successful receipt.
+Duplicate or mismatched publication evidence produces no dashboard dataset rows.
+
+The version-controlled definition includes **Product** and **Active substance**
+filters bound only to the pinned change-detail dataset. Clearing both filters
+restores the full association detail. The publication and attempt summaries
+still describe the full pinned release. The local SQL regression checks the
+saved queries against generated Spark views. Applying the definition and
+testing interactive controls in the existing Workspace draft are separate steps.
 
 During recovery, replaying an older active manifest adds typed detail from its
 recorded association changes while reusing the validated generations. A missing

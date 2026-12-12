@@ -4,7 +4,7 @@
       "name": "publication",
       "displayName": "Pinned synthetic publication",
       "queryLines": [
-        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT manifest.id AS publication_id, manifest.released_at AS activated_at, (SELECT MAX(attempt.recorded_at) FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS bound WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= bound.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(attempt.payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM selected AS manifest"
+        "WITH selected AS (SELECT MIN(manifest.id) AS id, MIN(manifest.payload) AS payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' HAVING COUNT(*) = 1 AND COUNT_IF(manifest.manifest_id = manifest.id AND manifest.payload IS NOT NULL AND receipt.recorded_at IS NOT NULL) = 1) SELECT manifest.id AS publication_id, manifest.released_at AS activated_at, (SELECT MAX(attempt.recorded_at) FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS bound WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= bound.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired') AND get_json_object(attempt.payload, '$.rollback_target') IS NULL) AS last_successful_source_check, get_json_object(manifest.payload, '$.scenario') AS scenario, get_json_object(manifest.payload, '$.rebuilt') AS rebuilt_sources, get_json_object(manifest.payload, '$.checks') AS source_checks, get_json_object(manifest.payload, '$.changed_schemas') AS changed_schemas, get_json_object(manifest.payload, '$.changes.label_or_terminology_changes') AS label_changes, size(from_json(get_json_object(manifest.payload, '$.changes.added_associations'), 'array<array<string>>')) AS added_associations, size(from_json(get_json_object(manifest.payload, '$.changes.removed_associations'), 'array<array<string>>')) AS removed_associations, size(from_json(get_json_object(manifest.payload, '$.changes.label_or_terminology_changes'), 'array<struct<fields:array<string>>>')) AS revised_associations FROM selected AS manifest"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -13,7 +13,7 @@
       "name": "attempts",
       "displayName": "Synthetic publication attempts through release",
       "queryLines": [
-        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts FROM (SELECT attempt.payload FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS manifest WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= manifest.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired', 'failed', 'abandoned') ORDER BY attempt.recorded_at DESC, attempt.id DESC LIMIT 100) GROUP BY 1"
+        "WITH selected AS (SELECT MIN(manifest.id) AS id, MIN(manifest.payload) AS payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' HAVING COUNT(*) = 1 AND COUNT_IF(manifest.manifest_id = manifest.id AND manifest.payload IS NOT NULL AND receipt.recorded_at IS NOT NULL) = 1) SELECT get_json_object(payload, '$.status') AS status, COUNT(*) AS attempts FROM (SELECT attempt.payload FROM workspace.drugsafety360_synthetic.publication_state AS attempt CROSS JOIN selected AS manifest WHERE attempt.kind = 'attempt' AND attempt.recorded_at <= manifest.released_at AND get_json_object(attempt.payload, '$.status') IN ('published', 'unchanged', 'repaired', 'failed', 'abandoned') ORDER BY attempt.recorded_at DESC, attempt.id DESC LIMIT 100) GROUP BY 1"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -22,7 +22,7 @@
       "name": "change_details",
       "displayName": "Pinned typed change details",
       "queryLines": [
-        "WITH selected AS (SELECT manifest.id, manifest.payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' GROUP BY manifest.id, manifest.payload) SELECT change.kind AS change_kind, change.product AS product, change.substance AS substance, change.reaction AS reaction, change.field AS changed_field, array_join(transform(change.before, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS before_values, array_join(transform(change.after, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS after_values FROM selected AS manifest LATERAL VIEW explode(from_json(get_json_object(manifest.payload, '$.change_details'), 'array<struct<kind:string,product:string,substance:string,reaction:string,field:string,before:array<struct<value:string,count:bigint>>,after:array<struct<value:string,count:bigint>>>>')) AS change"
+        "WITH selected AS (SELECT MIN(manifest.id) AS id, MIN(manifest.payload) AS payload, MIN(receipt.recorded_at) AS released_at FROM workspace.drugsafety360_synthetic.publication_state AS manifest JOIN workspace.drugsafety360_synthetic.publication_state AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = manifest.id AND get_json_object(receipt.payload, '$.status') = 'published' WHERE manifest.kind = 'manifest' AND manifest.id = '7603b299d05040db916ce9ada1c76e5e' HAVING COUNT(*) = 1 AND COUNT_IF(manifest.manifest_id = manifest.id AND manifest.payload IS NOT NULL AND receipt.recorded_at IS NOT NULL) = 1) SELECT change.kind AS change_kind, change.product AS product, change.substance AS substance, change.reaction AS reaction, change.field AS changed_field, array_join(transform(change.before, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS before_values, array_join(transform(change.after, item -> concat(coalesce(item.value, '(null)'), ' × ', CAST(item.count AS STRING))), ', ') AS after_values FROM selected AS manifest LATERAL VIEW explode(from_json(get_json_object(manifest.payload, '$.change_details'), 'array<struct<kind:string,product:string,substance:string,reaction:string,field:string,before:array<struct<value:string,count:bigint>>,after:array<struct<value:string,count:bigint>>>>')) AS change"
       ],
       "catalog": "workspace",
       "schema": "drugsafety360_synthetic"
@@ -39,7 +39,7 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## DrugSafety360 Synthetic Change Intelligence\n",
-                "Generated fixtures only. Charts use one pinned validated publication. The history ends at that release even if a newer candidate is staged or activated.\n"
+                "Generated fixtures only. Charts show one pinned publication. Filters apply to the association details.\n"
               ]
             }
           },
@@ -223,6 +223,100 @@
         },
         {
           "widget": {
+            "name": "filter_product",
+            "queries": [
+              {
+                "name": "filter_product",
+                "query": {
+                  "datasetName": "change_details",
+                  "fields": [
+                    {
+                      "name": "product",
+                      "expression": "`product`"
+                    },
+                    {
+                      "name": "product_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "product",
+                    "queryName": "filter_product",
+                    "displayName": "Product"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Product"
+              },
+              "version": 2,
+              "widgetType": "filter-multi-select"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_substance",
+            "queries": [
+              {
+                "name": "filter_substance",
+                "query": {
+                  "datasetName": "change_details",
+                  "fields": [
+                    {
+                      "name": "substance",
+                      "expression": "`substance`"
+                    },
+                    {
+                      "name": "substance_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "substance",
+                    "queryName": "filter_substance",
+                    "displayName": "Active substance"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Active substance"
+              },
+              "version": 2,
+              "widgetType": "filter-multi-select"
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 9,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
             "name": "change_details",
             "queries": [
               {
@@ -314,7 +408,7 @@
           },
           "position": {
             "x": 0,
-            "y": 9,
+            "y": 11,
             "width": 12,
             "height": 5
           }
@@ -394,7 +488,7 @@
           },
           "position": {
             "x": 0,
-            "y": 14,
+            "y": 16,
             "width": 12,
             "height": 4
           }
