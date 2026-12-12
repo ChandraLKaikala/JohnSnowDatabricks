@@ -85,6 +85,8 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+Release checks reject nonfinite saved JSON numbers, including exponent overflow.
+
 ## Read the scheduled run status
 
 The status report uses the two-hour observation window after the expected daily tick. A periodic run that starts later remains visible in history without certifying the expected slot.
