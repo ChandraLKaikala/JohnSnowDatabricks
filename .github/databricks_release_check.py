@@ -323,6 +323,7 @@ def check_saved_job_entrypoints(plan, config):
         target = config["resources"]["jobs"][key]
         check_job_entrypoints(observed, target, resource, saved_plan=True)
         check_job_schedule(observed, target, resource)
+        check_job_timeouts(observed, target, resource)
         if "marketplace_use_authorized" in {p.get("name") for p in target.get("parameters", [])}:
             check_scheduled_authorization(target)
             check_scheduled_authorization(observed)
