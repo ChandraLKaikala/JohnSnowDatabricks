@@ -225,13 +225,15 @@ class DeltaPublication:
             raise RuntimeError("Synthetic generation does not match its content identifier.")
         return candidate
 
-    def stage(self, source, records):
+    def stage(self, source, records, *, expected_id=None):
         silver = normalize(source, records)
         candidate = dict(
             source=source, fingerprint=fingerprint(records), transform_version=VERSIONS[source],
             silver_rows=encode(silver), gold_rows=encode(build_marts(source, silver)),
         )
         generation_id = fingerprint([candidate])
+        if expected_id is not None and generation_id != expected_id:
+            raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
         values = ", ".join(literal(value) for value in (generation_id, *candidate.values()))
         self.run_sql(f"""
             MERGE INTO {self.generations_table} AS target USING (SELECT {literal(generation_id)} AS id) AS entry
@@ -513,9 +515,7 @@ class DeltaPublication:
                 try:
                     candidates[source] = self.generation(generations[source])
                 except MissingGeneration:
-                    restored = self.stage(source, records)
-                    if restored != generations[source]:
-                        raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
+                    restored = self.stage(source, records, expected_id=generations[source])
                     candidates[source] = self.generation(restored)
                     repaired.append(source)
             for source, candidate in candidates.items():

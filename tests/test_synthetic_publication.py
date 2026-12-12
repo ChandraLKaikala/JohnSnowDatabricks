@@ -246,6 +246,51 @@ def test_native_generation_distinguishes_missing_from_integrity_failure():
         publisher.generation("damaged")
 
 
+@pytest.mark.parametrize("corrupt_identity", [False, True])
+def test_missing_generation_repair_checks_expected_identity_before_merge(monkeypatch, corrupt_identity):
+    fixtures = publication.fixture("baseline")
+    candidates, generations = {}, {}
+    for source, rows in fixtures.items():
+        silver = publication.normalize(source, rows)
+        candidate = dict(
+            source=source, fingerprint=publication.fingerprint(rows), transform_version=publication.VERSIONS[source],
+            silver_rows=publication.encode(silver),
+            gold_rows=publication.encode(publication.build_marts(source, silver)),
+        )
+        generation_id = publication.fingerprint([candidate])
+        generations[source] = generation_id
+        candidates[generation_id] = candidate
+    adr_id = generations["adr"]
+    requested = "a" * 64 if corrupt_identity else adr_id
+    manifest = {
+        "generations": {**generations, "adr": requested}, "change_details": [],
+        "contracts": {source: (publication.fingerprint(rows), publication.VERSIONS[source])
+                      for source, rows in fixtures.items()},
+    }
+    statements = []
+    publisher = delta_publication.DeltaPublication(statements.append)
+
+    def generation(generation_id):
+        if generation_id == requested and not statements:
+            raise delta_publication.MissingGeneration("Generated fixture generation is missing.")
+        return candidates[generation_id]
+
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("b" * 32, manifest))
+    monkeypatch.setattr(publisher, "generation", generation)
+    monkeypatch.setattr(publisher, "start_attempt", lambda *_: None)
+    monkeypatch.setattr(publisher, "finish_attempt", lambda *_: 1)
+
+    if corrupt_identity:
+        with pytest.raises(RuntimeError, match="Cannot reconstruct the missing generation"):
+            publisher.publish("baseline")
+        assert not statements
+    else:
+        assert publisher.publish("baseline") == ("repaired", "b" * 32)
+        [statement] = statements
+        assert "MERGE INTO " + publisher.generations_table in statement
+        assert delta_publication.literal(adr_id) in statement
+
+
 def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypatch):
     pending = [["first", "old", '{"status":"started"}'], ["racing", "old", '{"status":"started"}']]
     statements = []
