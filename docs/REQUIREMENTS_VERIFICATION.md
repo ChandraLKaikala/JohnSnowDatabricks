@@ -4,7 +4,7 @@
 
 | IDs | Evidence and remaining work |
 | --- | --- |
-| D08, D59 | Both targets pause the existing daily trigger and default the operator flag to false. The independent grant check rejects absent, expired, not-yet-effective, and mismatched grants, even if the operator sets the flag to true. |
+| D08, D59 | The adopted `dev` target runs the authorization check daily. The alternative `free` target stays paused, and both default the operator flag to false. The [December 12 periodic run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/780486882579276) excluded all five provider tasks. The independent grant check rejects absent, expired, not-yet-effective, and mismatched grants, even if the operator sets the flag to true. |
 | D09 | The installed listing and workspace are identified in the release control. The provider has not answered the written request. Exact agreement/version, effective dates, allowed retention, and disclosure terms remain unverified. |
 | D10, D48 | Synthetic code accepts generated fixture scenarios and uses only the reserved synthetic schema. The draft uses only that schema. Association changes represent historical reference records and cannot establish incidence, causality or patient risk. |
 | D24, D25 | The production bundle now has typed Gold generation staging and a single validated manifest transaction. A generated-data warehouse rehearsal activated two releases, retained the first for a pinned reader, and rejected a stale writer. Existing provider tables and readers stay frozen through the hold. The first provider-backed release, licensed retention, dashboard switching and live provider validation remain pending the applicable grant. |
