@@ -1,11 +1,14 @@
 """Execute post-deployment checks against generated audit tables in local Spark."""
 
 from datetime import datetime
+from json import dumps
 from pathlib import Path
 import re
 
 import pytest
 from pyspark.sql import SparkSession
+
+from src.gold_publication import MART_NAMES
 
 
 VALIDATION_SQL = Path(__file__).resolve().parents[1] / "sql/post_deployment_validation.sql"
@@ -108,9 +111,11 @@ def test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_la
     ]
     check_schema = "check_name string, observed long, passed boolean, run_at timestamp, poll_id string, candidate_release_id string"
     spark.createDataFrame(checks, check_schema).createOrReplaceTempView("fixture_ops_quality_check_log")
-    result = ("release", release_id, release_id, "publish-poll", publication)
-    control = [result, ("active", "slot", next_id, "another-poll", later_check)]
-    manifest_schema = "kind string, id string, release_id string, poll_id string, published_at timestamp"
+    encoded = dumps(dict.fromkeys(MART_NAMES, release_id))
+    result = ("release", release_id, release_id, 1, encoded, "publish-poll", publication)
+    control = [result, ("active", "slot", next_id, 2, encoded, "another-poll", later_check)]
+    manifest_schema = ("kind string, id string, release_id string, sequence long, generations string,"
+                       " poll_id string, published_at timestamp")
     spark.createDataFrame(control, manifest_schema).createOrReplaceTempView("fixture_gold_publication_manifest")
 
     [query] = [statement for statement in statements() if "AS all_checks_passed" in statement]
@@ -131,3 +136,95 @@ def test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_la
 
     spark.createDataFrame([*control, result], manifest_schema).createOrReplaceTempView("fixture_gold_publication_manifest")
     assert spark.sql(query, args={"publication_id": release_id}).collect() == []
+
+
+def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spark):
+    sample_sql = VALIDATION_SQL.with_name("read_pinned_gold_release.sql").read_text(encoding="utf-8")
+    sample_sql = re.sub(r"(?m)^--[^\n]*$", "", sample_sql)
+    active, mart, quality = [fixture_sql(sql.strip()) for sql in sample_sql.split(";") if sql.strip()]
+    other_active = [fixture_sql(sql) for sql in statements() if "AS publication_id" in sql and "'slot'" in sql]
+    assert len(other_active) == 1
+    publication_id, later_id, staged_id = [digit * 32 for digit in "123"]
+    publication_time = datetime(2026, 12, 10, 7)
+    check_time = datetime(2026, 12, 10, 6)
+    newer_time = datetime(2026, 12, 10, 8)
+    encoded = dumps(dict.fromkeys(MART_NAMES, publication_id))
+    receipt = ("release", publication_id, publication_id, 1, encoded, "published-poll", publication_time)
+    pointer = ("active", "slot", *receipt[2:])
+    control_schema = ("kind string, id string, release_id string, sequence long, generations string,"
+                      " poll_id string, published_at timestamp")
+    generation_schema = (
+        "_publication_generation_id string, reference_rows long, distinct_products long,"
+        " distinct_substances long, distinct_reaction_terms long, distinct_meddra_pt_codes long,"
+        " class_warning_rows long, clinical_trial_tagged_rows long, postmarketing_tagged_rows long, computed_at timestamp"
+    )
+
+    def control(*rows):
+        spark.createDataFrame(rows, control_schema).createOrReplaceTempView("fixture_gold_publication_manifest")
+
+    def generation(*rows):
+        spark.createDataFrame([(*row, 0, 0, 0, 0, 0, 0, 0, publication_time) for row in rows],
+                              generation_schema).createOrReplaceTempView("fixture_gold_executive_metrics_generations")
+
+    def read(query, pid=publication_id):
+        return spark.sql(query, args={"publication_id": pid}).collect()
+
+    checks = [("eligible", 0, True, check_time, "published-poll", publication_id),
+              ("older", 1, True, datetime(2026, 12, 10, 5), "published-poll", publication_id),
+              ("later", 1, False, newer_time, "published-poll", publication_id),
+              ("foreign-poll", 1, False, check_time, "other-poll", publication_id),
+              ("candidate-only", 0, True, check_time, "candidate-poll", staged_id)]
+    spark.createDataFrame(checks, ("check_name string, observed long, passed boolean, run_at timestamp,"
+                                 " poll_id string, candidate_release_id string")).createOrReplaceTempView(
+        "fixture_ops_quality_check_log")
+
+    generation((publication_id, 0), (later_id, 9), (staged_id, 7))
+    control(pointer, receipt)
+    for query in [active, *other_active]:
+        assert [row["publication_id"] for row in read(query)] == [publication_id]
+    assert [(row["generation_status"], row["reference_rows"]) for row in read(mart)] == [("VERIFIED", 0)]
+    assert [row["check_name"] for row in read(quality)] == ["eligible"]
+
+    later_map = dumps(dict.fromkeys(MART_NAMES, later_id))
+    next_receipt = ("release", later_id, later_id, 2, later_map, "next-poll", newer_time)
+    control(("active", "slot", *next_receipt[2:]), next_receipt, receipt)
+    assert [row["publication_id"] for row in read(active)] == [later_id]
+    assert [row["reference_rows"] for row in read(mart)] == [0]
+    assert read(mart, staged_id) == []
+    assert read(quality, staged_id) == []
+    # Unchanged marts may be reused by a newer independently validated release.
+    reused_receipt = (*next_receipt[:4], encoded, *next_receipt[5:])
+    control(("active", "slot", *reused_receipt[2:]), reused_receipt, receipt)
+    assert [(row["generation_id"], row["reference_rows"]) for row in read(mart, later_id)] == [
+        (publication_id, 0)]
+
+    for damaged in (
+        (pointer, pointer, receipt),
+        (pointer,),
+        (pointer, receipt, receipt),
+        (pointer, (*receipt[:3], 2, *receipt[4:])),
+        (pointer, (*receipt[:6], newer_time)),
+    ):
+        control(*damaged)
+        for query in [active, *other_active]:
+            assert read(query) == []
+    control(pointer, receipt, receipt)
+    assert read(mart) == []
+    assert read(quality) == []
+
+    for invalid_generation_map in (dumps({"executive_metrics": publication_id}),
+                                   dumps({**dict.fromkeys(MART_NAMES, publication_id), "extra": publication_id}),
+                                   dumps(dict.fromkeys(MART_NAMES, "bad")),
+                                   encoded[:-1] + f', "executive_metrics": "{publication_id}"}}',
+                                   "{", None):
+        control((*receipt[:4], invalid_generation_map, *receipt[5:]))
+        assert read(mart) == []
+        assert read(quality) == []
+
+    control(pointer, receipt)
+    generation((later_id, 9))
+    assert [(row["generation_status"], row["reference_rows"]) for row in read(mart)] == [
+        ("GENERATION_MISSING", None)]
+    generation((publication_id, 0), (publication_id, 0))
+    assert [(row["generation_status"], row["reference_rows"]) for row in read(mart)] == [
+        ("GENERATION_AMBIGUOUS", None)]

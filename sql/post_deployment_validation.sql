@@ -66,16 +66,48 @@ ORDER BY snapshots.source_name, snapshots._snapshot_id;
 -- select a specific historical ID for a Gold-only inspection. The six
 -- grouped-content checks and executive checks came from the release's own
 -- committed Silver poll, so a newer mutable Silver table cannot skew them.
+WITH active AS (
+    SELECT min(release_id) AS release_id, min(sequence) AS sequence,
+           min(generations) AS generations, min(poll_id) AS poll_id, min(published_at) AS published_at
+    FROM workspace.drugsafety360_gold.publication_manifest
+    WHERE kind = 'active' AND id = 'slot'
+    HAVING count(*) = 1
+), matched AS (
+    SELECT min(receipt.release_id) AS release_id, min(receipt.sequence) AS sequence,
+           min(receipt.generations) AS generations, min(receipt.poll_id) AS poll_id,
+           min(receipt.published_at) AS published_at
+    FROM active JOIN workspace.drugsafety360_gold.publication_manifest AS receipt
+      ON receipt.kind = 'release' AND receipt.id = active.release_id
+    HAVING count(*) = 1 AND count_if(receipt.release_id = active.release_id
+        AND receipt.sequence = active.sequence AND receipt.generations = active.generations
+        AND receipt.poll_id = active.poll_id AND receipt.published_at = active.published_at) = 1
+)
 SELECT release_id AS publication_id, sequence, poll_id, published_at
-FROM workspace.drugsafety360_gold.publication_manifest
-WHERE kind = 'active' AND id = 'slot';
+FROM matched
+WHERE length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
+      AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+      AND array_sort(json_object_keys(generations)) = array(
+        'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
+        'narrative_label_summary', 'product_reaction_associations',
+        'product_reference_summary', 'source_flags_mix'
+    )
+      AND forall(map_values(from_json(generations, 'MAP<STRING,STRING>')),
+                 id -> length(id) = 32 AND id RLIKE '^[0-9a-f]{32}$');
 
 WITH release AS (
     SELECT MIN(release_id) AS publication_id, MIN(poll_id) AS poll_id, MIN(published_at) AS published_at
     FROM workspace.drugsafety360_gold.publication_manifest
     WHERE kind = 'release' AND id = :publication_id
-    HAVING COUNT(*) = 1 AND COUNT_IF(release_id = :publication_id AND LENGTH(TRIM(poll_id)) > 0
-                                    AND published_at IS NOT NULL) = 1
+    HAVING COUNT(*) = 1 AND COUNT_IF(release_id = :publication_id
+        AND length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
+        AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+        AND array_sort(json_object_keys(generations)) = array(
+            'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
+            'narrative_label_summary', 'product_reaction_associations',
+            'product_reference_summary', 'source_flags_mix'
+        )
+        AND forall(map_values(from_json(generations, 'MAP<STRING,STRING>')),
+                   id -> length(id) = 32 AND id RLIKE '^[0-9a-f]{32}$')) = 1
 ), latest_checks AS (
     SELECT log.check_name, log.observed, log.passed
     FROM workspace.drugsafety360_ops.quality_check_log AS log

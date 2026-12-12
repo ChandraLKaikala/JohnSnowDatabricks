@@ -111,8 +111,15 @@ separately. For versioned Gold, pass the selected publication ID as
 `:publication_id`. The query reports all seven marts using the latest quality
 checks for the receipt's own Bronze poll at the time of publication. Missing,
 duplicated or failing checks appear as failed evidence for the affected mart.
-An unknown or ambiguous release produces no rows. Use the pinned reader to
-inspect the immutable Gold rows directly.
+An unknown or ambiguous release produces no rows. Both queries resolve the
+active pointer only when there is one pointer and one matching immutable
+release receipt. A recorded candidate check alone cannot establish that a
+release activated. The pinned reader reports only the latest check batch
+from the receipt's poll no later than publication. Its executive-metrics
+example reports missing or ambiguous generation rows without returning
+metrics. A verified executive row can legitimately report zero reference
+records. Other marts need their own row-level acceptance criteria before
+consumer cutover.
 
 The Bronze orphan inventory labels every result by source and snapshot ID.
 A matching log entry is eligible only when all three expected sources form
