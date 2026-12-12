@@ -85,6 +85,8 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+Release checks reject nonfinite saved JSON numbers, including exponent overflow.
+
 ## Read the scheduled run status
 
 On `main`, run the workflow with `operation=status` to inspect scheduled

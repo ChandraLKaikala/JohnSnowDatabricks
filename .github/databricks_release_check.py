@@ -1,6 +1,7 @@
 """Validate the Free Edition bundle plan and verify the deployed resource bindings."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -349,13 +350,20 @@ def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
         return result
     def reject_constant(_):
         raise ValueError("Nonfinite JSON value")
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite JSON value")
+        return number
+
     try:
         with Path(path).open("rb") as document:
             raw = document.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("Oversized release evidence")
         result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                            parse_constant=reject_constant)
+                            parse_constant=reject_constant, parse_float=finite_float)
         if not isinstance(result, dict):
             raise ValueError("Release evidence must be a JSON object")
         return result
