@@ -62,6 +62,12 @@ time.
 
 ## Job runtime limits
 
+The protected task check verifies notebook base parameters in the saved plan and
+the live Jobs response. The protected schedule, execution dependencies,
+queue, concurrency, retries and timeouts are compared before applying the
+plan and after deployment. Differences stop validation without logging parameter
+values. Databricks may omit an empty parameter map.
+
 The job deadline now covers the configured critical retry path plus at least ten
 minutes of orchestration allowance. Explicit retry policies and disabled notebook
 auto-optimization prevent unbudgeted serverless retries. See the exact per-project
