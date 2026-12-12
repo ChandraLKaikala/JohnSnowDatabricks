@@ -10,8 +10,6 @@ from unittest.mock import patch
 
 import pytest
 
-import pytest
-
 from synthetic.dashboard_pin import DASHBOARD, pin_definition, validate_release_id
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,12 +28,13 @@ def grant(**changes):
         agreement_version="test-version", identity_scope_reference="test-scope",
         retention_terms_reference="test-retention",
         permitted_operations=POLICY["REQUIRED_JOB_OPERATIONS"],
+        allowed_principal_ids=frozenset({"scim-fixture-1"}),
     )
     return replace(valid, **changes)
 
 
-def allowed(value):
-    with patch.dict(authorize.__globals__, {"PROVIDER_GRANT": value}):
+def allowed(value, identity=(POLICY["WORKSPACE_ID"], "scim-fixture-1")):
+    with patch.dict(authorize.__globals__, {"PROVIDER_GRANT": value, "executing_identity": lambda: identity}):
         return authorize(WIDGETS)
 
 
@@ -44,6 +43,39 @@ def test_untyped_or_absent_grant_is_denied_even_with_operator_flag():
     for value in (None, {}, "approved", SimpleNamespace(reference="test")):
         assert allowed(value) is False
 
+
+def test_grant_requires_verified_executing_workspace_and_principal():
+    assert allowed(grant(), (POLICY["WORKSPACE_ID"], "scim-fixture-1"))
+    for identity in (
+        None, ("other-workspace", "scim-fixture-1"),
+        (POLICY["WORKSPACE_ID"], "another-principal"),
+        (POLICY["WORKSPACE_ID"], ""), ("", "scim-fixture-1"),
+    ):
+        assert not allowed(grant(), identity)
+
+
+def test_runtime_identity_is_server_reported_and_disallows_redirects():
+    from email.message import Message
+    from unittest.mock import MagicMock, Mock
+
+    request = MagicMock()
+    request.headers = Message()
+    request.headers["X-Databricks-Org-Id"] = POLICY["WORKSPACE_ID"]
+    request.__enter__.return_value = request
+    request.read.return_value = b'{"id":"scim-fixture-1"}'
+    client = SimpleNamespace(host=POLICY["WORKSPACE_HOST"],
+                             authenticate=lambda: {"Authorization": "fixture"})
+    opener = Mock()
+    opener.open.return_value = request
+    with patch.dict(authorize.__globals__, {"build_opener": Mock(return_value=opener)}):
+        assert POLICY["read_workspace_principal"](client) == (POLICY["WORKSPACE_ID"], "scim-fixture-1")
+    with patch.dict(authorize.__globals__, {"build_opener": Mock(return_value=opener)}):
+        with pytest.raises(ValueError, match="workspace"):
+            POLICY["read_workspace_principal"](SimpleNamespace(host="https://other.example"))
+    with patch.dict(authorize.__globals__, {"build_opener": Mock(return_value=opener)}):
+        request.headers.replace_header("X-Databricks-Org-Id", "")
+        with pytest.raises(ValueError, match="identity"):
+            POLICY["read_workspace_principal"](client)
 
 def test_malformed_grant_references_are_denied():
     for name in ("reference", "agreement_version", "identity_scope_reference", "retention_terms_reference"):

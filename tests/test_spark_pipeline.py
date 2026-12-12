@@ -116,8 +116,12 @@ def _generated_fixture_authorization(monkeypatch):
         identity_scope_reference="local-fixture-only",
         retention_terms_reference="local-fixture-only",
         permitted_operations=license_control.REQUIRED_JOB_OPERATIONS,
+        allowed_principal_ids=frozenset({"generated-scim-test-id"}),
     )
     monkeypatch.setattr(license_control, "PROVIDER_GRANT", fixture_grant)
+    monkeypatch.setattr(license_control, "executing_identity",
+                        lambda: (license_control.WORKSPACE_ID, "generated-scim-test-id"))
+
 
 
 @pytest.mark.parametrize("state", ["absent", "expired", "other_workspace", "not_yet_effective"])
