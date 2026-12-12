@@ -210,6 +210,7 @@ class DeltaPublication:
         rows = self.run_sql(f"""
             SELECT source, fingerprint, transform_version, silver_rows, gold_rows
             FROM {self.generations_table} WHERE id = {literal(generation_id)}
+            LIMIT 2
         """)
         if not rows:
             raise MissingGeneration("Referenced synthetic generation is missing.")
