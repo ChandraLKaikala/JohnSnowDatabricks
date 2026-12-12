@@ -62,6 +62,10 @@ time.
 
 ## Job runtime limits
 
+The protected task check verifies notebook base parameters in the saved plan and
+the live Jobs response. Differences stop validation without logging parameter
+values. Databricks may omit an empty parameter map.
+
 The job deadline now covers the configured critical retry path plus at least ten
 minutes of orchestration allowance. Explicit retry policies and disabled notebook
 auto-optimization prevent unbudgeted serverless retries. See the exact per-project
@@ -84,10 +88,6 @@ Use a dedicated GitHub environment with an explicit `main` branch rule.
 Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
-
-The protected task check verifies notebook base parameters in the saved plan and
-the live Jobs response. Differences stop validation without logging parameter
-values. Databricks may omit an empty parameter map.
 
 ## Read the scheduled run status
 
