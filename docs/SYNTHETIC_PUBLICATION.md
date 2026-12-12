@@ -90,7 +90,8 @@ recorded association changes while reusing the validated generations. A missing
 or null typed field can be migrated when the old summary exists. If the summary
 is absent or incomplete, the replay records a failed attempt and leaves the
 previous release active. A missing generation is reconstructed only
-when its content identifier matches the expected fixture. A damaged generation
+when the exact fixture's content identifier matches the retained reference
+before any generation write. A damaged generation
 or duplicate pointer raises an explicit error. Use `publisher.rollback(manifest_id)`
 to restore a previously published, revalidated synthetic release. The new
 manifest records the target and preserves publication history.
