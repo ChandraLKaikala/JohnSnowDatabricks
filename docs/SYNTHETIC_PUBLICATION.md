@@ -95,6 +95,9 @@ or duplicate pointer raises an explicit error. Use `publisher.rollback(manifest_
 to restore a previously published, revalidated synthetic release. The new
 manifest records the target and preserves publication history.
 
+If the pointer is unreadable, use the [read-only diagnostic](SYNTHETIC_POINTER_RECOVERY.md)
+to validate an exact retained synthetic release before deciding how to recover.
+
 `publisher.abandon_stale_attempts(age_minutes=60, limit=25)` marks stale open
 receipts without changing the active pointer. `publisher.unreferenced_generations()`
 is a read-only preview across retained manifests. For a bounded local replay,
