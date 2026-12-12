@@ -4,6 +4,7 @@ import json
 import re
 
 from pyspark.sql import functions as F
+from pyspark.sql.types import StringType
 
 from gold_publication import GOLD_MARTS, MART_NAMES, build_gold_plan
 
@@ -141,6 +142,19 @@ def validate_plan_membership(plan):
     return plan
 
 
+def silver_needs_repair(spark, catalog, source):
+    """Check existing table metadata only. The quality gate reconciles actual rows."""
+    for mart in SILVER_MARTS[source]:
+        table = f"{catalog}.drugsafety360_silver.{mart}"
+        if not spark.catalog.tableExists(table):
+            return True
+        schema = spark.table(table).schema
+        for column in ("source_snapshot_id", "source_record_hash"):
+            if column not in schema.names or not isinstance(schema[column].dataType, StringType):
+                return True
+    return False
+
+
 def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id=""):
     validate_snapshot_set(snapshot_ids)
     previous = prior[1] if prior and prior[0] == "succeeded" else {}
@@ -149,9 +163,8 @@ def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id="")
     for source, snapshot in snapshot_ids.items():
         versions = previous.get("versions", {}).get(source, {})
         source_changed = previous.get("snapshots", {}).get(source) != snapshot
-        silver_missing = any(not spark.catalog.tableExists(f"{catalog}.drugsafety360_silver.{mart}")
-                             for mart in SILVER_MARTS[source])
-        if source_changed or silver_missing or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]:
+        if (source_changed or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]
+                or silver_needs_repair(spark, catalog, source)):
             plan["silver"].append(source)
         if source in plan["silver"] or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
             plan["gold"].append(source)

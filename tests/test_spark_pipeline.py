@@ -854,12 +854,57 @@ def test_refresh_skips_unchanged_and_repairs_incomplete_downstream(spark_session
     assert latest_state(runtime, "workspace.drugsafety360_ops")[0] == "succeeded"
 
 
+@pytest.mark.integration
+@pytest.mark.parametrize(("table", "damage", "expected"), [
+    ("chemical_evidence_current", "missing", ["chemical_annotations"]),
+    ("chemical_evidence_current", "invalid_type", ["chemical_annotations"]),
+    ("adr_reference_quarantine", "invalid_type", ["adr_reference"]),
+    ("narrative_labels_current", "legacy_unsupported_name", ["narrative_labels"]),
+    ("narrative_labels_current", "absent_table", ["narrative_labels"]),
+    (None, None, []),
+])
+def test_unchanged_refresh_checks_silver_provenance_schema(spark_session, monkeypatch, table, damage, expected):
+    import gold_publication
+    from refresh_state import TRANSFORM_VERSIONS, refresh_plan
+
+    snapshots = {source: f"{source}-snapshot" for source in (
+        "adr_reference", "chemical_annotations", "narrative_labels")}
+    runtime = _Runtime(spark_session)
+    monkeypatch.setattr("gold_publication.read_head", lambda *_: {
+        "release_id": "a" * 32, "sequence": 1,
+        "generations": {mart: "a" * 32 for mart in gold_publication.MART_NAMES},
+    })
+    initial = spark_session.createDataFrame([], "source_snapshot_id string, source_record_hash string")
+    for name in ("adr_reference_current", "adr_reference_quarantine", "chemical_evidence_current",
+                 "narrative_labels_current"):
+        runtime.tables[f"workspace.drugsafety360_silver.{name}"] = initial
+    for mart in gold_publication.MART_NAMES:
+        runtime.tables[f"workspace.drugsafety360_gold.{mart}_generations"] = initial
+    if table:
+        name = f"workspace.drugsafety360_silver.{table}"
+        if damage == "missing":
+            runtime.tables[name] = initial.drop("source_snapshot_id")
+        elif damage == "invalid_type":
+            runtime.tables[name] = initial.withColumn("source_record_hash", F.lit(5))
+        elif damage == "legacy_unsupported_name":
+            runtime.tables[name] = initial.withColumnRenamed("source_snapshot_id", "legacy_snapshot_id")
+        else:
+            del runtime.tables[name]
+    # Legacy successful intents without a job_run_id still allow unchanged reuse.
+    prior = ("succeeded", {"snapshots": snapshots, "versions": TRANSFORM_VERSIONS})
+    plan = refresh_plan(runtime, "workspace", "repoll", snapshots, prior)
+    assert plan["silver"] == plan["gold"] == expected
+
+
 def test_transform_version_changes_only_the_affected_layer(monkeypatch):
     import refresh_state
 
     import gold_publication
 
-    runtime = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: True))
+    schema = T.StructType([T.StructField(name, T.StringType()) for name in (
+        "source_snapshot_id", "source_record_hash")])
+    runtime = SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda _: True),
+                              table=lambda _: SimpleNamespace(schema=schema))
     monkeypatch.setattr(gold_publication, "read_head", lambda *_: {
         "release_id": "a" * 32, "sequence": 1,
         "generations": {mart: "a" * 32 for mart in gold_publication.MART_NAMES},
