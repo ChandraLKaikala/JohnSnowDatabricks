@@ -298,7 +298,7 @@ try:
     dbutils.jobs.taskValues.set(key="committed_poll_id", value=poll_run_id)
 except Exception:
     if JOB_RUN_ID:
-        raise BronzePollError("Failed to publish committed poll hand-off for this job run.") from None
+        raise RuntimeError("Failed to publish committed poll hand-off for this job run.") from None
 
 # COMMAND ----------
 
