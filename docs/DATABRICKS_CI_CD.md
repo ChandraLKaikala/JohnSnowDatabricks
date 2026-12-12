@@ -71,6 +71,10 @@ can still be reached under queue or compute delays.
 
 ## Delta migration acceptance
 
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
+
 CI uses temporary generated Delta tables to verify a clean install, repeat
 setup, an additive column, a legacy reader projection, an incompatible
 writer rejection, version restore, and recovery from a partial publication.
@@ -84,10 +88,6 @@ Use a dedicated GitHub environment with an explicit `main` branch rule.
 Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
-
-The static compatibility suite lists SQL CROSS JOIN review candidates with
-file and line locations. Review the cardinality and input bounds for each
-candidate. Intentional, bounded joins remain supported.
 
 ## Read the scheduled run status
 
