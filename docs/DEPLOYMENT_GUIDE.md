@@ -105,14 +105,34 @@ record the selected release ID before moving any consumer. The legacy
 maintenance task leaves the new generation tables untouched pending a
 provider-aligned retention policy.
 
+Use [`sql/post_deployment_validation.sql`](../sql/post_deployment_validation.sql)
+to audit the authorized run. The legacy baseline query is optional and labeled
+separately. For versioned Gold, pass the selected publication ID as
+`:publication_id`. The query reports all seven marts using the latest quality
+checks for the receipt's own Bronze poll at the time of publication. Missing,
+duplicated or failing checks appear as failed evidence for the affected mart.
+An unknown or ambiguous release produces no rows. Use the pinned reader to
+inspect the immutable Gold rows directly.
+
+The Bronze orphan inventory labels every result by source and snapshot ID.
+A matching log entry is eligible only when all three expected sources form
+one complete poll. This includes structurally complete logs written before
+`poll_complete` existed. An explicit false flag, failed source, invalid
+snapshot, or wrong-source reference cannot hide an orphan. The inventory is
+read-only and does not remove retained snapshots.
+
 
 ### Scheduled poll identity and interactive repair
 
 The adopted Jobs workflow passes its run ID and the committed Bronze poll ID
 to Silver, Gold, and Quality through Databricks dynamic values. These tasks
 stop before writes if the scheduled identity is missing, unresolved, or
-different from the eligible poll or persisted refresh plan. Run an authorized
+different from the eligible poll or persisted refresh plan. Every source row
+in the committed poll must identify the scheduled run. Silver carries that
+identity into the refresh intent, and Gold and Quality verify it before
+staging marts or appending evidence. Run an authorized
 interactive repair with both widgets empty when you want the notebook to
-resolve the current committed poll and plan. Inspect the existing receipt and
+resolve the current committed poll and plan, including legacy rows without a
+recorded run ID. Inspect the existing receipt and
 repair Bronze first if the original run could not publish its task value. The
 Marketplace authorization check remains a prerequisite for both paths.

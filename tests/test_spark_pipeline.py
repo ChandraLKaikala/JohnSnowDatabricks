@@ -116,8 +116,12 @@ def _generated_fixture_authorization(monkeypatch):
         identity_scope_reference="local-fixture-only",
         retention_terms_reference="local-fixture-only",
         permitted_operations=license_control.REQUIRED_JOB_OPERATIONS,
+        allowed_principal_ids=frozenset({"generated-scim-test-id"}),
     )
     monkeypatch.setattr(license_control, "PROVIDER_GRANT", fixture_grant)
+    monkeypatch.setattr(license_control, "executing_identity",
+                        lambda: (license_control.WORKSPACE_ID, "generated-scim-test-id"))
+
 
 
 @pytest.mark.parametrize("state", ["absent", "expired", "other_workspace", "not_yet_effective"])
@@ -206,8 +210,53 @@ def test_downstream_tasks_stop_before_writes_for_a_different_committed_poll(spar
 
     committed_poll = runtime.table("workspace.drugsafety360_ops.ingestion_log").first()["poll_run_id"]
     exact = {"job_run_id": "123", "bronze_poll_id": committed_poll}
+    previous_log = runtime.table("workspace.drugsafety360_ops.ingestion_log")
+    runtime.tables["workspace.drugsafety360_ops.ingestion_log"] = previous_log.withColumn("job_run_id", F.lit("123"))
+    _execute_notebook("02_silver_standardize.py", runtime, parameters=exact)
     _execute_notebook("03_gold_analytics.py", runtime, parameters=exact)
     _execute_notebook("04_quality_gate.py", runtime, parameters=exact)
+    assert _published(runtime, "executive_metrics").first()["reference_rows"] == 3
+
+
+def test_scheduled_handoff_checks_owner_of_the_exact_poll_and_refresh_plan(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "silver")
+    log = "workspace.drugsafety360_ops.ingestion_log"
+    snapshot = runtime.table(log)
+    committed_poll = snapshot.first()["poll_run_id"]
+    exact = {"job_run_id": "123", "bronze_poll_id": committed_poll}
+
+    for records in (
+        snapshot.drop("job_run_id"),
+        snapshot.withColumn("job_run_id", F.lit("456")),
+        snapshot.withColumn("job_run_id", F.when(F.col("source_name") == "adr_reference", "456").otherwise("123")),
+    ):
+        runtime.tables[log] = records
+        previous_tables = dict(runtime.tables)
+        with pytest.raises(RuntimeError, match="different Databricks job run"):
+            _execute_notebook("02_silver_standardize.py", runtime, parameters=exact)
+        assert all(runtime.tables[key] is frame for key, frame in previous_tables.items())
+        assert runtime.tables.keys() == previous_tables.keys()
+
+    runtime.tables[log] = snapshot.withColumn("job_run_id", F.lit("123"))
+    with pytest.raises(RuntimeError, match="different Databricks job run"):
+        _execute_notebook("03_gold_analytics.py", runtime, parameters=exact)
+    with pytest.raises(RuntimeError, match="different Databricks job run"):
+        _execute_notebook("04_quality_gate.py", runtime, parameters=exact)
+
+    _execute_notebook("02_silver_standardize.py", runtime, parameters=exact)
+    previous_tables = dict(runtime.tables)
+    mismatched = {**exact, "job_run_id": "456"}
+    for notebook in ("03_gold_analytics.py", "04_quality_gate.py"):
+        with pytest.raises(RuntimeError, match="different Databricks job run"):
+            _execute_notebook(notebook, runtime, parameters=mismatched)
+    assert all(runtime.tables[key] is frame for key, frame in previous_tables.items())
+    assert runtime.tables.keys() == previous_tables.keys()
+
+    # Authorized interactive repair is still usable with a legacy ingestion log.
+    runtime.tables[log] = snapshot.drop("job_run_id")
+    _execute_notebook("02_silver_standardize.py", runtime)
+    _execute_notebook("03_gold_analytics.py", runtime)
+    _execute_notebook("04_quality_gate.py", runtime)
     assert _published(runtime, "executive_metrics").first()["reference_rows"] == 3
 
 

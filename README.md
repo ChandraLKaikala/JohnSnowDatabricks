@@ -43,7 +43,7 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 - `src/05_maintenance.py`: weekly authorized housekeeping for Bronze, Silver and Gold. Uses `DESCRIBE DETAIL` to compact tables with many small files and keeps a seven-day Delta file-retention window.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and serverless Job.
 - `sql/read_only_source_validation.sql`: source SQL checks.
-- `sql/post_deployment_validation.sql`: read-only Silver/Gold/quality reconciliation to run after first deployment.
+- `sql/post_deployment_validation.sql`: read-only Bronze orphan inventory and pinned versioned Gold quality evidence after an authorized run, with retained legacy Gold labeled separately.
 - `sql/maintenance.sql`: the table-by-table commands for an authorized manual recovery. Use the notebook for conditional maintenance.
 - `dashboards/jsl_source_explorer.json`: reference JSON for the optional source-data AI/BI dashboard (3 pages, 17 widgets). The plain JSON filename keeps it from registering another dashboard when the Workspace Git folder is pulled.
 - `dashboards/gold_explorer.lvdash.json`: Gold-backed AI/BI dashboard (1 page, 6 visual widgets + header; SQL queryLines datasets over the 7 Gold marts only; importing this file does not automatically publish or execute it).

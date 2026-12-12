@@ -1,105 +1,117 @@
--- DrugSafety360 POST-DEPLOYMENT checks.
--- Run only AFTER Bronze -> Silver -> Gold -> Quality complete successfully.
--- All statements are read-only. Counts are REFERENCE/ANNOTATION rows, not patients or adverse-event cases.
+-- Read-only checks after an authorized Bronze, Silver, Gold and Quality run.
+-- Counts describe reference and annotation records. Run sections individually.
 
 SHOW TABLES IN workspace.drugsafety360_bronze;
 SHOW TABLES IN workspace.drugsafety360_silver;
 SHOW TABLES IN workspace.drugsafety360_gold;
 SHOW TABLES IN workspace.drugsafety360_ops;
 
--- Executive measures must be a single row.
-SELECT * FROM workspace.drugsafety360_gold.executive_metrics;
+-- Retained dashboard baseline. Run only if this legacy table exists.
+-- It stays frozen until an authorized consumer cutover.
+SELECT 'retained_legacy' AS gold_source, reference_rows
+FROM workspace.drugsafety360_gold.executive_metrics;
 
--- Accepted + quarantined latest ADR rows; compare with latest Bronze snapshot.
-SELECT 'silver_accepted' AS category, COUNT(*) AS rows FROM workspace.drugsafety360_silver.adr_reference_current
-UNION ALL
-SELECT 'silver_quarantine' AS category, COUNT(*) AS rows FROM workspace.drugsafety360_silver.adr_reference_quarantine;
-
--- Verify Gold and Silver reference row counts agree (no inference about clinical incidence).
-SELECT g.reference_rows AS gold_reference_rows, s.silver_reference_rows,
-       g.reference_rows = s.silver_reference_rows AS rows_match
-FROM workspace.drugsafety360_gold.executive_metrics g
-CROSS JOIN (
-    SELECT COUNT(*) AS silver_reference_rows
-    FROM workspace.drugsafety360_silver.adr_reference_current
-) s;
-
--- Inspect source polls, most recent first. poll_complete appears once the
--- next Bronze append adds the explicit transaction-flag column; SELECT *
--- keeps this browse query valid against both legacy and upgraded schemas.
+-- Inspect the actual Bronze poll and technical check history.
 SELECT *
 FROM workspace.drugsafety360_ops.ingestion_log
 ORDER BY checked_at DESC LIMIT 30;
 
--- View technical quality-gate results.
 SELECT check_name, observed, passed, run_at
 FROM workspace.drugsafety360_ops.quality_check_log
 ORDER BY run_at DESC LIMIT 50;
 
--- Browse seven Gold outputs (replace LIMIT if exploring interactively).
-SELECT * FROM workspace.drugsafety360_gold.product_reference_summary LIMIT 20;
-SELECT * FROM workspace.drugsafety360_gold.product_reaction_associations LIMIT 20;
-SELECT * FROM workspace.drugsafety360_gold.frequency_mix LIMIT 20;
-SELECT * FROM workspace.drugsafety360_gold.source_flags_mix LIMIT 20;
-SELECT * FROM workspace.drugsafety360_gold.chemical_evidence_summary LIMIT 20;
-SELECT * FROM workspace.drugsafety360_gold.narrative_label_summary LIMIT 20;
-
--- ---------------------------------------------------------------------------
--- Partial-run / orphan detection (review remediation): Bronze snapshot rows
--- whose _snapshot_id never appeared in the ingestion log come from a poll
--- that failed before its completed-poll log append. Silver ignores these
--- orphans by design; this inventory surfaces them so partial runs are never
--- silent. Expected result on a healthy workspace: zero rows.
--- NOT EXISTS is used deliberately (review round 2): a NOT IN membership set
--- containing NULL silently drops EVERY row from the result, mislabeling
--- uncommitted snapshots as committed.
-SELECT _snapshot_id, COUNT(*) AS orphan_rows
-FROM workspace.drugsafety360_bronze.adr_reference_snapshots b
+-- One inventory across all three Bronze snapshot histories. A snapshot is
+-- committed only for the source named in an eligible three-source poll.
+-- A legacy row can lack poll_complete because its original schema predated
+-- the column. Spark resolves the JSON property to NULL in either case.
+WITH poll_rows AS (
+    SELECT log.poll_run_id, log.source_name, log.snapshot_id,
+           COALESCE(GET_JSON_OBJECT(TO_JSON(STRUCT(log.*)), '$.poll_complete') = 'true', TRUE)
+           AND COALESCE(
+               log.status = 'succeeded'
+               AND log.source_name IN ('adr_reference', 'chemical_annotations', 'narrative_labels')
+               AND log.snapshot_id IS NOT NULL AND LENGTH(TRIM(log.snapshot_id)) > 0
+               AND log.source_rows > 0 AND log.checked_at IS NOT NULL,
+               FALSE
+           ) AS eligible_row
+    FROM workspace.drugsafety360_ops.ingestion_log AS log
+    WHERE log.poll_run_id IS NOT NULL
+), completed_polls AS (
+    SELECT poll_run_id
+    FROM poll_rows
+    GROUP BY poll_run_id
+    HAVING COUNT(*) = 3 AND COUNT(DISTINCT source_name) = 3 AND EVERY(eligible_row)
+), committed AS (
+    SELECT log.source_name, log.snapshot_id
+    FROM poll_rows AS log
+    LEFT SEMI JOIN completed_polls AS poll ON log.poll_run_id = poll.poll_run_id
+), snapshots AS (
+    SELECT 'adr_reference' AS source_name, _snapshot_id FROM workspace.drugsafety360_bronze.adr_reference_snapshots
+    UNION ALL
+    SELECT 'chemical_annotations', _snapshot_id FROM workspace.drugsafety360_bronze.chemical_annotations_snapshots
+    UNION ALL
+    SELECT 'narrative_labels', _snapshot_id FROM workspace.drugsafety360_bronze.narrative_labels_snapshots
+)
+SELECT snapshots.source_name, snapshots._snapshot_id, COUNT(*) AS orphan_rows
+FROM snapshots
 WHERE NOT EXISTS (
-    SELECT 1 FROM workspace.drugsafety360_ops.ingestion_log l
-    WHERE l.snapshot_id = b._snapshot_id)
-GROUP BY _snapshot_id;
+    SELECT 1 FROM committed
+    WHERE committed.source_name = snapshots.source_name AND committed.snapshot_id = snapshots._snapshot_id
+)
+GROUP BY snapshots.source_name, snapshots._snapshot_id
+ORDER BY snapshots.source_name, snapshots._snapshot_id;
 
-SELECT _snapshot_id, COUNT(*) AS orphan_rows
-FROM workspace.drugsafety360_bronze.chemical_annotations_snapshots b
-WHERE NOT EXISTS (
-    SELECT 1 FROM workspace.drugsafety360_ops.ingestion_log l
-    WHERE l.snapshot_id = b._snapshot_id)
-GROUP BY _snapshot_id;
+-- Versioned publication. Run only once the first authorized release exists.
+-- Read the active release once and enter it as :publication_id below, or
+-- select a specific historical ID for a Gold-only inspection. The six
+-- grouped-content checks and executive checks came from the release's own
+-- committed Silver poll, so a newer mutable Silver table cannot skew them.
+SELECT release_id AS publication_id, sequence, poll_id, published_at
+FROM workspace.drugsafety360_gold.publication_manifest
+WHERE kind = 'active' AND id = 'slot';
 
-SELECT _snapshot_id, COUNT(*) AS orphan_rows
-FROM workspace.drugsafety360_bronze.narrative_labels_snapshots b
-WHERE NOT EXISTS (
-    SELECT 1 FROM workspace.drugsafety360_ops.ingestion_log l
-    WHERE l.snapshot_id = b._snapshot_id)
-GROUP BY _snapshot_id;
+WITH release AS (
+    SELECT MIN(release_id) AS publication_id, MIN(poll_id) AS poll_id, MIN(published_at) AS published_at
+    FROM workspace.drugsafety360_gold.publication_manifest
+    WHERE kind = 'release' AND id = :publication_id
+    HAVING COUNT(*) = 1 AND COUNT_IF(release_id = :publication_id AND LENGTH(TRIM(poll_id)) > 0
+                                    AND published_at IS NOT NULL) = 1
+), latest_checks AS (
+    SELECT log.check_name, log.observed, log.passed
+    FROM workspace.drugsafety360_ops.quality_check_log AS log
+    JOIN release ON log.candidate_release_id = release.publication_id AND log.poll_id = release.poll_id
+    WHERE log.run_at = (
+        SELECT MAX(candidate.run_at)
+        FROM workspace.drugsafety360_ops.quality_check_log AS candidate
+        JOIN release AS pinned ON candidate.candidate_release_id = pinned.publication_id
+                              AND candidate.poll_id = pinned.poll_id
+        WHERE candidate.run_at <= pinned.published_at
+    )
+), expected_checks(mart, check_name) AS (
+    VALUES
+        ('executive_metrics', 'single_executive_metrics_row'),
+        ('executive_metrics', 'gold_executive_matches_silver'),
+        ('executive_metrics', 'gold_executive_metrics_content'),
+        ('product_reference_summary', 'gold_product_reference_summary_matches_silver'),
+        ('product_reaction_associations', 'gold_product_reaction_associations_matches_silver'),
+        ('frequency_mix', 'gold_frequency_mix_matches_silver'),
+        ('source_flags_mix', 'gold_source_flags_mix_matches_silver'),
+        ('chemical_evidence_summary', 'gold_chemical_evidence_summary_matches_silver'),
+        ('narrative_label_summary', 'gold_narrative_label_summary_matches_silver')
+)
+SELECT release.publication_id, release.poll_id, expected.mart,
+       COUNT(*) AS expected_checks,
+       COUNT_IF(actual.evidence_rows = 1) AS unique_checks,
+       COUNT_IF(actual.evidence_rows = 1 AND actual.passed_rows = 1) = COUNT(*) AS all_checks_passed
+FROM release CROSS JOIN expected_checks AS expected
+LEFT JOIN (
+    SELECT check_name, COUNT(*) AS evidence_rows,
+           COUNT_IF(passed AND observed = CASE WHEN check_name = 'single_executive_metrics_row' THEN 1 ELSE 0 END)
+           AS passed_rows
+    FROM latest_checks
+    GROUP BY check_name
+) AS actual ON actual.check_name = expected.check_name
+GROUP BY release.publication_id, release.poll_id, expected.mart
+ORDER BY expected.mart;
 
--- Complete reconciliation of ALL seven Gold marts against their Silver
--- sources in one result set (ADR marts plus chemical/narrative marts),
--- rather than only the ADR executive count.
-SELECT 'chemical_evidence_summary' AS mart, SUM(annotation_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.chemical_evidence_summary
-UNION ALL
-SELECT 'narrative_label_summary' AS mart, SUM(annotation_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.narrative_label_summary
-UNION ALL
-SELECT 'silver chemical_evidence_current' AS mart, COUNT(*) AS rows_reconciled
-FROM workspace.drugsafety360_silver.chemical_evidence_current
-UNION ALL
-SELECT 'silver narrative_labels_current' AS mart, COUNT(*) AS rows_reconciled
-FROM workspace.drugsafety360_silver.narrative_labels_current
-UNION ALL
-SELECT 'product_reference_summary' AS mart, SUM(reference_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.product_reference_summary
-UNION ALL
-SELECT 'product_reaction_associations' AS mart, SUM(reference_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.product_reaction_associations
-UNION ALL
-SELECT 'frequency_mix' AS mart, SUM(reference_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.frequency_mix
-UNION ALL
-SELECT 'source_flags_mix' AS mart, SUM(reference_rows) AS rows_reconciled
-FROM workspace.drugsafety360_gold.source_flags_mix
-UNION ALL
-SELECT 'silver adr_reference_current' AS mart, COUNT(*) AS rows_reconciled
-FROM workspace.drugsafety360_silver.adr_reference_current;
+-- Inspect typed versioned Gold rows with sql/read_pinned_gold_release.sql.

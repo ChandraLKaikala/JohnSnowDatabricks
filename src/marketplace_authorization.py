@@ -2,9 +2,13 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+import json
+import re
+from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 LISTING_ID = "d5c4e7d2-59e5-4b05-87bc-fee2038a0f66"
 WORKSPACE_ID = "7474657016054534"
+WORKSPACE_HOST = "https://dbc-11dcf304-ed66.cloud.databricks.com"
 
 # Every operation exercised by the existing scheduled data job must be covered.
 # Dashboard distribution is intentionally a separate decision.
@@ -25,11 +29,44 @@ class ProviderGrant:
     identity_scope_reference: str = ""
     retention_terms_reference: str = ""
     permitted_operations: frozenset[str] = frozenset()
+    allowed_principal_ids: frozenset[str] = frozenset()
 
 
 # This control is changed through a reviewed release only after inspecting
 # the actual provider terms. The operator's run parameter cannot replace it.
 PROVIDER_GRANT: ProviderGrant | None = None
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def read_workspace_principal(config):
+    """Read the server-reported workspace and current runtime SCIM principal."""
+    if config.host.rstrip("/") != WORKSPACE_HOST:
+        raise ValueError("Unexpected executing workspace.")
+    headers = {**config.authenticate(), "Accept": "application/json"}
+    request = Request(WORKSPACE_HOST + "/api/2.0/preview/scim/v2/Me", headers=headers)
+    limit = 1024 * 1024
+    with build_opener(NoRedirect()).open(request, timeout=15) as response:
+        workspace_id = response.headers.get("X-Databricks-Org-Id")
+        body = response.read(limit + 1)
+    if len(body) > limit or not workspace_id or not re.fullmatch(r"[1-9][0-9]*", workspace_id):
+        raise ValueError("Invalid executing workspace identity.")
+    subject = json.loads(body)
+    principal = subject.get("id") if isinstance(subject, dict) else None
+    if type(principal) is not str or not principal.strip() or principal != principal.strip():
+        raise ValueError("Invalid executing principal identity.")
+    return workspace_id, principal
+
+
+def executing_identity():
+    from databricks.sdk.core import Config
+
+    # Restrict authentication to the notebook's runtime so an unrelated profile
+    # or a personal access token cannot stand in for the actual run-as identity.
+    return read_workspace_principal(Config(auth_type="runtime"))
 
 
 def marketplace_authorized(widgets):
@@ -49,12 +86,22 @@ def marketplace_authorized(widgets):
                        for operation in grant.permitted_operations)):
         return False
     today = datetime.now(timezone.utc).date()
-    return (
+    reviewed = (
         REQUIRED_JOB_OPERATIONS <= grant.permitted_operations
         and grant.listing_id == LISTING_ID
         and grant.workspace_id == WORKSPACE_ID
         and grant.effective_on <= today < grant.expires_on
     )
+    if (not reviewed or type(grant.allowed_principal_ids) is not frozenset or not grant.allowed_principal_ids
+            or not all(type(principal) is str and principal and principal == principal.strip()
+                       for principal in grant.allowed_principal_ids)):
+        return False
+    try:
+        workspace_id, principal = executing_identity()
+    except Exception:
+        # Identity service failures must leave all licensed operations closed.
+        return False
+    return workspace_id == grant.workspace_id and principal in grant.allowed_principal_ids
 
 
 def require_marketplace_authorization(widgets):

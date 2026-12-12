@@ -21,23 +21,32 @@ TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749
                       'gold': '3c238b3a3800bfa1535913e57365babdd848190587a5e4713c8704e6fe2faa53'}}
 
 
-def scheduled_poll_id(widgets):
-    """Return the exact Bronze hand-off, or an empty value for interactive repair."""
+def scheduled_handoff(widgets):
+    """Return the scheduled run and exact Bronze poll, or blanks for interactive repair."""
     widgets.text("job_run_id", "")
     widgets.text("bronze_poll_id", "")
     run_id = widgets.get("job_run_id").strip()
     poll_id = widgets.get("bronze_poll_id").strip()
     if not run_id and not poll_id:
-        return ""
+        return "", ""
     if (not re.fullmatch(r"[0-9]{1,32}", run_id)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", poll_id)):
         raise RuntimeError("Scheduled DrugSafety task requires an exact committed Bronze poll hand-off.")
-    return poll_id
+    return run_id, poll_id
 
 
-def check_poll_handoff(expected, observed):
-    if expected and expected != observed:
+def check_poll_handoff(handoff, observed_poll, observed_run):
+    expected_run, expected_poll = handoff
+    if expected_poll and expected_poll != observed_poll:
         raise RuntimeError("Job hand-off poll does not match the committed Bronze poll or refresh plan.")
+    if expected_run and observed_run != expected_run:
+        raise RuntimeError("The committed Bronze poll or refresh plan belongs to a different Databricks job run.")
+
+
+def check_bronze_handoff(handoff, poll_id, rows):
+    if handoff[0]:
+        for row in rows:
+            check_poll_handoff(handoff, poll_id, row.asDict().get("job_run_id"))
 
 
 def _unique_json_object(pairs):
@@ -132,10 +141,10 @@ def validate_plan_membership(plan):
     return plan
 
 
-def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior):
+def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id=""):
     validate_snapshot_set(snapshot_ids)
     previous = prior[1] if prior and prior[0] == "succeeded" else {}
-    plan = {"poll_id": poll_id, "snapshots": snapshot_ids, "versions": TRANSFORM_VERSIONS,
+    plan = {"poll_id": poll_id, "job_run_id": job_run_id, "snapshots": snapshot_ids, "versions": TRANSFORM_VERSIONS,
             "silver": [], "gold": []}
     for source, snapshot in snapshot_ids.items():
         versions = previous.get("versions", {}).get(source, {})
@@ -181,11 +190,12 @@ def verify_transform_versions(plan):
     return validate_plan_membership(plan)
 
 
-def plan_for_quality(spark, ops, poll_id):
+def plan_for_quality(spark, ops, poll_id, *, handoff=("", "")):
     state = latest_state(spark, ops)
     if not state or state[1]["poll_id"] != poll_id:
         raise RuntimeError("No Silver refresh recorded for this committed poll.")
     plan = verify_transform_versions(state[1])
+    check_poll_handoff(handoff, poll_id, plan.get("job_run_id"))
     if state[0] == "succeeded":
         # A manually repeated quality check can invalidate its earlier success.
         record_state(spark, ops, "started", plan)

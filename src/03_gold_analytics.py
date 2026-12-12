@@ -8,13 +8,13 @@
 # DBTITLE 1,Pin UTC session timezone
 import re
 from pyspark.sql import functions as F
-from refresh_state import check_poll_handoff, scheduled_poll_id, started_plan
+from refresh_state import check_poll_handoff, scheduled_handoff, started_plan
 from gold_publication import stage_mart
 
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
-job_poll_id = scheduled_poll_id(dbutils.widgets)
+handoff = scheduled_handoff(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
@@ -26,7 +26,7 @@ OPS = f"{catalog}.drugsafety360_ops"
 # Pin UTC so computed_at/latest_snapshot_at match the Bronze/Silver layers.
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 plan = started_plan(spark, OPS)
-check_poll_handoff(job_poll_id, plan["poll_id"])
+check_poll_handoff(handoff, plan["poll_id"], plan.get("job_run_id"))
 if plan["gold"]:
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {GOLD}")
 
