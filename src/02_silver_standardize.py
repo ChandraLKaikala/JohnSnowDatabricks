@@ -8,12 +8,12 @@
 # DBTITLE 1,Enforce poll_complete before Silver writes + poll hand-off
 import re
 from pyspark.sql import functions as F
-from refresh_state import check_poll_handoff, latest_state, record_state, refresh_plan, scheduled_poll_id
+from refresh_state import check_bronze_handoff, latest_state, record_state, refresh_plan, scheduled_handoff
 
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
-job_poll_id = scheduled_poll_id(dbutils.widgets)
+handoff = scheduled_handoff(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
@@ -56,7 +56,6 @@ if not polls:
     raise RuntimeError("No completed three-source Bronze ingestion poll. Run 01_bronze_ingest first.")
 committed_poll_id = polls[0]["poll_run_id"]
 
-check_poll_handoff(job_poll_id, committed_poll_id)
 manifest_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
                  .limit(len(SOURCES) + 1).collect())
 if len(manifest_rows) != len(SOURCES):
@@ -64,10 +63,11 @@ if len(manifest_rows) != len(SOURCES):
 active_ids = {row["source_name"]: row["snapshot_id"] for row in manifest_rows}
 if set(active_ids) != set(SOURCES) or any(not sid for sid in active_ids.values()):
     raise RuntimeError("Completed ingestion poll has incomplete or invalid snapshot IDs")
+check_bronze_handoff(handoff, committed_poll_id, manifest_rows)
 
 # Persist an intent before overwriting any table. Recover an intent that
 # never received a successful quality result on the next poll.
-plan = refresh_plan(spark, catalog, committed_poll_id, active_ids, latest_state(spark, OPS))
+plan = refresh_plan(spark, catalog, committed_poll_id, active_ids, latest_state(spark, OPS), job_run_id=handoff[0])
 record_state(spark, OPS, "started", plan)
 print(f"Refresh plan: silver={plan['silver']}; gold={plan['gold']}")
 

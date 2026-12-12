@@ -127,8 +127,12 @@ read-only and does not remove retained snapshots.
 The adopted Jobs workflow passes its run ID and the committed Bronze poll ID
 to Silver, Gold, and Quality through Databricks dynamic values. These tasks
 stop before writes if the scheduled identity is missing, unresolved, or
-different from the eligible poll or persisted refresh plan. Run an authorized
+different from the eligible poll or persisted refresh plan. Every source row
+in the committed poll must identify the scheduled run. Silver carries that
+identity into the refresh intent, and Gold and Quality verify it before
+staging marts or appending evidence. Run an authorized
 interactive repair with both widgets empty when you want the notebook to
-resolve the current committed poll and plan. Inspect the existing receipt and
+resolve the current committed poll and plan, including legacy rows without a
+recorded run ID. Inspect the existing receipt and
 repair Bronze first if the original run could not publish its task value. The
 Marketplace authorization check remains a prerequisite for both paths.

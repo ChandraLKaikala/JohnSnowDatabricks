@@ -8,14 +8,14 @@
 # DBTITLE 1,Drop sum-only helper (replaced by grouped-content validation)
 import re
 from pyspark.sql import functions as F
-from refresh_state import check_poll_handoff, plan_for_quality, record_state, scheduled_poll_id
+from refresh_state import check_bronze_handoff, plan_for_quality, record_state, scheduled_handoff
 from gold_publication import activate_validated, candidate_mart
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
-job_poll_id = scheduled_poll_id(dbutils.widgets)
+handoff = scheduled_handoff(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
@@ -58,7 +58,6 @@ if not polls:
     raise RuntimeError("No completed three-source ingestion poll; cannot validate Silver")
 committed_poll_id = polls[0]["poll_run_id"]
 
-check_poll_handoff(job_poll_id, committed_poll_id)
 poll_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
              .limit(len(SOURCE_NAMES) + 1).collect())
 if len(poll_rows) != len(SOURCE_NAMES):
@@ -66,7 +65,8 @@ if len(poll_rows) != len(SOURCE_NAMES):
 manifest = {row["source_name"]: row for row in poll_rows}
 if set(manifest) != set(SOURCE_NAMES) or any(not row["snapshot_id"] for row in manifest.values()):
     raise RuntimeError("Completed poll has inconsistent source manifest")
-plan = plan_for_quality(spark, OPS, committed_poll_id)
+check_bronze_handoff(handoff, committed_poll_id, poll_rows)
+plan = plan_for_quality(spark, OPS, committed_poll_id, handoff=handoff)
 if plan["snapshots"] != {name: row["snapshot_id"] for name, row in manifest.items()}:
     raise RuntimeError("The refresh intent and committed Bronze snapshots disagree.")
 record("completed_poll_has_three_sources", len(poll_rows), len(poll_rows) == 3)
