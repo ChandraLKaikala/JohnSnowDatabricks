@@ -373,7 +373,9 @@ class DeltaPublication:
     def rollback(self, target_id):
         previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT manifest.payload FROM {self.state_table} AS manifest
+            SELECT manifest.manifest_id, manifest.payload, attempt.id, attempt.manifest_id,
+                   attempt.payload, attempt.recorded_at
+            FROM {self.state_table} AS manifest
             JOIN {self.state_table} AS attempt ON attempt.kind='attempt'
                 AND attempt.manifest_id=manifest.id
                 AND get_json_object(attempt.payload, '$.status')='published'
@@ -382,8 +384,22 @@ class DeltaPublication:
         """)
         if len(rows) != 1:
             raise RuntimeError("Rollback target must be one previously published synthetic manifest.")
-        target = manifest_payload(rows[0][0])
-        sources = fixture(target["scenario"])
+        if len(rows[0]) != 6:
+            raise RuntimeError("Rollback target evidence has an unexpected shape.")
+        manifest_id, payload, receipt_id, receipt_release, receipt_json, recorded_at = rows[0]
+        if (manifest_id != target_id or receipt_release != target_id
+                or not isinstance(receipt_id, str) or not re.fullmatch(r"[0-9a-f]{32}", receipt_id)
+                or recorded_at is None):
+            raise RuntimeError("Rollback target manifest or receipt identity is incomplete.")
+        target = manifest_payload(payload)
+        try:
+            receipt = strict_object(receipt_json)
+        except (TypeError, ValueError):
+            raise RuntimeError("Rollback target has invalid receipt evidence.") from None
+        scenario = target.get("scenario")
+        if scenario not in SCENARIOS or receipt.get("status") != "published" or receipt.get("scenario") != scenario:
+            raise RuntimeError("Rollback target receipt does not match the recorded scenario.")
+        sources = fixture(scenario)
         checks, current = {}, {}
         for source, records in sources.items():
             candidate = self.generation(target["generations"][source])

@@ -757,7 +757,9 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
                 "schemas": {name: publication.source_schema(rows) for name, rows in sources.items()}}
     old = make_manifest("baseline", baseline)
     new = make_manifest("label-change", newer)
-    publisher = delta_publication.DeltaPublication(lambda _: [[json.dumps(old)]])
+    receipt = '{"status":"published","scenario":"baseline"}'
+    stamp = "2026-12-10T00:00:00Z"
+    publisher = delta_publication.DeltaPublication(lambda _: [["old", json.dumps(old), "a" * 32, "old", receipt, stamp]])
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("new", new))
     monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
     monkeypatch.setattr(publisher, "start_attempt", lambda *args: None)
