@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+import traceback
 
 if os.environ.get("CI"):
     # Review remediation: never silently skip Spark coverage in CI. A missing
@@ -161,18 +162,53 @@ def test_incomplete_grant_cannot_enable_provider_job(monkeypatch, missing_field)
         _execute_notebook("01_bronze_ingest.py", None)
 
 
-def _execute_notebook(filename, runtime, marketplace_use_authorized="true"):
+def _execute_notebook(filename, runtime, marketplace_use_authorized="true", *, parameters=None):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.
     path = ROOT / "src" / filename
     code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    widgets = _Widgets(marketplace_use_authorized)
+    widgets.values.update(parameters or {})
     ns = {
         "__name__": "__notebook_test__",
         "spark": runtime,
-        "dbutils": SimpleNamespace(widgets=_Widgets(marketplace_use_authorized)),
+        "dbutils": SimpleNamespace(widgets=widgets),
     }
     exec(code, ns)
     return ns
+
+
+@pytest.mark.parametrize("notebook", [
+    "02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py",
+])
+@pytest.mark.parametrize("parameters", [
+    {"job_run_id": "123", "bronze_poll_id": ""},
+    {"job_run_id": "123", "bronze_poll_id": "{{tasks.bronze_ingest.values.committed_poll_id}}"},
+    {"job_run_id": "{{job.run_id}}", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
+    {"job_run_id": "", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
+])
+def test_downstream_notebooks_require_both_valid_scheduled_parameters_before_spark(notebook, parameters):
+    with pytest.raises(RuntimeError, match="requires an exact committed Bronze poll"):
+        _execute_notebook(notebook, None, parameters=parameters)
+
+
+def test_downstream_tasks_stop_before_writes_for_a_different_committed_poll(spark_session, monkeypatch):
+    runtime = _prepare(spark_session, monkeypatch, "silver")
+    previous_tables = dict(runtime.tables)
+    previous_schemas = list(runtime.created_schemas)
+    mismatched = {"job_run_id": "123", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"}
+    for notebook in ("02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py"):
+        with pytest.raises(RuntimeError, match="Job hand-off poll does not match"):
+            _execute_notebook(notebook, runtime, parameters=mismatched)
+    assert runtime.created_schemas == previous_schemas
+    assert runtime.tables.keys() == previous_tables.keys()
+    assert all(runtime.tables[key] is frame for key, frame in previous_tables.items())
+
+    committed_poll = runtime.table("workspace.drugsafety360_ops.ingestion_log").first()["poll_run_id"]
+    exact = {"job_run_id": "123", "bronze_poll_id": committed_poll}
+    _execute_notebook("03_gold_analytics.py", runtime, parameters=exact)
+    _execute_notebook("04_quality_gate.py", runtime, parameters=exact)
+    assert _published(runtime, "executive_metrics").first()["reference_rows"] == 3
 
 
 @pytest.mark.parametrize("notebook", [
@@ -462,7 +498,7 @@ def _run_end_to_end_sweep(runtime, spark):
         bronze_rows_before = runtime.table(bronze).count()
         poll_rows_before = runtime.table("workspace.drugsafety360_ops.ingestion_log").count()
         try:
-            with pytest.raises(RuntimeError, match="Table missing in synthetic runtime"):
+            with pytest.raises(RuntimeError, match="Bronze source preflight failed"):
                 _execute_notebook("01_bronze_ingest.py", runtime)
         finally:
             runtime.tables[missing_name] = saved_narrative
@@ -657,7 +693,7 @@ def test_failed_third_source_prevents_all_bronze_writes(spark_session, monkeypat
         "workspace.drugsafety360_bronze.adr_reference_snapshots").count()
     poll_rows_before = runtime.table("workspace.drugsafety360_ops.ingestion_log").count()
     try:
-        with pytest.raises(RuntimeError, match="Table missing in synthetic runtime"):
+        with pytest.raises(RuntimeError, match="Bronze source preflight failed") as caught:
             _execute_notebook("01_bronze_ingest.py", runtime)
     finally:
         runtime.tables[missing_name] = saved_narrative
@@ -673,7 +709,8 @@ def test_failed_third_source_prevents_all_bronze_writes(spark_session, monkeypat
     assert failed_row is not None
     assert failed_row["poll_complete"] is False
     assert failed_row["source_name"] == "narrative_labels"
-    assert "Table missing in synthetic runtime" in failed_row["error_message"]
+    assert failed_row["error_message"] == "Bronze source preflight failed."
+    assert missing_name not in "".join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.integration
@@ -1032,15 +1069,18 @@ def test_partial_bronze_write_is_not_committed_and_retry_recovers(spark_session,
 
     def interrupt(writer, name, **kwargs):
         if name == chemical:
-            raise RuntimeError("synthetic interrupted second source")
+            raise RuntimeError("provider diagnostic contains a generated confidential value")
         return save(writer, name, **kwargs)
 
     with monkeypatch.context() as patcher:
         patcher.setattr(DataFrameWriter, "saveAsTable", interrupt)
-        with pytest.raises(RuntimeError, match="synthetic interrupted second source"):
+        with pytest.raises(RuntimeError, match="Bronze snapshot processing failed") as caught:
             _execute_notebook("01_bronze_ingest.py", runtime)
     assert runtime.table(adr).count() > 0
     assert runtime.table(log_name).where("poll_complete = true").count() == 0
+    failed = runtime.table(log_name).where("status = 'failed'").first()
+    assert failed["error_message"] == "Bronze snapshot processing failed."
+    assert "generated confidential value" not in "".join(traceback.format_exception(caught.value))
     _execute_notebook("01_bronze_ingest.py", runtime)
     committed = runtime.table(log_name).where("poll_complete = true")
     assert committed.count() == 3

@@ -246,6 +246,51 @@ def test_native_generation_distinguishes_missing_from_integrity_failure():
         publisher.generation("damaged")
 
 
+@pytest.mark.parametrize("corrupt_identity", [False, True])
+def test_missing_generation_repair_checks_expected_identity_before_merge(monkeypatch, corrupt_identity):
+    fixtures = publication.fixture("baseline")
+    candidates, generations = {}, {}
+    for source, rows in fixtures.items():
+        silver = publication.normalize(source, rows)
+        candidate = dict(
+            source=source, fingerprint=publication.fingerprint(rows), transform_version=publication.VERSIONS[source],
+            silver_rows=publication.encode(silver),
+            gold_rows=publication.encode(publication.build_marts(source, silver)),
+        )
+        generation_id = publication.fingerprint([candidate])
+        generations[source] = generation_id
+        candidates[generation_id] = candidate
+    adr_id = generations["adr"]
+    requested = "a" * 64 if corrupt_identity else adr_id
+    manifest = {
+        "generations": {**generations, "adr": requested}, "change_details": [],
+        "contracts": {source: (publication.fingerprint(rows), publication.VERSIONS[source])
+                      for source, rows in fixtures.items()},
+    }
+    statements = []
+    publisher = delta_publication.DeltaPublication(statements.append)
+
+    def generation(generation_id):
+        if generation_id == requested and not statements:
+            raise delta_publication.MissingGeneration("Generated fixture generation is missing.")
+        return candidates[generation_id]
+
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("b" * 32, manifest))
+    monkeypatch.setattr(publisher, "generation", generation)
+    monkeypatch.setattr(publisher, "start_attempt", lambda *_: None)
+    monkeypatch.setattr(publisher, "finish_attempt", lambda *_: 1)
+
+    if corrupt_identity:
+        with pytest.raises(RuntimeError, match="Cannot reconstruct the missing generation"):
+            publisher.publish("baseline")
+        assert not statements
+    else:
+        assert publisher.publish("baseline") == ("repaired", "b" * 32)
+        [statement] = statements
+        assert "MERGE INTO " + publisher.generations_table in statement
+        assert delta_publication.literal(adr_id) in statement
+
+
 def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypatch):
     pending = [["first", "old", '{"status":"started"}'], ["racing", "old", '{"status":"started"}']]
     statements = []
@@ -505,17 +550,17 @@ def test_delta_publication_keeps_exact_source_changes_with_the_validated_receipt
 @pytest.mark.parametrize(
     "response, expected",
     [
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["0", "0"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["0", "0", "0", "0"]]}},
          "exactly one recorded manifest"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "0"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "0", "1", "0"]]}},
          "no successful publication receipt"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["2", "1"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["2", "1", "2", "1"]]}},
          "exactly one recorded manifest"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "2"]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [["1", "2", "1", "2"]]}},
          "exactly one successful receipt"),
         ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": None}},
          "Unexpected response"),
-        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[True, 1]]}},
+        ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[True, 1, 1, 1]]}},
          "Invalid counts"),
         ({"status": {"state": "FAILED"}}, "verification did not succeed"),
         ({"status": {"state": "SUCCEEDED"}, "result": {"data_array": [[]]}},
@@ -566,7 +611,7 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
             return {"statement_id": statement_id, "status": {"state": "PENDING"}}
         return {"status": {"state": "SUCCEEDED"},
                 "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
-                "result": {"data_array": [["1", "1"]]}}
+                "result": {"data_array": [["1", "1", "1", "1"]]}}
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
     monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
@@ -712,7 +757,9 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
                 "schemas": {name: publication.source_schema(rows) for name, rows in sources.items()}}
     old = make_manifest("baseline", baseline)
     new = make_manifest("label-change", newer)
-    publisher = delta_publication.DeltaPublication(lambda _: [[json.dumps(old)]])
+    receipt = '{"status":"published","scenario":"baseline"}'
+    stamp = "2026-12-10T00:00:00Z"
+    publisher = delta_publication.DeltaPublication(lambda _: [["old", json.dumps(old), "a" * 32, "old", receipt, stamp]])
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("new", new))
     monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
     monkeypatch.setattr(publisher, "start_attempt", lambda *args: None)

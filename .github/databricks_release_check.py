@@ -1,6 +1,7 @@
 """Validate the Free Edition bundle plan and verify the deployed resource bindings."""
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -281,8 +282,12 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
         if kind == "notebook_task":
             path = target_entry.get("notebook_path")
+            target_parameters = target_entry.get("base_parameters", {})
+            actual_parameters = actual_entry.get("base_parameters", {})
             if (not isinstance(path, str) or not path or path != actual_entry.get("notebook_path")
-                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")):
+                    or target_entry.get("source", "WORKSPACE") != actual_entry.get("source", "WORKSPACE")
+                    or not isinstance(target_parameters, dict) or not isinstance(actual_parameters, dict)
+                    or target_parameters != actual_parameters):
                 mismatch(key)
         elif kind == "condition_task":
             if target_entry != actual_entry:
@@ -298,6 +303,17 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             mismatch(key)
 
 
+def check_job_schedule(observed, expected, resource):
+    actual_schedule = observed.get("schedule")
+    target_schedule = expected.get("schedule")
+    fields = ("pause_status", "quartz_cron_expression", "timezone_id")
+    if (not isinstance(actual_schedule, dict) or not isinstance(target_schedule, dict)
+            or any(not isinstance(target_schedule.get(field), str)
+                   or not target_schedule[field]
+                   or actual_schedule.get(field) != target_schedule[field] for field in fields)):
+        sys.exit(f"Protected job schedule differs from the deployment target: {resource}")
+
+
 def check_saved_job_entrypoints(plan, config):
     for resource in PROTECTED_RESOURCES:
         kind, key = resource.split(".", 1)
@@ -307,6 +323,8 @@ def check_saved_job_entrypoints(plan, config):
         observed = (entry.get("new_state") or {}).get("value") if entry["action"] == "update" else entry.get("remote_state")
         target = config["resources"]["jobs"][key]
         check_job_entrypoints(observed, target, resource, saved_plan=True)
+        check_job_schedule(observed, target, resource)
+        check_job_timeouts(observed, target, resource)
         if "marketplace_use_authorized" in {p.get("name") for p in target.get("parameters", [])}:
             check_scheduled_authorization(target)
             check_scheduled_authorization(observed)
@@ -326,11 +344,7 @@ def smoke_check(summary, config):
             check_job_timeouts(settings, target, resource)
             check_job_entrypoints(settings, target, resource)
             check_scheduled_authorization(settings)
-            live_schedule = settings.get("schedule", {})
-            target_schedule = target["schedule"]
-            fields = ("pause_status", "quartz_cron_expression", "timezone_id")
-            if any(live_schedule.get(field) != target_schedule[field] for field in fields):
-                sys.exit(f"Live job schedule differs from the deployment target: {resource}")
+            check_job_schedule(settings, target, resource)
         if kind == "pipelines":
             live = databricks_get(kind, identity)["spec"]
             if live.get("serverless") is not True or live.get("continuous") is not False:
@@ -349,13 +363,20 @@ def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
         return result
     def reject_constant(_):
         raise ValueError("Nonfinite JSON value")
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite JSON value")
+        return number
+
     try:
         with Path(path).open("rb") as document:
             raw = document.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("Oversized release evidence")
         result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                            parse_constant=reject_constant)
+                            parse_constant=reject_constant, parse_float=finite_float)
         if not isinstance(result, dict):
             raise ValueError("Release evidence must be a JSON object")
         return result

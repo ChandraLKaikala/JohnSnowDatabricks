@@ -16,12 +16,14 @@ def test_active_manifest_rejects_duplicate_json_keys():
         publisher.active_manifest()
 
 def test_rollback_rejects_duplicate_or_incomplete_generation_map(monkeypatch):
-    publisher = DeltaPublication(lambda _: [[duplicate_manifest()]])
+    published = '{"status":"published","scenario":"baseline"}'
+    stamp = "2026-12-10T00:00:00Z"
+    publisher = DeltaPublication(lambda _: [["old", duplicate_manifest(), "a" * 32, "old", published, stamp]])
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     monkeypatch.setattr(publisher, "start_attempt", lambda *args: pytest.fail("attempt started"))
     with pytest.raises(RuntimeError, match="invalid generation"):
         publisher.rollback("old")
-    publisher.run_sql = lambda _: [[json.dumps({"generations": {}})]]
+    publisher.run_sql = lambda _: [["old", json.dumps({"generations": {}}), "a" * 32, "old", published, stamp]]
     with pytest.raises(RuntimeError, match="invalid generation"):
         publisher.rollback("old")
 

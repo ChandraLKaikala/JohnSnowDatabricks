@@ -60,7 +60,19 @@ bindings, and live bundle plan actions using the deployed target. The workflow
 summary records the exact commit, bundle target, operation, and completion
 time.
 
+The static driver-read check treats a literal DataFrame limit as a row bound
+when it follows the last operation that could add rows. A join, union,
+generator expression, or unknown transform after a limit needs review before
+collecting its results. Plain column-name projections and filters preserve the
+limit for this check.
+
 ## Job runtime limits
+
+The protected task check verifies notebook base parameters in the saved plan and
+the live Jobs response. The protected schedule, execution dependencies,
+queue, concurrency, retries and timeouts are compared before applying the
+plan and after deployment. Differences stop validation without logging parameter
+values. Databricks may omit an empty parameter map.
 
 The job deadline now covers the configured critical retry path plus at least ten
 minutes of orchestration allowance. Explicit retry policies and disabled notebook
@@ -70,6 +82,10 @@ Task timeout and retry settings are checked against live readback; finite deadli
 can still be reached under queue or compute delays.
 
 ## Delta migration acceptance
+
+The static compatibility suite lists SQL CROSS JOIN review candidates with
+file and line locations. Review the cardinality and input bounds for each
+candidate. Intentional, bounded joins remain supported.
 
 CI uses temporary generated Delta tables to verify a clean install, repeat
 setup, an additive column, a legacy reader projection, an incompatible
@@ -85,7 +101,11 @@ Give its deployment identity access to the bound bundle state and resources
 it manages. The Jobs API authentication check proves access to the workspace.
 Review effective workspace roles and grants separately.
 
+Release checks reject nonfinite saved JSON numbers, including exponent overflow.
+
 ## Read the scheduled run status
+
+The status report uses the two-hour observation window after the expected daily tick. A periodic run that starts later remains visible in history without certifying the expected slot.
 
 On `main`, run the workflow with `operation=status` to inspect scheduled
 job history with read-only Jobs API requests and skips the release test suite. The read-only status path remains available while deployments are locked. It
@@ -94,6 +114,10 @@ allows two hours for delay, and reports a bounded window of up to 25 runs over
 eight days. The report keeps manual successes distinct from periodic runs and
 retains the last observed periodic failure after later successes. A paused
 schedule reports its configured state.
+A full history window whose oldest run starts at or after the expected slot
+reports `HISTORY_LIMIT_REACHED` when a periodic run was not observed. Other runs
+at that same timestamp could be outside the window. Malformed cron or timezone
+metadata reports `SCHEDULE_NOT_EVALUATED`.
 
 This check reports scheduling activity. The project’s data quality checks
 verify whether the published data is current.
@@ -141,7 +165,7 @@ CI reuses target `dev` and its existing workspace root. Run
 maps to job `1006176148395277`. If it is unbound and no other bundle owns that
 job, adopt it with
 `databricks bundle deployment bind drugsafety360_refresh 1006176148395277 -t dev`.
-Then run `databricks bundle plan -t dev`. The adopted `dev` job checks the provider gate at midnight America/Chicago. A closed gate produces a successful check and skipped processing tasks. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). On December 9, 2026 (Central time), the latest verified run was a manual success. Check the Runs page for a **Scheduled** run to validate the trigger. [Run 72150245555678](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/72150245555678)
+Then run `databricks bundle plan -t dev`. The adopted `dev` job checks the provider gate at midnight America/Chicago. A closed gate produces a successful check and skipped processing tasks. Synthetic CI uses generated data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md). The [December 12 scheduled run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/780486882579276) succeeded and excluded all five provider tasks. The [guarded d8a1d5c apply](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48956470785) subsequently verified the bound job and its schedule.
 
 The workflow access check requires the currently reviewed first-party action families as well as full commit pins, and inspects all expression strings for secret-context references, including case variations and indirect expressions. Any new action family requires an explicit reviewed allowlist change. Only the protected release step may receive the two expected Databricks secret expressions.
 The read-only schedule check reports `HISTORY_NOT_EVALUATED` when the bounded history contains duplicate run IDs, future timestamps, malformed required metadata, or exceeds the requested limit. It does not certify success or a missed schedule from ambiguous evidence.

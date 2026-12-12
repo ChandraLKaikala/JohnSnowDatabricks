@@ -55,6 +55,8 @@ resources:
             notebook_path: ../src/02_silver_standardize.py
             base_parameters:
               target_catalog: ${var.target_catalog}
+              job_run_id: "{{job.run_id}}"
+              bronze_poll_id: "{{tasks.bronze_ingest.values.committed_poll_id}}"
         - task_key: gold_analytics
           disable_auto_optimization: true
           timeout_seconds: 900
@@ -66,6 +68,8 @@ resources:
             notebook_path: ../src/03_gold_analytics.py
             base_parameters:
               target_catalog: ${var.target_catalog}
+              job_run_id: "{{job.run_id}}"
+              bronze_poll_id: "{{tasks.bronze_ingest.values.committed_poll_id}}"
         - task_key: quality_gate
           retry_on_timeout: false
           disable_auto_optimization: true
@@ -77,6 +81,8 @@ resources:
             notebook_path: ../src/04_quality_gate.py
             base_parameters:
               target_catalog: ${var.target_catalog}
+              job_run_id: "{{job.run_id}}"
+              bronze_poll_id: "{{tasks.bronze_ingest.values.committed_poll_id}}"
         - task_key: maintenance
           retry_on_timeout: false
           disable_auto_optimization: true

@@ -8,13 +8,14 @@
 # DBTITLE 1,Drop sum-only helper (replaced by grouped-content validation)
 import re
 from pyspark.sql import functions as F
-from refresh_state import plan_for_quality, record_state
+from refresh_state import check_poll_handoff, plan_for_quality, record_state, scheduled_poll_id
 from gold_publication import activate_validated, candidate_mart
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
+job_poll_id = scheduled_poll_id(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
@@ -26,7 +27,6 @@ GOLD = f"{catalog}.drugsafety360_gold"
 OPS = f"{catalog}.drugsafety360_ops"
 # Pin UTC so run_at/checked_at ordering is consistent with Bronze/Silver/Gold.
 spark.conf.set("spark.sql.session.timeZone", "UTC")
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OPS}")
 
 checks = []
 
@@ -58,19 +58,7 @@ if not polls:
     raise RuntimeError("No completed three-source ingestion poll; cannot validate Silver")
 committed_poll_id = polls[0]["poll_run_id"]
 
-# Explicit poll hand-off (earlier review finding): cross-check the task value
-# Bronze published so tasks never independently resolve 'latest'. Outside a
-# Job the value is unavailable and the log-derived poll is authoritative.
-try:
-    job_poll_id = dbutils.jobs.taskValues.get(
-        taskKey="bronze_ingest", key="committed_poll_id",
-        default=None, debugValue=None)
-except Exception:
-    job_poll_id = None
-if job_poll_id and job_poll_id != committed_poll_id:
-    raise RuntimeError(
-        f"Job hand-off poll {job_poll_id} does not match the committed "
-        f"log poll {committed_poll_id}")
+check_poll_handoff(job_poll_id, committed_poll_id)
 poll_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
              .limit(len(SOURCE_NAMES) + 1).collect())
 if len(poll_rows) != len(SOURCE_NAMES):

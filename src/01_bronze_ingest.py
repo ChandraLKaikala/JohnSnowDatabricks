@@ -53,6 +53,11 @@ SOURCES = {
     ]),
 }
 
+
+class BronzePollError(RuntimeError):
+    """A repository-authored diagnostic safe for the ingestion log."""
+
+
 # COMMAND ----------
 
 # MAGIC %md
@@ -89,7 +94,7 @@ def committed_sources():
     rows = selected.select("source_name", "snapshot_id", "source_schema_fingerprint").limit(len(SOURCES) + 1).collect()
     manifest = {row["source_name"]: row for row in rows}
     if len(rows) != len(SOURCES) or set(manifest) != set(SOURCES):
-        raise RuntimeError("Completed Bronze poll has an inconsistent source manifest.")
+        raise BronzePollError("Completed Bronze poll has an inconsistent source manifest.")
     return manifest
 
 
@@ -201,29 +206,30 @@ try:
         source_df = spark.table(source_fqn)
         missing = sorted(set(columns) - set(source_df.columns))
         if missing:
-            raise RuntimeError(f"Source schema changed in {source_fqn}: {missing}")
+            raise BronzePollError(f"Source schema changed for {logical_name}: {missing}")
         raw = source_df.select(*[F.col(name) for name in columns])
         column_fingerprint = schema_fingerprint(raw)
         prior = prior_sources.get(logical_name)
         if prior and prior["source_schema_fingerprint"] not in (None, column_fingerprint):
-            raise RuntimeError(f"Selected source schema changed for {logical_name}; review before writing.")
+            raise BronzePollError(f"Selected source schema changed for {logical_name}; review before writing.")
         prepared.append((logical_name, source_fqn, columns, raw, column_fingerprint))
         if raw.limit(1).count() < 1:
-            raise RuntimeError(f"Empty source table {source_fqn}; refusing ALL writes")
+            raise BronzePollError(f"Empty source table for {logical_name}; refusing all writes.")
 except Exception as exc:
-    # Early-failure reporting (earlier review finding): a failed poll must
-    # appear in the operational log immediately instead of staying silent.
-    # Best effort: if OPS does not exist yet the log write is skipped and the
-    # original error is re-raised unmasked.
+    message = str(exc) if type(exc) is BronzePollError else "Bronze source preflight failed."
+    # If OPS does not exist yet, the best-effort audit write can fail.
     try:
         append_log([(poll_run_id, logical_name, "", "", 0, False,
-                     "failed", str(exc)[:400], JOB_RUN_ID, column_fingerprint)], complete=False)
+                     "failed", message, JOB_RUN_ID, column_fingerprint)], complete=False)
     except Exception:
         pass
-    raise
+    raise BronzePollError(message) from None
 
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {BRONZE}")
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OPS}")
+try:
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {BRONZE}")
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS {OPS}")
+except Exception:
+    raise BronzePollError("Bronze schema setup failed.") from None
 
 try:
     for logical_name, source_fqn, columns, raw, column_fingerprint in prepared:
@@ -237,11 +243,11 @@ try:
             if previous_id and spark.catalog.tableExists(target_fqn) else None
         )
         if previous_rows is not None and not snapshot_payload_matches(previous_rows, columns, source_fqn):
-            raise RuntimeError(f"Retained Bronze payload or source lineage is inconsistent for {logical_name}; review before recovery.")
+            raise BronzePollError(f"Retained Bronze payload or source lineage is inconsistent for {logical_name}; review before recovery.")
         changed, expected_signature = compare_snapshot(hashed, previous_rows)
         source_rows = expected_signature[0]
         if not source_rows:
-            raise RuntimeError(f"Empty source table {source_fqn}; refusing snapshot write")
+            raise BronzePollError(f"Empty source table for {logical_name}; refusing snapshot write.")
         if changed:
             active_snapshot_id = str(uuid.uuid4())
             (hashed.withColumn("_snapshot_id", F.lit(active_snapshot_id))
@@ -253,7 +259,7 @@ try:
             _, staged_signature = compare_snapshot(staged, None)
             if (staged_signature != expected_signature
                     or not snapshot_payload_matches(staged, columns, source_fqn)):
-                raise RuntimeError(f"Source content changed before snapshot persistence for {logical_name}.")
+                raise BronzePollError(f"Source content changed before snapshot persistence for {logical_name}.")
         else:
             # An unchanged poll still references the real previous snapshot.
             active_snapshot_id = previous_id
@@ -266,18 +272,22 @@ except Exception as exc:
     # collected so far plus one failed row for the failing source, ALL marked
     # poll_complete=False so the incomplete poll can never be selected
     # downstream (Silver and the quality gate require a complete flag set).
+    message = str(exc) if type(exc) is BronzePollError else "Bronze snapshot processing failed."
     try:
         append_log(list(run_log) + [
             (poll_run_id, logical_name, source_fqn, active_snapshot_id, 0, False,
-             "failed", str(exc)[:400], JOB_RUN_ID, column_fingerprint)], complete=False)
+             "failed", message, JOB_RUN_ID, column_fingerprint)], complete=False)
     except Exception:
-        pass  # observability is best-effort; never mask the original error
-    raise
+        pass
+    raise BronzePollError(message) from None
 
 # Log only a completed three-source snapshot loop (not a multi-table ACID commit).
 # Explicit transaction flag: these rows are written ONLY after all three source
 # snapshot writes finished. poll_complete=True marks a finished poll.
-append_log(run_log, complete=True)
+try:
+    append_log(run_log, complete=True)
+except Exception:
+    raise BronzePollError("Bronze committed poll audit write failed.") from None
 
 # Explicit poll hand-off (earlier review finding): downstream tasks must not
 # independently resolve 'latest'. Silver and the quality gate cross-check this
@@ -286,9 +296,9 @@ append_log(run_log, complete=True)
 # the Jobs task-values service and retain their committed log for inspection.
 try:
     dbutils.jobs.taskValues.set(key="committed_poll_id", value=poll_run_id)
-except Exception as exc:
+except Exception:
     if JOB_RUN_ID:
-        raise RuntimeError("Failed to publish committed poll hand-off for this job run.") from exc
+        raise RuntimeError("Failed to publish committed poll hand-off for this job run.") from None
 
 # COMMAND ----------
 

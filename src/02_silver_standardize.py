@@ -8,11 +8,12 @@
 # DBTITLE 1,Enforce poll_complete before Silver writes + poll hand-off
 import re
 from pyspark.sql import functions as F
-from refresh_state import latest_state, record_state, refresh_plan
+from refresh_state import check_poll_handoff, latest_state, record_state, refresh_plan, scheduled_poll_id
 
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
+job_poll_id = scheduled_poll_id(dbutils.widgets)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
@@ -55,21 +56,7 @@ if not polls:
     raise RuntimeError("No completed three-source Bronze ingestion poll. Run 01_bronze_ingest first.")
 committed_poll_id = polls[0]["poll_run_id"]
 
-# Explicit poll hand-off (earlier review finding): inside a Job, Bronze sets
-# the committed_poll_id task value so tasks do not independently resolve
-# 'latest'. Cross-check it against the log-derived committed poll; outside a
-# Job (interactive runs and tests) the value is unavailable and the log-
-# derived poll is authoritative.
-try:
-    job_poll_id = dbutils.jobs.taskValues.get(
-        taskKey="bronze_ingest", key="committed_poll_id",
-        default=None, debugValue=None)
-except Exception:
-    job_poll_id = None
-if job_poll_id and job_poll_id != committed_poll_id:
-    raise RuntimeError(
-        f"Job hand-off poll {job_poll_id} does not match the committed "
-        f"log poll {committed_poll_id}")
+check_poll_handoff(job_poll_id, committed_poll_id)
 manifest_rows = (log.where(F.col("poll_run_id") == F.lit(committed_poll_id))
                  .limit(len(SOURCES) + 1).collect())
 if len(manifest_rows) != len(SOURCES):

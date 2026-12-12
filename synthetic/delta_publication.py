@@ -210,6 +210,7 @@ class DeltaPublication:
         rows = self.run_sql(f"""
             SELECT source, fingerprint, transform_version, silver_rows, gold_rows
             FROM {self.generations_table} WHERE id = {literal(generation_id)}
+            LIMIT 2
         """)
         if not rows:
             raise MissingGeneration("Referenced synthetic generation is missing.")
@@ -224,13 +225,15 @@ class DeltaPublication:
             raise RuntimeError("Synthetic generation does not match its content identifier.")
         return candidate
 
-    def stage(self, source, records):
+    def stage(self, source, records, *, expected_id=None):
         silver = normalize(source, records)
         candidate = dict(
             source=source, fingerprint=fingerprint(records), transform_version=VERSIONS[source],
             silver_rows=encode(silver), gold_rows=encode(build_marts(source, silver)),
         )
         generation_id = fingerprint([candidate])
+        if expected_id is not None and generation_id != expected_id:
+            raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
         values = ", ".join(literal(value) for value in (generation_id, *candidate.values()))
         self.run_sql(f"""
             MERGE INTO {self.generations_table} AS target USING (SELECT {literal(generation_id)} AS id) AS entry
@@ -370,7 +373,9 @@ class DeltaPublication:
     def rollback(self, target_id):
         previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT manifest.payload FROM {self.state_table} AS manifest
+            SELECT manifest.manifest_id, manifest.payload, attempt.id, attempt.manifest_id,
+                   attempt.payload, attempt.recorded_at
+            FROM {self.state_table} AS manifest
             JOIN {self.state_table} AS attempt ON attempt.kind='attempt'
                 AND attempt.manifest_id=manifest.id
                 AND get_json_object(attempt.payload, '$.status')='published'
@@ -379,8 +384,22 @@ class DeltaPublication:
         """)
         if len(rows) != 1:
             raise RuntimeError("Rollback target must be one previously published synthetic manifest.")
-        target = manifest_payload(rows[0][0])
-        sources = fixture(target["scenario"])
+        if len(rows[0]) != 6:
+            raise RuntimeError("Rollback target evidence has an unexpected shape.")
+        manifest_id, payload, receipt_id, receipt_release, receipt_json, recorded_at = rows[0]
+        if (manifest_id != target_id or receipt_release != target_id
+                or not isinstance(receipt_id, str) or not re.fullmatch(r"[0-9a-f]{32}", receipt_id)
+                or recorded_at is None):
+            raise RuntimeError("Rollback target manifest or receipt identity is incomplete.")
+        target = manifest_payload(payload)
+        try:
+            receipt = strict_object(receipt_json)
+        except (TypeError, ValueError):
+            raise RuntimeError("Rollback target has invalid receipt evidence.") from None
+        scenario = target.get("scenario")
+        if scenario not in SCENARIOS or receipt.get("status") != "published" or receipt.get("scenario") != scenario:
+            raise RuntimeError("Rollback target receipt does not match the recorded scenario.")
+        sources = fixture(scenario)
         checks, current = {}, {}
         for source, records in sources.items():
             candidate = self.generation(target["generations"][source])
@@ -512,9 +531,7 @@ class DeltaPublication:
                 try:
                     candidates[source] = self.generation(generations[source])
                 except MissingGeneration:
-                    restored = self.stage(source, records)
-                    if restored != generations[source]:
-                        raise RuntimeError(f"Cannot reconstruct the missing generation for {source}.")
+                    restored = self.stage(source, records, expected_id=generations[source])
                     candidates[source] = self.generation(restored)
                     repaired.append(source)
             for source, candidate in candidates.items():
