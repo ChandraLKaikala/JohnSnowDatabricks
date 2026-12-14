@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Four confirmed findings were corrected on an isolated branch. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Six confirmed findings have repository corrections: four from the original audit and two from the focused continuation below. The latest guard changes pass 65 targeted cases and a separate reviewer repeated the seven new cases successfully; complete CI must be bound to the published correction separately. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
 
 | Item | Evidence |
 | --- | --- |
@@ -10,12 +10,14 @@
 | Latest default branch fetched | `main` |
 | Baseline commit | `68830aa68cc8557dd8c056cb66dc3c21d608c6e1` |
 | Initial checkout | Clean; full Git clone, default remote branch verified |
-| Review branch | `audit/2026-12-14-drugsafety360` |
+| Original review branch | `audit/2026-12-14-drugsafety360` |
 | Locally tested correction commit | `45ed97cb262ff532f1fae04e56187812838fb103` |
 | Baseline coverage | 94/94 tracked files, 15,208/15,208 lines, 58/58 notebook cells; 100% source-review coverage |
 | Notebook format | Eight Databricks Python source notebooks; 29 Markdown and 29 Python cells |
 | Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
-| Finding totals | P0: 0; P1: 2; P2: 1; P3: 1; all four corrected in repository source |
+| Finding totals | P0: 0; P1: 3; P2: 2; P3: 1; six corrections in repository source; current full CI/native status is separate |
+| Continued guard review | Reproduction base `069d73730ce99802005e31239b00670a113594ab`; tested correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; same-tree correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards` |
+| Latest fetched main after owner merge | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
 | Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
 | Evidence limits | Source review is not runtime coverage or a guarantee of no remaining defects |
 
@@ -115,6 +117,38 @@ All line references below identify the baseline commit unless explicitly labeled
 | Rollback implications | Revert individual prose changes if necessary while retaining accurate provider and binding prerequisites. |
 | Final status | Corrected; actual live object counts and visual rendering remain BLOCKED. |
 
+### DS360-005 — Ambiguous runtime identity evidence could authorize processing — P1
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | `src/marketplace_authorization.py:53–57` at follow-up base `069d73730ce99802005e31239b00670a113594ab`; corrected lines 53–69. No notebook cell applies. |
+| Existing behavior | Header lookup selected the first workspace ID; ordinary JSON decoding selected the last duplicate principal ID. Neither rejected contradictory or repeated identity evidence. |
+| Evidence | Four generated cases with duplicate `id` keys or duplicate `X-Databricks-Org-Id` headers authorized a fixture grant before correction. The unambiguous nested SCIM-shaped control passed. No HTTP request or provider read occurred. |
+| Root cause | General-purpose first/last-value parsing was used at an authorization trust boundary. |
+| Technical impact | With an otherwise valid grant and explicit operator choice, malformed server-identity evidence could be treated as a unique approved identity. |
+| Business impact / severity | P1 because the identity decision protects licensed processing. This is a confirmed guard defect, not evidence of live exploitation; the checked-in grant is still `None` and live identity behavior remains unverified. |
+| Correction | Require exactly one workspace-ID header and reject duplicate JSON object keys before identity comparison. Existing malformed-response exceptions still return `False` through the authorization gate. |
+| Regression | Five cases in `test_runtime_identity_requires_unambiguous_body_and_workspace_headers`; the valid nested object remains accepted and all four ambiguous variants are denied. Existing grant/date/operation/operator and scheduled short-circuit cases also pass. |
+| Deployment implications | Source change only. No endpoint, grant, operator default, task graph, schedule, permission or bundle binding changes. Native identity compatibility remains a separate approved check. |
+| Rollback implications | Keep processing disabled while diagnosing an unexpected response. Correct the response or reviewed guard forward; do not restore first/last-value acceptance to bypass failed identity evidence. |
+| Final status | Corrected at `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; targeted generated checks pass. Current independent/CI evidence is recorded separately; native acceptance is BLOCKED. |
+
+### DS360-006 — Acceptance-module read failures omitted the structured failure report — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | `synthetic/native_acceptance.py:48–60` at follow-up base `069d73730ce99802005e31239b00670a113594ab`; corrected report initialization at 48–59 and first-case preflight at 83–88. No notebook cell applies. |
+| Existing behavior | Source-file digests were read while constructing the report, outside the existing case failure handler. An unreadable or missing module raised a raw IO exception with no partial report. |
+| Evidence | Generated `PermissionError` on the first module and `FileNotFoundError` on the second bypassed the documented `NativeAcceptanceFailure` handler. Both attempts made zero SQL calls. |
+| Root cause | Evidence collection occurred before the reporting boundary existed. |
+| Technical impact | Operators following the documented handler could not retain the selected revision/runtime reference, completed digests or structured failed-case status for that preflight failure. |
+| Business impact / severity | P2 acceptance reproducibility and diagnosis defect. It did not enable writes, publish a generation or falsely pass a native run. |
+| Correction | Initialize the report first and collect digests inside the existing initial case, before namespace construction or SQL. Retain each completed digest; wrap failure through the established report/cause path. Preserve all nine native case names. |
+| Regression | Two cases in `test_native_acceptance_digest_read_failure_retains_report_before_sql` verify failed status, case/error type, timestamps, zero schemas/SQL calls, partial hashes, serializable safe evidence and the original chained cause. |
+| Deployment implications | Manual synthetic harness only; excluded from bundle sync. No native resource execution, cleanup, provider access or protocol/schema change. |
+| Rollback implications | Keep the failed report, fix file access or select the reviewed checkout in a fresh Python context, then rerun only after native execution approval. A preflight failure created no namespace to clean up. |
+| Final status | Corrected at `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; targeted offline checks pass. Module source-file hashes do not automatically prove cached code, the supplied Git SHA or runtime package versions. Native acceptance is BLOCKED. |
+
 ## Compatibility, security, performance and boundaries
 
 Current official [Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) describe serverless-only quota-limited operation, five concurrent job tasks per account, one pipeline of each supported type, one 2X-Small warehouse, and up to three Apps with time limits. This project defines one sequential seven-task job, no new warehouse, pipeline or App. The configured maximum is one active job run. The inactive `free` target is paused and defaults to a catalog rejected by the provider notebooks. These source properties do not prove spare quota or correct deployed bindings.
@@ -143,4 +177,4 @@ See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md) for the requirement
 
 ## Remaining-work verification — December 14, 2026
 
-Owner-account merge PR130 produced main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`, byte-identical to the independently reviewed tree. All four corrections remain FIXED AND VERIFIED in repository/generated-test scope; current-main CI49260744607 passed and skipped deployment. The new acceptance branch changes evidence/instructions only; native and live-permission acceptance remain BLOCKED. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) for exact counts and the authorization discrepancy.
+Owner-account merge PR130 produced main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`, byte-identical to the independently reviewed tree. All four original corrections remain FIXED AND VERIFIED in repository/generated-test scope; the earlier merged-main CI49260744607 passed and skipped deployment. The earlier acceptance checkpoint `069d73730ce99802005e31239b00670a113594ab` changed evidence/instructions only. The later continuation adds DS360-005/006 above; older CI does not certify that new source. Native and live-permission acceptance remain BLOCKED. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) for exact counts and the authorization discrepancy.

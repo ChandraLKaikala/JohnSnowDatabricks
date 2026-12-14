@@ -50,11 +50,23 @@ def read_workspace_principal(config):
     request = Request(WORKSPACE_HOST + "/api/2.0/preview/scim/v2/Me", headers=headers)
     limit = 1024 * 1024
     with build_opener(NoRedirect()).open(request, timeout=15) as response:
-        workspace_id = response.headers.get("X-Databricks-Org-Id")
+        workspace_ids = response.headers.get_all("X-Databricks-Org-Id", [])
         body = response.read(limit + 1)
-    if len(body) > limit or not workspace_id or not re.fullmatch(r"[1-9][0-9]*", workspace_id):
+    if len(body) > limit or len(workspace_ids) != 1:
         raise ValueError("Invalid executing workspace identity.")
-    subject = json.loads(body)
+    workspace_id = workspace_ids[0]
+    if type(workspace_id) is not str or not re.fullmatch(r"[1-9][0-9]*", workspace_id):
+        raise ValueError("Invalid executing workspace identity.")
+
+    def unique_pairs(pairs):
+        subject = {}
+        for name, value in pairs:
+            if name in subject:
+                raise ValueError("Ambiguous executing principal identity.")
+            subject[name] = value
+        return subject
+
+    subject = json.loads(body, object_pairs_hook=unique_pairs)
     principal = subject.get("id") if isinstance(subject, dict) else None
     if type(principal) is not str or not principal.strip() or principal != principal.strip():
         raise ValueError("Invalid executing principal identity.")

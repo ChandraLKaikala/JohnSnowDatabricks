@@ -1,6 +1,7 @@
 """Generated-only before/after traceability and failure-suite safety contracts."""
 from contextlib import closing
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -125,3 +126,39 @@ def test_native_acceptance_failure_retains_exact_partial_evidence():
     assert report["cases"][0]["error_type"] == "PermissionError"
     assert all(len(value) == 64 for value in report["module_sha256"].values())
     assert sql.call_count == 1
+
+
+@pytest.mark.parametrize("module,error_type,retained_names", [
+    (native_acceptance.delta_publication, PermissionError, set()),
+    (native_acceptance.publication, FileNotFoundError, {"delta_publication.py"}),
+])
+def test_native_acceptance_digest_read_failure_retains_report_before_sql(monkeypatch, module, error_type, retained_names):
+    original_read = Path.read_bytes
+    failed_path = Path(module.__file__)
+    cause = error_type("Generated source-file read failure")
+
+    def read_bytes(path):
+        if path == failed_path:
+            raise cause
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    sql = Mock()
+    with pytest.raises(native_acceptance.NativeAcceptanceFailure) as failure:
+        native_acceptance.run_native_acceptance(sql, commit_sha="b" * 40, runtime_reference="generated-only")
+    report = failure.value.report
+    assert report["status"] == "failed"
+    assert report["commit_sha"] == "b" * 40
+    assert report["runtime_reference"] == "generated-only"
+    assert report["schemas"] == []
+    assert report["provider_data_used"] is False
+    assert set(report["module_sha256"]) == retained_names
+    assert all(len(value) == 64 for value in report["module_sha256"].values())
+    assert len(report["cases"]) == 1
+    assert report["cases"][0]["name"] == "clean_install_and_initial_publication"
+    assert report["cases"][0]["status"] == "failed"
+    assert report["cases"][0]["error_type"] == error_type.__name__
+    assert report["finished_at_utc"] and report["observed_at"]
+    assert failure.value.__cause__ is cause
+    assert "Generated source-file read failure" not in json.dumps(report)
+    sql.assert_not_called()
