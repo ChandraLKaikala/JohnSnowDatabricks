@@ -65,6 +65,13 @@ def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
+def _execution_scope():
+    return {"new_schemas": 3, "tables_per_schema": list(TABLE_NAMES), "cases": list(CASE_NAMES),
+            "schema_pattern": _SCHEMA.pattern, "deliberately_corrupted_schemas": 2,
+            "mutation_types": ["CREATE SCHEMA", "CREATE TABLE", "MERGE", "INSERT", "UPDATE"],
+            "cleanup": False, "provider_processing": False}
+
+
 def _pairs(pairs):
     result = {}
     for name, value in pairs:
@@ -283,10 +290,7 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
             raise ValueError("Reload the reviewed evidence wrapper in a fresh context")
         report.update(commit_sha=manifest["commit_sha"], git_tree=manifest["git_tree"],
                       manifest_sha256=expected_manifest_sha256, source_files=json.loads(_canonical(manifest["files"])),
-                      scope={"new_schemas": 3, "tables_per_schema": list(TABLE_NAMES), "cases": list(CASE_NAMES),
-                             "schema_pattern": _SCHEMA.pattern, "deliberately_corrupted_schemas": 2,
-                             "mutation_types": ["CREATE SCHEMA", "CREATE TABLE", "MERGE", "INSERT", "UPDATE"],
-                             "cleanup": False, "provider_processing": False})
+                      scope=_execution_scope())
         if not execute:
             report.update(status="preflight_passed_execution_not_requested", finished_at_utc=_now())
             return report
@@ -354,6 +358,8 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
             or report.get("manifest_sha256") != expected_manifest_sha256
             or report.get("commit_sha") != manifest["commit_sha"] or report.get("git_tree") != manifest["git_tree"]
             or report.get("source_files") != manifest["files"] or report.get("provider_data_used") is not False
+            or _canonical(report.get("scope")) != _canonical(_execution_scope())
+            or report.get("runtime_reference_method") != "operator_supplied_verify_against_run_record"
             or type(report.get("approval_reference")) is not str or not report["approval_reference"].strip()
             or type(report.get("runtime_reference")) is not str or not report["runtime_reference"].strip()
             or harness.get("status") != "passed" or harness.get("commit_sha") != manifest["commit_sha"]
@@ -386,6 +392,23 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
             "limit": "Verify the authorized runtime/run record separately; metadata is not a signed host attestation."}
 
 
+def verify_recorded_pair(request, result, manifest, expected_manifest_sha256):
+    """Require the retained request to describe this run before imports or SQL."""
+    verified = verify_completed_report(result, manifest, expected_manifest_sha256)
+    shared = ("format_version", "repository", "run_id", "commit_sha", "git_tree", "manifest_sha256",
+              "source_files", "scope", "runtime_reference", "runtime_reference_method", "approval_reference",
+              "native_execution_requested", "provider_data_used")
+    if (type(request) is not dict or request.get("status") != "request_only_not_acceptance"
+            or request.get("stage") != "reserve_evidence"
+            or type(request.get("sql_calls")) is not int or request["sql_calls"] != 0
+            or request.get("imports") != [] or request.get("runtime") != {}
+            or request.get("delta_tables") != {} or request.get("harness_report") is not None
+            or any(key in request for key in ("finished_at_utc", "error_type", "evidence_write_error_type"))
+            or any(_canonical(request.get(key)) != _canonical(result.get(key)) for key in shared)):
+        raise ValueError("Request and result evidence do not describe the same preexecution scope")
+    return verified
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -407,11 +430,7 @@ def main():
         directory = Path(args.directory)
         request = read_json(directory / "request.json")
         result = read_json(directory / "result.json")
-        if (request.get("status") != "request_only_not_acceptance"
-                or any(request.get(key) != result.get(key) for key in (
-                    "run_id", "commit_sha", "git_tree", "manifest_sha256", "runtime_reference", "approval_reference"))):
-            raise ValueError("Request and result evidence do not describe the same run")
-        print(json.dumps(verify_completed_report(result, manifest, args.manifest_sha256)))
+        print(json.dumps(verify_recorded_pair(request, result, manifest, args.manifest_sha256)))
 
 
 if __name__ == "__main__":

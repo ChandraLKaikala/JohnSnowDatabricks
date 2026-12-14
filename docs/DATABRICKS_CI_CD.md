@@ -200,3 +200,11 @@ from successful runs across all triggers, so a manual run cannot establish fresh
 scheduled output. If two periodic runs for the latest slot have the same start
 time, the report retains observed success and failure IDs and marks the slot's
 ordering as ambiguous. Dataset freshness is a separate check.
+
+## Verify the serverless environment specification
+
+The saved-plan guard and post-deployment readback compare job environment specifications as well as task `environment_key` references. A matching key alone does not prove that the runtime version or dependencies match the reviewed bundle. Changed or missing environment declarations, duplicate keys, altered dependencies, and conflicting runtime aliases stop verification. This guard performs no deployment or runtime mutation.
+
+The comparison accepts reordered declarations and pinned pip dependencies, omitted versus empty dependency lists, and the documented legacy `client` alias when it agrees with `environment_version`. Java dependency order is retained. Jobs that use notebook environments without an explicit job environment keep that behavior. The guard compares all specification fields; it does not attest the installed packages or the contents of a referenced custom base-environment file. Those require separate native evidence. See the official [Jobs environment schema](https://docs.databricks.com/api/jobs/v2/get-job) and [serverless environment configuration](https://docs.databricks.com/aws/en/compute/serverless/dependencies).
+
+Generated regression tests exercise changed specifications through saved update, saved skip and readback paths. No live settings, dependency pins, resource bindings or schedules are changed by this correction.

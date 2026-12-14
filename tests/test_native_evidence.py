@@ -102,6 +102,12 @@ def complete_fixture(manifest):
             "status": "passed", "stage": "complete", "provider_data_used": False,
             "native_execution_requested": True, "approval_reference": "GENERATED-STRUCTURE-ONLY",
             "runtime_reference": "generated-test-only", "sql_calls": 1,
+            "runtime_reference_method": "operator_supplied_verify_against_run_record",
+            "scope": {"new_schemas": 3, "tables_per_schema": list(evidence.TABLE_NAMES),
+                      "cases": list(evidence.CASE_NAMES), "schema_pattern": evidence._SCHEMA.pattern,
+                      "deliberately_corrupted_schemas": 2,
+                      "mutation_types": ["CREATE SCHEMA", "CREATE TABLE", "MERGE", "INSERT", "UPDATE"],
+                      "cleanup": False, "provider_processing": False},
             "commit_sha": manifest["commit_sha"], "git_tree": manifest["git_tree"],
             "manifest_sha256": manifest["manifest_sha256"], "source_files": deepcopy(manifest["files"]),
             "imports": imports, "delta_tables": tables,
@@ -113,6 +119,12 @@ def complete_fixture(manifest):
                                "module_sha256": {Path(path).name: manifest["files"][path]["sha256"] for path in (
                                    "synthetic/delta_publication.py", "synthetic/publication.py")},
                                "schemas": schemas, "cases": cases}}
+
+
+def request_fixture(result):
+    """Match the real wrapper's reserved request before imports or SQL."""
+    return {**deepcopy(result), "status": "request_only_not_acceptance", "stage": "reserve_evidence",
+            "sql_calls": 0, "imports": [], "runtime": {}, "delta_tables": {}, "harness_report": None}
 
 
 def test_manifest_uses_real_git_blobs_and_default_preflight_is_sql_free(checkout, monkeypatch):
@@ -360,6 +372,8 @@ def test_wrapper_retention_with_explicit_harness_and_runtime_doubles(isolated_mo
         assert report["status"] == "passed" and report["stage"] == "complete"
         assert evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])["delta_tables"] == 6
         assert evidence.read_json(destination / "result.json") == report
+        assert evidence.verify_recorded_pair(evidence.read_json(destination / "request.json"), report,
+                                             manifest, manifest["manifest_sha256"])["cases"] == 9
     else:
         with pytest.raises(evidence.NativeEvidenceFailure):
             run(MetadataSpark(), manifest, destination)
@@ -413,7 +427,7 @@ def test_json_and_output_files_do_not_accept_duplicates_or_overwrite(tmp_path):
 def test_cli_verifies_a_complete_recorded_pair_without_runtime(checkout, tmp_path):
     root, manifest = checkout
     result = complete_fixture(manifest)
-    request = {**result, "status": "request_only_not_acceptance"}
+    request = request_fixture(result)
     destination = tmp_path / "recorded-fixture"
     destination.mkdir()
     evidence._write_new(destination / "request.json", request)
@@ -428,3 +442,48 @@ def test_cli_verifies_a_complete_recorded_pair_without_runtime(checkout, tmp_pat
     (destination / "request.json").write_text(json.dumps(request))
     refused = subprocess.run(command, cwd=root, capture_output=True, text=True)
     assert refused.returncode != 0 and refused.stdout == ""
+
+
+@pytest.mark.parametrize("problem", ["provider_data", "native_choice", "source_files", "scope_provider",
+                                     "scope_schema_count", "scope_removed", "sql_started", "imports_started",
+                                     "metadata_started", "harness_started", "phase", "source_files_missing"])
+def test_cli_rejects_a_mismatched_or_executed_request(checkout, tmp_path, problem):
+    root, manifest = checkout
+    result = complete_fixture(manifest)
+    request = request_fixture(result)
+    if problem == "provider_data": request["provider_data_used"] = True
+    elif problem == "native_choice": request["native_execution_requested"] = False
+    elif problem == "source_files": request["source_files"] = {}
+    elif problem == "scope_provider": request["scope"]["provider_processing"] = True
+    elif problem == "scope_schema_count": request["scope"]["new_schemas"] = 4
+    elif problem == "scope_removed": request.pop("scope")
+    elif problem == "sql_started": request["sql_calls"] = 1
+    elif problem == "imports_started": request["imports"] = deepcopy(result["imports"])
+    elif problem == "metadata_started": request["runtime"] = deepcopy(result["runtime"])
+    elif problem == "harness_started": request["harness_report"] = deepcopy(result["harness_report"])
+    elif problem == "phase": request["stage"] = "complete"
+    else: request.pop("source_files")
+    destination = tmp_path / "recorded-request"
+    destination.mkdir()
+    evidence._write_new(destination / "request.json", request)
+    evidence._write_new(destination / "result.json", result)
+    manifest_file = tmp_path / "manifest.json"
+    evidence._write_new(manifest_file, manifest)
+    response = subprocess.run(
+        [sys.executable, "-m", "synthetic.native_evidence", "verify-report", "--manifest", str(manifest_file),
+         "--manifest-sha256", manifest["manifest_sha256"], "--directory", str(destination)],
+        cwd=root, capture_output=True, text=True)
+    assert response.returncode != 0 and response.stdout == ""
+
+
+@pytest.mark.parametrize("problem", ["provider", "cleanup", "schema_count", "float_schema_count", "missing"])
+def test_completed_report_requires_the_fixed_generated_scope(checkout, problem):
+    _, manifest = checkout
+    result = complete_fixture(manifest)
+    if problem == "provider": result["scope"]["provider_processing"] = True
+    elif problem == "cleanup": result["scope"]["cleanup"] = True
+    elif problem == "schema_count": result["scope"]["new_schemas"] = 4
+    elif problem == "float_schema_count": result["scope"]["new_schemas"] = 3.0
+    else: result.pop("scope")
+    with pytest.raises(ValueError):
+        evidence.verify_completed_report(result, manifest, manifest["manifest_sha256"])
