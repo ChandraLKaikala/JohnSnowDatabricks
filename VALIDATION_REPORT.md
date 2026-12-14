@@ -2,7 +2,7 @@
 
 ## Result and environment
 
-**The continued guard correction passes 65 targeted cases; full CI for its new source must be checked separately.** The historical audit result below comprised 370 distinct passing cases and 179 passing subtests after the documented two-case environment rerun. That original full `tests` invocation exited **1** with 294 passed and two setup errors; the exact two cases then passed after creating the missing temporary-directory parent. This is not presented as a single uninterrupted green suite or as execution of the later guard correction. Native Databricks acceptance, authenticated bundle validation, deployed-source reconciliation and live permissions remain **BLOCKED**.
+**The latest native-evidence completion passes 114 affected cases and 37 unittest subtests; native execution remains blocked.** The earlier guard correction passed 65 targeted cases; its exact published-tree CI is preserved separately. The historical audit result below comprised 370 distinct passing cases and 179 passing subtests after the documented two-case environment rerun. That original full `tests` invocation exited **1** with 294 passed and two setup errors; the exact two cases then passed after creating the missing temporary-directory parent. This is not presented as a single uninterrupted green suite or as execution of the later guard correction. Native Databricks acceptance, authenticated bundle validation, deployed-source reconciliation and live permissions remain **BLOCKED**.
 
 Originally tested correction: `45ed97cb262ff532f1fae04e56187812838fb103`. Remote equivalent: `882154f1ac45ecbabfccdbcf70967d2a4d56a866`. Both have Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151`; different commit metadata did not change tested source. Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. The later documentation checkpoint `069d73730ce99802005e31239b00670a113594ab` preceded source correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; the new tests and boundaries are recorded in the final section below.
 
@@ -103,3 +103,70 @@ Module-read failures now retain the supplied commit/runtime reference, failed ca
 The owner account merged the earlier [PR131](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/131) at 12:18:23 UTC into `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. `git rev-parse origin/main origin/main^{tree}` returned that commit and tree `18d349022656150fec2f6982dba1a9c871deccd2`, identical to the prior tested documentation checkpoint. The existing correction and report commits were cherry-picked, without rebasing or rewriting history, onto `audit/2026-12-14-drugsafety-identity-guards`. New source commit `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` has the same tree `738d58815474d46ccff3dd9e1430d7c89e500f42` as locally tested `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; report checkpoint `8de3f54d26c45a19a2c558f1933d9260337c5966` has the same tree as `700fc28545b4477e12111d34f61132c0f4d7f698`. All four source/test hashes and independent review evidence remain applicable.
 
 [Main-push run49284472601](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49284472601) was in progress at readback, and deployment outcome was not yet observed. That run concerns the owner-merged earlier checkpoint, not these new guard changes. Fresh review-branch CI remains pending. The audit agents did not perform the merge, a deployment or a workspace action.
+
+## Native-evidence wrapper local acceptance
+
+Source/test commit `5d22370daf35b70d6bfeb524093fc8b1c7abe70a`, tree
+`f508b3b4260f7c4d2b823efcbbb82ebe7967fa7c`, adds only the wrapper and its tests.
+The same Python 3.12.16/pytest 9.0.3 environment was reused. No Spark driver,
+Databricks call, provider query, workspace resource, dependency installation or
+native nine-case run was used. The affected final result is **114 passed,
+37 passing unittest subtests, zero failures/errors/skips** in 3.69 seconds.
+There are 42 new parametrized cases in the wrapper test file.
+
+```bash
+/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q \
+  tests/test_native_evidence.py tests/test_synthetic_change_detail.py \
+  tests/test_provider_and_pin_safety.py tests/test_contract.py \
+  tests/test_serverless_compatibility.py \
+  --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-reviewed-fixtures \
+  --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-reviewed.xml
+```
+
+Earlier developmental runs passed 29 cases, then 111 cases plus 37 subtests
+before the three independent-review/request-retention additions. They are
+separate executions, not extra distinct coverage or final-source certification.
+The final new files pass Python 3.11 grammar parsing and Git whitespace checks.
+The evidence JSON retains exact commands, hashes and all run counts.
+
+The tests construct actual temporary Git commits; verify disk/SHA-256/Git blob
+identity; reject source/manifest drift, symlinks, cached modules and wrong
+package origins; demonstrate stale `.pyc` bypass; retain earlier imports after
+a later compile failure; and deny SQL if request persistence fails. They also
+exercise original-harness permission failure, safe missing-Delta evidence,
+result-write failure, metadata mismatch, source changes after execution and
+strict offline request/result verification. Positive wrapper completion uses
+explicit harness/runtime doubles and is not native proof.
+
+The real clean source checkout also ran `python -m synthetic.native_evidence
+prepare` with its exact source SHA and then `run_reviewed_acceptance(None, ... )`
+with the printed digest. Both exited 0; preflight recorded zero SQL calls and
+`native_execution_requested=false`. The six-file manifest digest is
+`8b3abd554c712ef10b56a7cce260836b58ee5ee825b1cbf06eddd72144efe9fd`.
+This local source pin must be regenerated for an approved published SHA if its
+commit metadata differs. The wrapper and interpreter remain trusted bootstrap;
+the actual notebook/job reference needs independent authorized corroboration.
+
+No new baseline finding is assigned for this requested acceptance automation.
+Native permissions/runtime remain blocked, and a new full CI result must bind
+the published artifact tree separately from previous passing runs.
+
+### Reviewed source and owner-merge provenance
+
+The owner account merged prior [PR132](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/132)
+at 12:55:36 UTC into `cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Audit agents did not merge.
+The new review branch is `audit/2026-12-14-drugsafety-native-evidence`. The wrapper was locally tested at
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a`; its content-identical local source commit on the new main is
+`4ef0ef27a245f47ecc6c78dff66018603281ca55` and canonical GitHub source commit is `3d85b3c73cab5781473e35f98fc635b02b2c2987`.
+All three source trees equal `f508b3b4260f7c4d2b823efcbbb82ebe7967fa7c`. Original branches and commits remain
+preserved; only source commit metadata/parentage differs. Final review-branch
+CI is a separate pending gate at this artifact checkpoint.
+
+The previous guard head `8c963432e7cde95083544711b443bf95769a9c00`
+passed [CI49285756571](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49285756571)
+with 377 cases; deployment was skipped. Its synthetic PR merge checkout tree
+matched that reviewed head exactly. That historical result does not certify
+the newly added wrapper. A separate root reviewer read both new files and
+reran all 42 new cases successfully; the digest-bound independent receipt is
+embedded in [the existing evidence file](docs/audit/2026-12-14/evidence.json).
+No native Databricks execution is implied by either result.

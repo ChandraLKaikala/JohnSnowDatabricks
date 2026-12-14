@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Six confirmed findings have repository corrections: four from the original audit and two from the focused continuation below. The latest guard changes pass 65 targeted cases and a separate reviewer repeated the seven new cases successfully; complete CI must be bound to the published correction separately. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Six confirmed findings have repository corrections: four from the original audit and two from the focused continuation below. The latest additive native-evidence wrapper passes 114 affected cases, including 42 new cases independently repeated by a separate reviewer; its complete CI must be bound to the published correction separately. The prior guard revision passed 377 CI cases. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
 
 | Item | Evidence |
 | --- | --- |
@@ -17,8 +17,9 @@
 | Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
 | Finding totals | P0: 0; P1: 3; P2: 2; P3: 1; six corrections in repository source; current full CI/native status is separate |
 | Continued guard review | Reproduction base `069d73730ce99802005e31239b00670a113594ab`; tested correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; same-tree correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards` |
-| Latest fetched main after owner merge | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
+| Earlier owner-merge checkpoint | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
 | Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
+| Latest observed main / current branch | `cce8e184de1934620e40b8c2f63e5f19e4a9bfc0` after owner PR132 merge; `audit/2026-12-14-drugsafety-native-evidence`; native evidence source `3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested `5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree |
 | Evidence limits | Source review is not runtime coverage or a guarantee of no remaining defects |
 
 The baseline file denominator comes from `git ls-tree -r --name-only` and `git ls-files`, including hidden files, workflows, lockfiles, every SQL statement, all three dashboard JSON definitions, and every test. Every baseline file was read completely in bounded chunks; truncated reads were repeated. [AUDIT_COVERAGE.csv](AUDIT_COVERAGE.csv) records file hashes, full line/cell review, changes and verification scope. Generated audit files and new regression helpers are identified separately so they do not inflate the baseline coverage denominator. Previous audit prose and historical run claims were treated as evidence to inspect, not as a passing test.
@@ -40,7 +41,7 @@ DrugSafety360 demonstrates governed processing of pharmaceutical **reference rec
 | Provider SQL and dashboard templates | Preserve analytical definitions without bypassing the hold | Original queries remain nonexecuting comments. Default executable SQL errors before any data-table resolution. Typed dashboard fields preserve widget contracts. Existing live dashboard state is outside this source change. |
 | `synthetic/publication.py` | Exercise change intelligence locally without provider data or credentials | Built-in generated fixtures → SQLite immutable generations, manifests, observations and escaped HTML. Exact additions/removals, absent versus null, duplicates and before/after combinations are retained. |
 | `synthetic/delta_publication.py` | Exercise the same publication concerns with native Delta SQL in isolated namespaces | Built-in scenarios only → two synthetic Delta tables. Conditional merge, receipts, lost-acknowledgement recovery, rollback and corruption detection require native acceptance. |
-| Native acceptance, typed readback, pin/recovery/benchmark helpers | Reuse existing acceptance infrastructure and bounded diagnostics | Exact commit/runtime identity and generated namespace → case evidence, module hashes and Delta versions. Readback/repin queries are bounded and parameterized; historical pins are unchanged. |
+| Native acceptance, typed readback, pin/recovery/benchmark helpers | Reuse existing acceptance infrastructure and bounded diagnostics | The optional exact-source wrapper pins six files, freshly compiles three modules and retains request/result/runtime/six-table metadata around the unchanged nine-case harness. Readback/repin queries are bounded and parameterized; historical pins are unchanged. |
 | CI and bundles | Validate source; separately authorize a saved-plan update to the bound job | Pinned first-party actions, secret scans, dependency scans, synthetic tests, guarded manual main-branch workflow. No job starts are implied by a deployment success. |
 
 ### Lineage and business grain
@@ -178,3 +179,45 @@ See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md) for the requirement
 ## Remaining-work verification — December 14, 2026
 
 Owner-account merge PR130 produced main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`, byte-identical to the independently reviewed tree. All four original corrections remain FIXED AND VERIFIED in repository/generated-test scope; the earlier merged-main CI49260744607 passed and skipped deployment. The earlier acceptance checkpoint `069d73730ce99802005e31239b00670a113594ab` changed evidence/instructions only. The later continuation adds DS360-005/006 above; older CI does not certify that new source. Native and live-permission acceptance remain BLOCKED. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) for exact counts and the authorization discrepancy.
+
+## Exact-source native evidence completion — December 14, 2026
+
+The additive wrapper in `synthetic/native_evidence.py`, source/test commit
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a`, closes the requested evidence-automation
+work without changing the existing nine native cases, provider grant, resources
+or scheduled workload. It pins a clean Git checkout and six source files,
+verifies SHA-256 and Git blob identities, rejects cached target imports,
+collects runtime and six-table Delta metadata, and retains separate immutable
+request/result files with partial failure evidence. Default preflight is
+SQL-free. This is requested acceptance tooling, not an additional baseline
+finding; the register remains six corrected findings.
+
+Local generated validation passed 114 cases and 37 unittest subtests, including
+42 new cases. Exact-checkout manifest preparation and a default preflight also
+passed with zero SQL calls. Positive completion tests use explicit runtime and
+harness doubles; they do not execute native Delta cases. Full new-head CI and
+independent review are recorded separately when available. Native execution,
+current workspace identity, actual resource permissions and run-record
+corroboration remain blocked. Use the concrete [native evidence runbook](docs/SYNTHETIC_PUBLICATION.md)
+and retain a trusted manifest digest; the wrapper/interpreter and supplied
+runtime reference still require external trust.
+
+### Reviewed source and owner-merge provenance
+
+The owner account merged prior [PR132](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/132)
+at 12:55:36 UTC into `cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Audit agents did not merge.
+The new review branch is `audit/2026-12-14-drugsafety-native-evidence`. The wrapper was locally tested at
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a`; its content-identical local source commit on the new main is
+`4ef0ef27a245f47ecc6c78dff66018603281ca55` and canonical GitHub source commit is `3d85b3c73cab5781473e35f98fc635b02b2c2987`.
+All three source trees equal `f508b3b4260f7c4d2b823efcbbb82ebe7967fa7c`. Original branches and commits remain
+preserved; only source commit metadata/parentage differs. Final review-branch
+CI is a separate pending gate at this artifact checkpoint.
+
+The previous guard head `8c963432e7cde95083544711b443bf95769a9c00`
+passed [CI49285756571](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49285756571)
+with 377 cases; deployment was skipped. Its synthetic PR merge checkout tree
+matched that reviewed head exactly. That historical result does not certify
+the newly added wrapper. A separate root reviewer read both new files and
+reran all 42 new cases successfully; the digest-bound independent receipt is
+embedded in [the existing evidence file](docs/audit/2026-12-14/evidence.json).
+No native Databricks execution is implied by either result.

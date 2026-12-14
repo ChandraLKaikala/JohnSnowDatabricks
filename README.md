@@ -116,14 +116,16 @@ See the [Databricks deployment runbook](docs/DATABRICKS_CI_CD.md) for bundle ado
 
 The provider grant remains unset, the operator flag remains false, and the
 daily schedule skips the Marketplace path. The generated-data path includes
-an isolated native acceptance runner, `synthetic/native_acceptance.py`, that
-executes the actual publisher SQL in fresh synthetic-only namespaces. It
-checks staged failure, retry, lost acknowledgement, stale-writer fencing,
-rollback, duplicate pointers and corrupt generations, and records the tested
-commit, loaded-module digests, runtime reference, case outcomes and Delta
-versions. The runner must be executed on the selected Databricks runtime;
-local unit tests and the generic Delta installation test do not establish
-native acceptance. See [the synthetic runbook](docs/SYNTHETIC_PUBLICATION.md).
+the unchanged nine-case `synthetic/native_acceptance.py` harness for staged
+failure, retry, lost acknowledgements, stale writers, rollback and corruption.
+The additive `synthetic/native_evidence.py` wrapper prepares an exact-Git,
+six-file manifest and defaults to a SQL-free preflight. After separate native
+approval, it compiles verified source bytes in a fresh context and retains
+request/result, runtime metadata and six-table Delta identity/version evidence.
+Native execution remains blocked; local tests and a structurally valid JSON
+report do not prove native acceptance or an authenticated host. Follow the
+[synthetic runbook](docs/SYNTHETIC_PUBLICATION.md) for approval scope, trusted
+manifest digest, execution and independent run-record verification.
 
 Generated scenarios also cover duplicate multiplicity, quarantine and missing
 terminology, and additive schema changes. New publications retain exact

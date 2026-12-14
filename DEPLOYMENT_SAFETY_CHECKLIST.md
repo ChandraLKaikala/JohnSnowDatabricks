@@ -55,4 +55,30 @@ Before execution, record the selected full Git SHA and verify the three harness/
 
 Source revision `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` rejects duplicate runtime identity headers/JSON keys and retains native module-read failure reports before SQL. It does not configure a grant, change any resource or make the current-user endpoint natively verified. The harness retains its nine cases and three synthetic namespaces; if digest collection fails first, its failed report has zero schemas and only completed hashes. Obtain fresh CI for the corrected source and independent review evidence before any separately approved native run or deployment. Before any merge, confirm main-push deployment is disabled or separately approval-gated; a prior skipped deployment is not proof of the next push's behavior.
 
-After the owner merged prior PR131, the current review branch is `audit/2026-12-14-drugsafety-identity-guards` from main `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. Its source commit `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` is content-identical to the targeted-tested correction. Main-push CI49284472601 was still running at readback, so no deployment outcome is asserted for it. Verify current workflow variables and protected environment gates before any further merge; retained older skipped jobs do not authorize deployment.
+At the prior PR131 checkpoint, the review branch was `audit/2026-12-14-drugsafety-identity-guards` from main `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. Its source commit `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` is content-identical to the targeted-tested correction. Main-push CI49284472601 was still running at readback, so no deployment outcome is asserted for it. Verify current workflow variables and protected environment gates before any further merge; retained older skipped jobs do not authorize deployment.
+
+## Exact-source wrapper execution prerequisite
+
+Use the additive `synthetic/native_evidence.py` wrapper around the unchanged
+nine-case harness as documented in [the native evidence runbook](docs/SYNTHETIC_PUBLICATION.md).
+Prepare its manifest from the exact clean approved published checkout and keep
+the digest independently. Default preflight does not issue SQL. Native opt-in
+requires a fresh Python context, actual run/notebook reference, explicit approval
+reference, and a fresh evidence subdirectory under an approved existing folder.
+The scope remains three generated schemas/six Delta tables; table details and
+history must also be readable. No provider access or live job modification is
+needed. The wrapper grants no permissions and cannot bypass administrator
+disablement. Preserve request/result evidence and separately corroborate the
+runtime reference. All earlier schedule/binding/merge/deployment gates remain.
+
+### Reviewed source and owner-merge provenance
+
+After the owner merged PR132, this work uses
+`audit/2026-12-14-drugsafety-native-evidence` from main
+`cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Canonical source
+`3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree. Original history is preserved.
+The independent 42-case repeat passed; final new-tree CI remains pending at
+this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
+parentage, historical 377-case CI and execution limits. Audit agents did not
+merge, deploy or perform native execution.
