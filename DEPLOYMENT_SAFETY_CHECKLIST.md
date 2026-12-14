@@ -85,7 +85,7 @@ merge, deploy or perform native execution.
 
 ## Current issue-reconciliation release boundary
 
-The new source review starts from `a5714d8f3705a5320f4043178ed7fa7098d92c89` on `audit/2026-12-14-drugsafety-issue-reconciliation`, correction `241e0e74fd85d670ef349a34b547ab66d169a2c2`.
+The new source review starts from `a5714d8f3705a5320f4043178ed7fa7098d92c89` on `audit/2026-12-14-drugsafety-issue-reconciliation`, correction `3e49ea4087889f7de5baf267c6c365a1662e87f7`.
 DS360-007 checks a complete declared job environment, including unique keys and
 references, in plans/readback; current Drug job settings declare no such
 environment. DS360-008/009 affect opt-in synthetic evidence/publication only.
@@ -95,3 +95,5 @@ and a fresh native source manifest remain separate gates. Verify that main-push
 deployment is disabled or independently approval-gated **before** merging;
 otherwise obtain separate approval for the exact bound deployment plan first.
 The administrator-disabled Databricks connection is not bypassed.
+
+The additional schedule-reporter correction only handles malformed read-only metadata. It cannot establish current schedule success or change a schedule. JSD-026 still requires a specified historical-consumer/cardinality migration contract before any new persisted metadata or reader cutover; six undefined annex IDs need original descriptions. Neither requirement reconciliation nor a current GitHub setting supplies native authorization.

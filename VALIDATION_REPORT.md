@@ -174,7 +174,7 @@ No native Databricks execution is implied by either result.
 ## Current issue-reconciliation validation
 
 Base: `a5714d8f3705a5320f4043178ed7fa7098d92c89` (published tree `2246dc84968a561d8823bb70ccfd45c5bb05e52e`).
-Source correction: `241e0e74fd85d670ef349a34b547ab66d169a2c2`; branch `audit/2026-12-14-drugsafety-issue-reconciliation`.
+Source correction: `3e49ea4087889f7de5baf267c6c365a1662e87f7`; branch `audit/2026-12-14-drugsafety-issue-reconciliation`.
 The existing Python 3.12.16 / pytest 9.0.3 / PySpark 3.5.8 environment was reused.
 No packages or workflow runtime versions changed. Commands, case IDs, source
 hashes, XML/log digests and before/after callback evidence are retained in the
@@ -191,8 +191,9 @@ from the Drug repository and redirect both streams to the named `.log` file.
 | `PY -m pytest -q tests/test_native_recovery_age_guards.py tests/test_synthetic_publication.py tests/test_synthetic_rollback_evidence.py tests/test_native_activation_audit_contracts.py tests/test_synthetic_change_detail.py tests/test_native_evidence.py --basetemp=E/issue-drug-targeted-fixtures --junitxml=E/issue-drug-targeted.xml` | 1 | 183 passed; one existing Spark rollback case failed before test logic with `java.net.BindException`. |
 | `SPARK_LOCAL_IP=127.0.0.1 PY -m pytest -q tests/test_synthetic_rollback_evidence.py::test_rollback_rejects_damaged_receipt_and_manifest_before_attempt --basetemp=E/issue-drug-spark-rerun-fixtures --junitxml=E/issue-drug-spark-rerun.xml` | 0 | The exact affected case passed without any source/assertion change for that environment failure. |
 | `PYTHONPATH=.github PY -m unittest discover -s .github -p test_databricks_release_check.py -v` | 0 | Parent-owned release helper: 36 passed, zero failed/skipped. |
+| `PYTHONPATH=.github PY -m unittest discover -s .github -p test_databricks_schedule_status.py -v` | 0 | Parent-owned schedule helper: 14 passed, zero failed/skipped; six generated malformed-object probes also pass. |
 
-The **distinct final affected result is 184 +36 =220 passing cases**. The earlier
+The **distinct final affected result is 184 +36 +14 =234 passing cases**. The earlier
 59-case wrapper execution overlaps the 184 and is not added again. These are
 focused validations, not a fresh full repository suite. The old exact-tree CI
 419-case result remains historical; the new full CI must match the final
@@ -208,6 +209,12 @@ bundle/job files, Gold publication protocol, refresh fingerprints or pins.
 New exact-source native preparation follows the frozen published revision;
 Databricks execution remains administrator-blocked and separately approved.
 
-### Current source identity and independent review
+### Earlier issue source checkpoint and independent review
 
 Locally tested source `21b29cfa550df6346787f6ee046cecd42b70788d` and canonical GitHub source `241e0e74fd85d670ef349a34b547ab66d169a2c2` share tree `a6c49d58bbdf7aaef264b40778891c120fa66687`; parent main is `a5714d8f3705a5320f4043178ed7fa7098d92c89`. Only commit metadata differs. The independent root reviewer read both new guard changes and repeated 18 request/scope/positive-CLI cases successfully. A separate Care reviewer verified the byte-identical environment helper and 13 generated probes. These independent repeats are not added to the 220 distinct focused cases. Full final-artifact CI remains pending at this repository checkpoint.
+
+### Final source successor and annex scope
+
+Canonical source `3e49ea4087889f7de5baf267c6c365a1662e87f7` and local `21c9389f6f09532b2e42438f42cb1aa9bb2fa9b5` share tree `e0eaf9c9af786f0ed7ecfde5dc4172229c67bbd3`. This successor adds DS360-010 to the earlier source checkpoint and inherits the historical artifact files; the final audit artifacts are committed afterward. The two schedule functions and added regression method are byte-identical to the independently reviewed shared helper; its nine direct probes pass and are not added to the 234 distinct focused cases. The current final tree still requires its own complete CI.
+
+The annex builder initially rejected an incorrect test-symbol reference; the exact existing symbol was then used and all anchors resolved. Its first exit 1 and corrected exit 0 are evidence-assembly outcomes, not product-test cases. All 42 JSD rows and two legacy IDs are separately classified; no additional product suite or native run was repeated for that reconciliation.

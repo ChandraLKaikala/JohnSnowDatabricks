@@ -114,20 +114,23 @@ merge, deploy or perform native execution.
 
 ## Current issue-112 reconciliation acceptance
 
-Current base `a5714d8f3705a5320f4043178ed7fa7098d92c89`; branch `audit/2026-12-14-drugsafety-issue-reconciliation`; correction `241e0e74fd85d670ef349a34b547ab66d169a2c2`.
+Current base `a5714d8f3705a5320f4043178ed7fa7098d92c89`; branch `audit/2026-12-14-drugsafety-issue-reconciliation`; correction `3e49ea4087889f7de5baf267c6c365a1662e87f7`.
 Prior checkpoint rows and run counts above remain historical. The current
-register is nine corrected source findings (P0:0, P1:3, P2:5, P3:1), not 47
+register is ten corrected source findings (P0:0, P1:3, P2:6, P3:1), not 47
 defects. All 47 D rows are individually classified in the
 [requirement ledger](docs/audit/2026-12-14/issue-requirements.json).
 
 | Current criterion | Status | Evidence / limit |
 | --- | --- | --- |
-| Every Drug tracker row accounted for | PASS | 47 unique rows:32 active,15 moved; source/test lines/hashes and explicit blockers. Historical native claims are not re-certified. |
+| Every supplied Drug tracker ID accounted for | PASS | 47 D rows (32 active,15 moved),42 separately namespaced JSD rows and two additional legacy IDs. Overlap is explicit; original native claims are not re-certified. |
+| Undefined historical annex requirements | BLOCKED | JSD-008/009/017/032/033/036 lack standalone original descriptions or reproducible expected/failing behavior. No defect or acceptance result is invented. |
+| Universal retained historical mart cardinality contract | BLOCKED | JSD-026 is partial in source: executive cardinality and seven-mart preactivation quality exist; broader retained consumer metadata/compatibility requirements and any native migration remain unresolved. |
 | Release environment specification guard | PASS | DS360-007; 36 generated release-helper cases. No explicit environment currently declared by Drug; no observed native drift claimed. |
 | Native request/result scope and preexecution-state integrity | PASS | DS360-008; 17 new negative cases, 59 total wrapper cases, included in 184-case affected selection. |
 | Retained typed synthetic change-detail validation | PASS | DS360-009/D60;10 new malformed cases and one scenario/legacy control; failures occur before write. |
-| Final focused source behavior | PASS | 184 distinct affected cases +36 helper cases; no final failed/skipped cases. Initial runner failure retained and only affected case rerun. |
-| Fresh independent review of these corrections | PASS | Separate root source review of DS360-008/009 and 18 request/CLI cases passed. Care reviewer checked the byte-identical environment helper with 13 generated probes. Receipts bind the exact source; native scope excluded. |
+| Final focused source behavior | PASS | 184 distinct affected cases +36 release-helper +14 schedule-helper cases; no final failed/skipped cases. Initial runner failure retained and only affected case rerun. |
+| Malformed schedule object reporting | PASS | DS360-010;14 local helper cases; prior failures retained independently of unknown schedule metadata. |
+| Fresh independent review of these corrections | PASS | Separate root source review of DS360-008/009 and 18 request/CLI cases passed. Care reviewer checked the byte-identical environment helper with 13 generated probes. The equivalent schedule functions and new method also have independent review with nine direct probes. Receipts and function digests bind scope; native execution is excluded. |
 | Complete CI for this new review tree | NOT TESTED | Historical 419-case CI covers the prior published tree, not these changes. |
 | Fresh native manifest/preflight for the corrected published revision | NOT TESTED | Prepare after final exact revision is published; preserve older manifests as historical. Default preflight remains zero SQL. |
 | Native Delta execution / live resources / provider acceptance | BLOCKED | Administrator-disabled connection, absent provider grant and no separate native resource execution approval. No native/provider calls made. |

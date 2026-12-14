@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-**Repository corrections are ready for review; live deployment and provider processing are not accepted.** The register now contains nine confirmed findings: the earlier six corrections and three P2 guard/evidence corrections from the issue-112 reconciliation below. All 47 DrugSafety requirement rows are accounted for separately; they are not 47 defects. The new affected scope passes 184 distinct cases after an environment-only single-case retry, and the maintained release helper passes 36 separate cases. Separate-author source review and focused reruns passed; complete new-revision CI remains a separate gate. The earlier published tree passed 419 CI cases; it does not certify the new corrections. Current Databricks/native acceptance remains blocked. No provider records, live resources, schedules, permissions, data, checkpoints or dashboard pins were changed.
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** The register now contains ten confirmed findings: the earlier six corrections and four P2 guard/evidence corrections from the issue-112 reconciliation below. All 47 D requirements, 42 separately namespaced JSD annex rows and two additional legacy IDs are accounted for; these overlapping records are not defect counts. Six annex IDs lack original descriptions and the historical per-mart consumer cardinality contract remains partial. The new affected scope passes 184 distinct cases after an environment-only single-case retry, and the maintained release and schedule helpers pass 36 and 14 separate cases. Separate-author source review and focused reruns passed; complete new-revision CI remains a separate gate. The earlier published tree passed 419 CI cases; it does not certify the new corrections. Current Databricks/native acceptance remains blocked. No provider records, live resources, schedules, permissions, data, checkpoints or dashboard pins were changed.
 
 | Item | Evidence |
 | --- | --- |
@@ -15,11 +15,11 @@
 | Baseline coverage | 94/94 tracked files, 15,208/15,208 lines, 58/58 notebook cells; 100% source-review coverage |
 | Notebook format | Eight Databricks Python source notebooks; 29 Markdown and 29 Python cells |
 | Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
-| Finding totals | P0: 0; P1: 3; P2: 5; P3: 1; nine repository corrections; current full CI/native status is separate |
+| Finding totals | P0: 0; P1: 3; P2: 6; P3: 1; ten repository corrections; current full CI/native status is separate |
 | Continued guard review | Reproduction base `069d73730ce99802005e31239b00670a113594ab`; tested correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; same-tree correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards` |
 | Earlier owner-merge checkpoint | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
 | Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
-| Latest observed main / current branch | `a5714d8f3705a5320f4043178ed7fa7098d92c89`, tree `2246dc84968a561d8823bb70ccfd45c5bb05e52e`, after the external owner PR133 merge; `audit/2026-12-14-drugsafety-issue-reconciliation`. Current correction source: `241e0e74fd85d670ef349a34b547ab66d169a2c2`. |
+| Latest observed main / current branch | `a5714d8f3705a5320f4043178ed7fa7098d92c89`, tree `2246dc84968a561d8823bb70ccfd45c5bb05e52e`, after the external owner PR133 merge; `audit/2026-12-14-drugsafety-issue-reconciliation`. Current correction source: `3e49ea4087889f7de5baf267c6c365a1662e87f7`. |
 | Evidence limits | Source review is not runtime coverage or a guarantee of no remaining defects |
 
 The baseline file denominator comes from `git ls-tree -r --name-only` and `git ls-files`, including hidden files, workflows, lockfiles, every SQL statement, all three dashboard JSON definitions, and every test. Every baseline file was read completely in bounded chunks; truncated reads were repeated. [AUDIT_COVERAGE.csv](AUDIT_COVERAGE.csv) records file hashes, full line/cell review, changes and verification scope. Generated audit files and new regression helpers are identified separately so they do not inflate the baseline coverage denominator. Previous audit prose and historical run claims were treated as evidence to inspect, not as a passing test.
@@ -160,7 +160,7 @@ D34 diagnostic and D50 filter source already exist; their old closed-PR labels
 were not treated as missing functionality. Provider approval, native Delta,
 simultaneous network concurrency, sharing, reader cutover, retention and cost
 measurements retain explicit blockers. No requirement row is automatically
-counted as a defect. Source correction commit: `241e0e74fd85d670ef349a34b547ab66d169a2c2`.
+counted as a defect. Source correction commit: `3e49ea4087889f7de5baf267c6c365a1662e87f7`.
 
 ### DS360-007 — Release guard omitted declared serverless environment specifications — P2
 
@@ -206,6 +206,22 @@ counted as a defect. Source correction commit: `241e0e74fd85d670ef349a34b547ab66
 | Deployment implications | No table/schema migration or scheduled provider change. A malformed historical synthetic manifest will now fail closed and require diagnosis. |
 | Rollback implications | Preserve all history and active state. Do not rewrite records, fabricate missing changes or reset a pointer to bypass the guard. Any native repair remains separately approved. |
 | Final verification | Corrected within the 184-case affected result; native Delta/retained-history acceptance remains blocked. |
+
+### DS360-010 — Malformed schedule objects aborted the read-only status report — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | `.github/databricks_schedule_status.py:19–24,104–107`; regression `.github/test_databricks_schedule_status.py:146–154`. No notebook cell. Related shared legacy row `OPS-SCHEDULE-TYPES`. |
+| Existing implementation | Cron/timezone member types were checked, but both schedule helpers called `.get()` before validating the enclosing object. |
+| Evidence | Six generated null/scalar/list values raised `AttributeError` on the prior helper. The same values now produce an unknown-schedule result; no native metadata was accessed. |
+| Root cause | Container-shape validation was missing outside the existing member validation. |
+| Technical impact | A malformed or missing schedule could suppress the entire operational report, including independently observed run failures. |
+| Business impact / severity | P2 reliability of operational evidence. No actual schedule failure or false live success is asserted. |
+| Correction | `latest_daily_tick` returns no tick and `summarize` returns `SCHEDULE_NOT_EVALUATED` for non-dictionaries, retaining observed run history. |
+| Regression | One new named method tests six malformed shapes; all 14 Drug schedule-helper cases pass. The independent reviewer exercised nine extra probes against byte-identical shared functions, including paused/valid controls and prior failure/manual-success history. |
+| Deployment implications | Read-only local reporter change; no cron, timezone, job, task, deployment binding or workspace resource is modified. |
+| Rollback implications | Preserve historical run evidence and diagnose the invalid metadata. A code rollback needs no data/state rollback and must not fabricate a schedule evaluation. |
+| Final verification | Corrected, focused tests and equivalent-function independent review pass. New full-tree CI is pending; current native schedule readback remains blocked. |
 
 ## Compatibility, security, performance and boundaries
 
@@ -278,3 +294,7 @@ the newly added wrapper. A separate root reviewer read both new files and
 reran all 42 new cases successfully; the digest-bound independent receipt is
 embedded in [the existing evidence file](docs/audit/2026-12-14/evidence.json).
 No native Databricks execution is implied by either result.
+
+## Additional historical-ID reconciliation
+
+The existing row ledger now separates 42 `JSD-*` annex rows from the 47 D requirements and two older-ledger IDs (`GH-JOHN-107`, `CI-JSON-EXPONENT`). These schemes overlap and do not add findings. The six undefined pending IDs are JSD-008/009/017/032/033/036; their original requirements or reproductions are needed. JSD-012 retains conservative full downstream repair after a content-quality failure. JSD-026 remains partial: executive zero/missing/ambiguous checks and seven-mart preactivation quality exist, but a universal retained historical consumer cardinality contract does not. No current corruption is inferred. Current GitHub setting/branch observations for JSD-041/042 are dated separately and do not certify Databricks state.

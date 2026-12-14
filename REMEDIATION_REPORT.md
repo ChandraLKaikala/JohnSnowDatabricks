@@ -13,6 +13,7 @@ Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Correction commit: `45ed97
 | DS360-007, P2 | Task environment key matched but referenced runtime/dependency specification was ignored. | Compare complete unique declarations/references in saved-plan and readback guards; retain implicit environment support. | 36 release-helper cases pass; no actual Drug runtime drift claimed. |
 | DS360-008, P2 | Offline request/result comparison omitted source/scope/provider and preexecution-state bindings. | Validate fixed result scope and require a matching reserved request with zero execution evidence. | 17 baseline failures become passing negative regressions; all 59 wrapper cases pass. |
 | DS360-009, P2 | Typed change details were accepted based only on outer list type. | Reject malformed typed rows/counts during manifest reading before publication writes; preserve valid empty/legacy behavior. | 10 baseline failures and valid control; corrected generated probes and affected publication/rollback cases pass. |
+| DS360-010, P2 | Schedule member validation assumed the enclosing payload was a dictionary. | Return an unevaluated schedule for malformed shapes while retaining observed run failures. | All 14 schedule-helper cases and independent equivalent-function probes pass; no live setting change. |
 
 The original functional change in the quality notebook was one additional aggregate expression. No data schema, mart grain, source mapping, snapshot identity, transformation fingerprint, release protocol, or dependency was changed. Existing generations and pinned readers remain intact. Every original provider query definition remains recoverable and reviewed in a comment block; generated-view tests explicitly replace owned table names before execution and assert that no `workspace.` relation remains.
 
@@ -67,11 +68,13 @@ merge, deploy or perform native execution.
 ## Current issue reconciliation
 
 The current branch is `audit/2026-12-14-drugsafety-issue-reconciliation` from main `a5714d8f3705a5320f4043178ed7fa7098d92c89`; source correction is
-`241e0e74fd85d670ef349a34b547ab66d169a2c2`. It retains all earlier fixes and adds only the three guard/evidence
-changes above. The [47-row requirement ledger](docs/audit/2026-12-14/issue-requirements.json)
+`3e49ea4087889f7de5baf267c6c365a1662e87f7`. It retains all earlier fixes and adds only the four guard/evidence
+changes above. The [requirement and historical-ID ledger](docs/audit/2026-12-14/issue-requirements.json)
 distinguishes source implementation from native/approval gates and historical
 tracker claims. No requirement count is presented as a defect count. The final
 affected selection passes 184 distinct cases, including the exact Spark case
-rerun after a runner bind-address failure; 36 release-helper cases are separate.
+rerun after a runner bind-address failure; 36 release-helper and 14 schedule-helper cases are separate.
 Current full CI, source-manifest preparation and independent review are separate
 recorded gates. No native execution or live mutation occurred.
+
+The separately namespaced 42-row historical annex and two additional legacy IDs are now reconciled in the same compact ledger. No duplicate correction was applied for the already implemented catalog/multiplicity/fingerprint or exponent-overflow protections. Six undefined descriptions and the partial historical consumer cardinality contract remain explicit. This reconciliation does not turn those records into new defects or native acceptance.
