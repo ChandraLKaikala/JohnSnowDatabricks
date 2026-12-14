@@ -140,3 +140,7 @@ Performance review found intentionally bounded driver collections, selective dow
 | OPTIONAL | Measured native query/state/storage tuning and stronger provider snapshot semantics require authorized runtime evidence. No new services, models or frameworks were introduced. |
 
 See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md) for the requirement matrix, [DEPLOYMENT_SAFETY_CHECKLIST.md](DEPLOYMENT_SAFETY_CHECKLIST.md) for prerequisites, and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md) for non-destructive recovery. Independent review evidence is recorded separately from this primary review; completion never implies clinical validity or zero defects.
+
+## Remaining-work verification — December 14, 2026
+
+Owner-account merge PR130 produced main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`, byte-identical to the independently reviewed tree. All four corrections remain FIXED AND VERIFIED in repository/generated-test scope; current-main CI49260744607 passed and skipped deployment. The new acceptance branch changes evidence/instructions only; native and live-permission acceptance remain BLOCKED. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) for exact counts and the authorization discrepancy.

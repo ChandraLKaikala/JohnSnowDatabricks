@@ -16,3 +16,7 @@ Affected implementation files are `src/04_quality_gate.py`, the three data-query
 No workspace mutation, deployment, grant, revocation, dashboard publication, retention command, historical rewrite, checkpoint reset or default-branch merge was part of these corrections. Root published the content-equivalent correction to the isolated remote review branch; its SHA is recorded in the validation report. The SQL templates intentionally cannot be enabled by an operator widget alone: a reviewed query change must follow applicable permission and explicit approval. Native query rendering and the actual live artifacts require separate acceptance.
 
 Validation, including intermediate failures and environment corrections, is reported in [VALIDATION_REPORT.md](VALIDATION_REPORT.md). No existing test was removed, suppressed or weakened to obtain a green result. The previous single-query-line assertion was adapted to inspect the retained original definition; new tests independently enforce and execute the disabled default. All analytical allowlists and widget contract assertions remain.
+
+## Remaining-work verification — December 14, 2026
+
+All four corrected implementations are unchanged after owner-account merge PR130 into `7ebc23e2d78f710a692347b6fe6723cc3c7affac`. This follow-up corrects merge/CI observations and makes the existing native acceptance resource/evidence scope explicit; it adds no runtime correction or migration. Current-main CI passed with deployment skipped. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md).
