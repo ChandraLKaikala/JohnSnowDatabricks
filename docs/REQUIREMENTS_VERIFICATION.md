@@ -1,5 +1,7 @@
 # DrugSafety360 checklist evidence
 
+Historical and cumulative evidence below must be read with its stated revision/date. See [the December 14 audit](../FULL_REPOSITORY_AUDIT.md) for independently reviewed source, fresh local tests, and current verification blockers. Prior live claims were not revalidated by this offline audit.
+
 ## Provider authorization
 
 | IDs | Evidence and remaining work |
@@ -39,7 +41,7 @@
 | D43, D44, D49, D50 | Both generated publication paths record exact added and removed row occurrences per source, and classify matched ADR, chemical and generated narrative identity groups as value or multiplicity changes. Legacy narrative rows without a key remain unpaired. The local HTML report and tracked Lakeview definition filter only ADR details by product and active substance. Applying and testing the filters in the existing Databricks draft, and any approved provider expansion, remain open. |
 
 ### Bronze-to-Silver hash multiplicity acceptance
-The quality gate compares committed Bronze record hashes against Silver provenance in both directions, including ADR quarantine and duplicate multiplicities. A same-count substitution or missing hash blocks activation. Synthetic integration test added; workspace execution remains pending. This checks provenance hashes, not arbitrary changes to normalized payload fields that preserve those hashes.
+The quality gate compares committed Bronze record hashes against Silver provenance in both directions, including ADR quarantine and duplicate multiplicities. A same-count substitution or missing hash blocks activation. Synthetic integration test added; workspace execution remains pending. The current quality gate also independently reconstructs normalized Bronze payloads and compares both full multisets, so payload changes that preserve provenance hashes are checked separately.
 Native Gold control validation also requires an active pointer to have one matching immutable release receipt (same release identity, sequence, source poll and generation map). Malformed or duplicate JSON keys fail closed. This protects against inconsistent control-table metadata before planning a new release.
 Refresh-state readers validate the status, serialized plan object, and agreement between the ledger poll ID and the embedded plan poll ID. Nonpositive sequenced heads are rejected. A corrupted record cannot be treated as a usable refresh intent or reused success.
 ### Nullable synthetic ADR filters
@@ -52,7 +54,7 @@ A synthetic rollback records actual reverse differences against the immediately 
 ### Screenshot requirements: provider and runtime blockers
 
 - Provider grant: not obtained or inferred. The checked-in grant remains unset. The adopted schedule runs its authorization check and skips processing. Provider snapshot consistency and authorized logical retention require actual written terms and runtime acceptance.
-- Manual SQL is now inspection-only (14 owned tables). The alternate free target defaults to a catalog rejected by the provider notebooks; the adopted dev catalog remains unchanged. Overrides and direct notebook execution still need release review.
+- `sql/maintenance.sql` is metadata-only (14 owned tables). The other provider-derived SQL examples and both provider dashboard templates are now disabled by default; their original queries remain in comments. The alternate free target defaults to a catalog rejected by the provider notebooks; the adopted dev catalog remains unchanged. Overrides and direct notebook execution still need release review.
 - Quality independently projects the expected normalized Bronze payload, compares both directions with exact row multiplicity including quarantine reason, and checks the retained hashes separately. Hash comparison uses one Spark action. This source change needs isolated generated-data Spark acceptance; no provider execution is claimed.
 - Still open: native Delta recovery acceptance, age-aware cleanup and approved logical retention, dashboard native filters, and provider-specific snapshot/retry evidence. No deletion or provider processing is authorized by this change.
 

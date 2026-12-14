@@ -1,5 +1,7 @@
 # Code Review and Correctness Status — November 4, 2026
 
+Historical and cumulative evidence below must be read with its stated revision/date. See [the December 14 audit](../FULL_REPOSITORY_AUDIT.md) for independently reviewed source, fresh local tests, and current verification blockers. Prior live claims were not revalidated by this offline audit.
+
 **Scope:** \`ChandraLKaikala/JohnSnowDatabricks\`, the six notebook-source Python files present at the time, Databricks Asset Bundle YAML, docs and dashboard export.
 
 This is an evidence-based technical review, **not** a claim of zero errors.

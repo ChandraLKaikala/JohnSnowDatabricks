@@ -4,28 +4,34 @@
       "name": "adr",
       "displayName": "JSL product-reaction reference",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `Medicinal_Product`, `Active_Substance`, `Adverse_Drug_Reaction_Term`, `MedDRA_PT_Code`, `Is_Clinical_Trial`, `Is_Post_Marketing_Surveillance`, `Is_Class_Warning`, `Frequency`, `Causality` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`adverse_reaction_with_preferred_term_and_system_organ_class_codes`"
-      ],
-      "catalog": "john_snow_labs_adverse_drug_and_product_reaction",
-      "schema": "drug_and_product_reaction"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `Medicinal_Product`, `Active_Substance`, `Adverse_Drug_Reaction_Term`, `MedDRA_PT_Code`, `Is_Clinical_Trial`, `Is_Post_Marketing_Surveillance`, `Is_Class_Warning`, `Frequency`, `Causality` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`adverse_reaction_with_preferred_term_and_system_organ_class_codes`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `Medicinal_Product`, CAST(NULL AS STRING) AS `Active_Substance`, CAST(NULL AS STRING) AS `Adverse_Drug_Reaction_Term`, CAST(NULL AS STRING) AS `MedDRA_PT_Code`, CAST(NULL AS BOOLEAN) AS `Is_Clinical_Trial`, CAST(NULL AS BOOLEAN) AS `Is_Post_Marketing_Surveillance`, CAST(NULL AS BOOLEAN) AS `Is_Class_Warning`, CAST(NULL AS STRING) AS `Frequency`, CAST(NULL AS STRING) AS `Causality`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "chemicals",
       "displayName": "JSL chemical-disease evidence",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `Chemical_Id`, `Disease_Id`, `Patient_Relation_Type`, `Patient_Relation_Type_Verification` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`chemicals_contributing_to_disease`"
-      ],
-      "catalog": "john_snow_labs_adverse_drug_and_product_reaction",
-      "schema": "drug_and_product_reaction"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `Chemical_Id`, `Disease_Id`, `Patient_Relation_Type`, `Patient_Relation_Type_Verification` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`chemicals_contributing_to_disease`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `Chemical_Id`, CAST(NULL AS STRING) AS `Disease_Id`, CAST(NULL AS STRING) AS `Patient_Relation_Type`, CAST(NULL AS STRING) AS `Patient_Relation_Type_Verification`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "narrative_relations",
       "displayName": "JSL patient narrative relation labels",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `Document_Id`, `Patient_Relation_Type`, `Patient_Relation_Description` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`drug_relationship_database`"
-      ],
-      "catalog": "john_snow_labs_adverse_drug_and_product_reaction",
-      "schema": "drug_and_product_reaction"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `Document_Id`, `Patient_Relation_Type`, `Patient_Relation_Description` FROM `john_snow_labs_adverse_drug_and_product_reaction`.`drug_and_product_reaction`.`drug_relationship_database`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `Document_Id`, CAST(NULL AS STRING) AS `Patient_Relation_Type`, CAST(NULL AS STRING) AS `Patient_Relation_Description`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     }
   ],
   "pages": [
@@ -38,8 +44,9 @@
             "name": "header",
             "multilineTextboxSpec": {
               "lines": [
-                "## DrugSafety360 — John Snow Labs | Verified source data\n",
-                "**SOURCE EXPLORER (live Marketplace read):** queries the provider catalog directly. Medallion deployment VERIFIED 2026-11-05: `drugsafety360_bronze`/`_silver`/`_gold`/`_ops` tables and the paused `drugsafety360_refresh` job exist and pass 24/24 quality checks. Counts are reference-record/label associations, NOT reports, rates, patient incidence, or causal risk. SPC dates are label dates."
+                "## DrugSafety360 \u2014 John Snow Labs | Source reference template\n",
+                "**DISABLED REPOSITORY TEMPLATE:** every dataset fails before any table lookup. Provider permission, explicit operator approval, and a reviewed query change are required. Existing workspace dashboards have not been changed.\n",
+                "**HISTORICAL SOURCE EXPLORER:** the retained commented queries described a direct provider read. Medallion deployment VERIFIED 2026-11-05: `drugsafety360_bronze`/`_silver`/`_gold`/`_ops` tables and the paused `drugsafety360_refresh` job exist and pass 24/24 quality checks. Counts are reference-record/label associations, NOT reports, rates, patient incidence, or causal risk. SPC dates are label dates."
               ]
             }
           },
@@ -435,7 +442,7 @@
             "name": "evidence_header",
             "multilineTextboxSpec": {
               "lines": [
-                "## Chemical–disease evidence and narrative relation classification\n",
+                "## Chemical\u2013disease evidence and narrative relation classification\n",
                 "Separate annotation datasets. No causal inference. Narrative text is intentionally excluded from this dashboard for privacy."
               ]
             }
@@ -468,7 +475,7 @@
             "spec": {
               "frame": {
                 "showTitle": true,
-                "title": "Chemical–disease annotation rows"
+                "title": "Chemical\u2013disease annotation rows"
               },
               "version": 2,
               "widgetType": "counter",
@@ -628,7 +635,7 @@
             "spec": {
               "frame": {
                 "showTitle": true,
-                "title": "Chemical–disease relation labels"
+                "title": "Chemical\u2013disease relation labels"
               },
               "version": 3,
               "widgetType": "bar",
@@ -726,9 +733,9 @@
               "lines": [
                 "## Deployment and data-governance status\n",
                 "\n",
-                "**VERIFIED:** Installed catalog `john_snow_labs_adverse_drug_and_product_reaction`, schema `drug_and_product_reaction`, and three readable source tables.\n",
+                "**HISTORICAL PROJECT OBSERVATION (2026-11-04; not reverified in this audit):** The project recorded installed catalog `john_snow_labs_adverse_drug_and_product_reaction`, schema `drug_and_product_reaction`, and three readable source tables.\n",
                 "\n",
-                "**DEPLOYED (2026-11-05):** `drugsafety360_bronze`, `drugsafety360_silver`, `drugsafety360_gold` and `drugsafety360_ops` schemas exist with 16 Delta tables; the paused serverless job `drugsafety360_refresh` (job_id 121764449857357) ran Bronze → Silver → Gold → Quality successfully with 24/24 quality checks passed and an idempotent unchanged-source re-run (`changed=false` for all three sources).\n",
+                "**HISTORICAL: DEPLOYED (2026-11-05):** `drugsafety360_bronze`, `drugsafety360_silver`, `drugsafety360_gold` and `drugsafety360_ops` schemas exist with 16 Delta tables; the paused serverless job `drugsafety360_refresh` (job_id 121764449857357) ran Bronze \u2192 Silver \u2192 Gold \u2192 Quality successfully with 24/24 quality checks passed and an idempotent unchanged-source re-run (`changed=false` for all three sources).\n",
                 "\n",
                 "**Refresh semantics:** The provider sample is dated historical/reference data, not a Kafka/live adverse-event stream. Source changes could be detected on a scheduled batch poll, subject to provider updates and Free Edition quotas. Label date (`Date_Of_Most_Recent_SPC`) is NOT the adverse-event occurrence date.\n",
                 "\n",

@@ -1240,3 +1240,22 @@ def test_native_gold_recovery_rejects_receipt_at_wrong_sequence(monkeypatch):
     monkeypatch.setattr(gold_publication, "atomic_merge", lambda *_: pytest.fail("Must not rewrite receipt."))
     with pytest.raises(RuntimeError, match="receipt does not match"):
         gold_publication.activate_validated(None, TEST_GOLD, plan)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("damaged_at", [None, datetime(2000, 1, 1)])
+def test_quality_rejects_wrong_executive_snapshot_freshness(spark_session, monkeypatch, damaged_at):
+    """A correct row count must not authorize false source-freshness evidence."""
+    from gold_publication import read_head
+
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    table = f"{TEST_GOLD}.executive_metrics_generations"
+    runtime.tables[table] = runtime.table(table).withColumn(
+        "latest_snapshot_at", F.lit(damaged_at).cast("timestamp"))
+    with pytest.raises(RuntimeError, match="gold_executive_metrics_content"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert read_head(runtime, TEST_GOLD) is None
+    checks = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert checks.where(
+        "check_name = 'gold_executive_metrics_content' AND passed = false AND observed = 1"
+    ).count() == 1

@@ -4,79 +4,94 @@
       "name": "executive",
       "displayName": "Gold executive reference metrics",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `reference_rows`, `distinct_products`, `distinct_substances`, `distinct_reaction_terms`, `distinct_meddra_pt_codes`, `class_warning_rows`, `clinical_trial_tagged_rows`, `postmarketing_tagged_rows` FROM `workspace`.`drugsafety360_gold`.`executive_metrics`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `reference_rows`, `distinct_products`, `distinct_substances`, `distinct_reaction_terms`, `distinct_meddra_pt_codes`, `class_warning_rows`, `clinical_trial_tagged_rows`, `postmarketing_tagged_rows` FROM `workspace`.`drugsafety360_gold`.`executive_metrics`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS BIGINT) AS `reference_rows`, CAST(NULL AS BIGINT) AS `distinct_products`, CAST(NULL AS BIGINT) AS `distinct_substances`, CAST(NULL AS BIGINT) AS `distinct_reaction_terms`, CAST(NULL AS BIGINT) AS `distinct_meddra_pt_codes`, CAST(NULL AS BIGINT) AS `class_warning_rows`, CAST(NULL AS BIGINT) AS `clinical_trial_tagged_rows`, CAST(NULL AS BIGINT) AS `postmarketing_tagged_rows`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "product_summary",
       "displayName": "Gold product reference summary",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `product_name`, `active_substance`, `reference_rows`, `unique_reaction_terms`, `unique_meddra_pt_codes` FROM `workspace`.`drugsafety360_gold`.`product_reference_summary`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `product_name`, `active_substance`, `reference_rows`, `unique_reaction_terms`, `unique_meddra_pt_codes` FROM `workspace`.`drugsafety360_gold`.`product_reference_summary`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `product_name`, CAST(NULL AS STRING) AS `active_substance`, CAST(NULL AS BIGINT) AS `reference_rows`, CAST(NULL AS BIGINT) AS `unique_reaction_terms`, CAST(NULL AS BIGINT) AS `unique_meddra_pt_codes`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "product_reactions",
       "displayName": "Gold product-reaction associations",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `product_name`, `active_substance`, `reaction_term`, `meddra_pt_text`, `meddra_pt_code`, `meddra_soc_code`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`product_reaction_associations`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `product_name`, `active_substance`, `reaction_term`, `meddra_pt_text`, `meddra_pt_code`, `meddra_soc_code`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`product_reaction_associations`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `product_name`, CAST(NULL AS STRING) AS `active_substance`, CAST(NULL AS STRING) AS `reaction_term`, CAST(NULL AS STRING) AS `meddra_pt_text`, CAST(NULL AS STRING) AS `meddra_pt_code`, CAST(NULL AS STRING) AS `meddra_soc_code`, CAST(NULL AS BIGINT) AS `reference_rows`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "frequency",
       "displayName": "Gold frequency mix",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `frequency_category`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`frequency_mix`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `frequency_category`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`frequency_mix`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `frequency_category`, CAST(NULL AS BIGINT) AS `reference_rows`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "source_flags",
       "displayName": "Gold source flags mix",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `is_class_warning`, `is_clinical_trial_source`, `is_post_marketing_source`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`source_flags_mix`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `is_class_warning`, `is_clinical_trial_source`, `is_post_marketing_source`, `reference_rows` FROM `workspace`.`drugsafety360_gold`.`source_flags_mix`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS BOOLEAN) AS `is_class_warning`, CAST(NULL AS BOOLEAN) AS `is_clinical_trial_source`, CAST(NULL AS BOOLEAN) AS `is_post_marketing_source`, CAST(NULL AS BIGINT) AS `reference_rows`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "chemical",
       "displayName": "Gold chemical evidence summary",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `annotated_relation`, `verified_relation`, `is_ambiguous`, `annotation_rows`, `chemicals`, `diseases` FROM `workspace`.`drugsafety360_gold`.`chemical_evidence_summary`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `annotated_relation`, `verified_relation`, `is_ambiguous`, `annotation_rows`, `chemicals`, `diseases` FROM `workspace`.`drugsafety360_gold`.`chemical_evidence_summary`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `annotated_relation`, CAST(NULL AS STRING) AS `verified_relation`, CAST(NULL AS BOOLEAN) AS `is_ambiguous`, CAST(NULL AS BIGINT) AS `annotation_rows`, CAST(NULL AS BIGINT) AS `chemicals`, CAST(NULL AS BIGINT) AS `diseases`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     },
     {
       "name": "narrative",
       "displayName": "Gold narrative label summary",
       "queryLines": [
-        "SELECT 1 AS `record_marker`, `relation_type`, `relation_description`, `is_document_ambiguous`, `annotation_rows` FROM `workspace`.`drugsafety360_gold`.`narrative_label_summary`"
-      ],
-      "catalog": "workspace",
-      "schema": "drugsafety360_gold"
+        "-- DISABLED: retained provider queries require separate authorization and operator approval.\n",
+        "-- BEGIN_AUTHORIZED_TEMPLATE\n",
+        "-- SELECT 1 AS `record_marker`, `relation_type`, `relation_description`, `is_document_ambiguous`, `annotation_rows` FROM `workspace`.`drugsafety360_gold`.`narrative_label_summary`\n",
+        "-- END_AUTHORIZED_TEMPLATE\n",
+        "SELECT 1 AS `record_marker`, CAST(NULL AS STRING) AS `relation_type`, CAST(NULL AS STRING) AS `relation_description`, CAST(NULL AS BOOLEAN) AS `is_document_ambiguous`, CAST(NULL AS BIGINT) AS `annotation_rows`\nWHERE CAST(raise_error('Marketplace data queries are disabled pending reviewed provider permission and explicit operator approval.') AS BOOLEAN)"
+      ]
     }
   ],
   "pages": [
     {
       "name": "gold",
-      "displayName": "Gold Explorer — Reference Counts",
+      "displayName": "Gold Explorer \u2014 Reference Counts",
       "layout": [
         {
           "widget": {
             "name": "header",
             "multilineTextboxSpec": {
               "lines": [
-                "## DrugSafety360 — Gold Explorer\n",
-                "**GOLD-BACKED (owned Delta tables in `workspace.drugsafety360_gold`):** this dashboard queries only the seven Gold summary marts, not the Marketplace source tables. Counts are reference-record / annotation counts, NOT patient incidence, adverse-event reports, risk, or causality. The `product_reactions` dataset is included for exploration; the six visual widgets below cover executive counts, product summary, frequency mix, source flags, chemical evidence, and narrative labels. Counts are reference/annotation counts, NOT patient incidence or risk.\n",
-                "Reference counts only — not incidence, risk, or causality.\n"
+                "## DrugSafety360 \u2014 Gold Explorer\n",
+                "**DISABLED REPOSITORY TEMPLATE:** every dataset fails before any table lookup. Provider permission, explicit operator approval, and a reviewed query change are required. Existing workspace dashboards have not been changed.\n",
+                "**GOLD-BACKED (owned Delta tables in `workspace.drugsafety360_gold`):** the retained commented queries address the seven legacy Gold summary marts. They remain disabled while the provider hold applies. Counts are reference-record / annotation counts, NOT patient incidence, adverse-event reports, risk, or causality. The `product_reactions` dataset is included for exploration; the six visual widgets below cover executive counts, product summary, frequency mix, source flags, chemical evidence, and narrative labels. Counts are reference/annotation counts, NOT patient incidence or risk.\n",
+                "Reference counts only \u2014 not incidence, risk, or causality.\n"
               ]
             }
           },

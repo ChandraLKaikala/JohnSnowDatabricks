@@ -1,0 +1,142 @@
+# DrugSafety360 full repository audit — December 14, 2026
+
+## Decision and scope
+
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Four confirmed findings were corrected on an isolated branch. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
+
+| Item | Evidence |
+| --- | --- |
+| Repository | `ChandraLKaikala/JohnSnowDatabricks` |
+| Latest default branch fetched | `main` |
+| Baseline commit | `68830aa68cc8557dd8c056cb66dc3c21d608c6e1` |
+| Initial checkout | Clean; full Git clone, default remote branch verified |
+| Review branch | `audit/2026-12-14-drugsafety360` |
+| Locally tested correction commit | `45ed97cb262ff532f1fae04e56187812838fb103` |
+| Baseline coverage | 94/94 tracked files, 15,208/15,208 lines, 58/58 notebook cells; 100% source-review coverage |
+| Notebook format | Eight Databricks Python source notebooks; 29 Markdown and 29 Python cells |
+| Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
+| Finding totals | P0: 0; P1: 2; P2: 1; P3: 1; all four corrected in repository source |
+| Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
+| Evidence limits | Source review is not runtime coverage or a guarantee of no remaining defects |
+
+The baseline file denominator comes from `git ls-tree -r --name-only` and `git ls-files`, including hidden files, workflows, lockfiles, every SQL statement, all three dashboard JSON definitions, and every test. Every baseline file was read completely in bounded chunks; truncated reads were repeated. [AUDIT_COVERAGE.csv](AUDIT_COVERAGE.csv) records file hashes, full line/cell review, changes and verification scope. Generated audit files and new regression helpers are identified separately so they do not inflate the baseline coverage denominator. Previous audit prose and historical run claims were treated as evidence to inspect, not as a passing test.
+
+## What, why and how
+
+DrugSafety360 demonstrates governed processing of pharmaceutical **reference records and annotations**. It does not estimate adverse-event incidence, prevalence, clinical risk or causality, and contains no clinical prediction model. SPC dates remain product-label dates. The provider hold prevents the scheduled processing branch from reading either the share or retained licensed copies.
+
+| Component | What and why | Inputs → outputs / failure and recovery |
+| --- | --- | --- |
+| `marketplace_authorization.py` and authorization notebook | Require an independently reviewed, time-bounded provider grant and explicit operator choice | Grant, exact workspace and SCIM identity → Boolean/exception. Absent, malformed, expired, wrong-identity or unavailable identity evidence fails closed. The checked-in grant is `None`. |
+| `00_source_preflight.py` | Verify exact allowlisted schema and nonempty inputs before copying | Three authorized provider tables → bounded existence checks; optional exact counts. Missing columns, unreadable/empty source or ambiguous names abort before writes. |
+| `00_workspace_readonly_audit.py` | Inventory user-home workspace paths without guessing ownership | Current user's canonical home → at most 5,000 examined objects, incomplete flags. No moves/deletes; permissions and malformed/duplicate children are reported. |
+| `01_bronze_ingest.py` | Preserve source payloads and duplicate multiplicity without inventing a stable event key | All-source preflight → three append-only snapshot tables and one complete poll-log transaction. Selected fields are sorted, explicit nulls serialized, SHA-256 hashed, UTC used. Unchanged multisets reuse snapshots. Orphan writes remain retained and ineligible. |
+| `refresh_state.py` and Silver notebook | Resolve one committed poll, normalize types and support selective retry/rebuild | Poll manifest plus transformation digests → three current Silver tables and ADR quarantine; intent is logged before overwrite. Missing lineage or unfinished intent forces repair; tied/corrupt state fails closed. |
+| Gold notebook and `gold_publication.py` | Stage all required analytics without replacing the published generation prematurely | Silver plan → seven typed immutable generation tables, retry transaction IDs and conditional publication control. Stale writers, duplicate pointers, corrupt plans and mismatched receipts fail. Legacy Gold is preserved. |
+| Quality notebook | Independently reconcile exact payloads, provenance and all Gold business metrics | Committed Bronze, Silver and candidate generations → append-only Ops checks. Failure prevents activation; success atomically changes one release control table containing receipt and pointer. Latest snapshot freshness is now included. |
+| Maintenance notebook and metadata SQL | Limit housekeeping to reviewed owned physical objects | Three Bronze, four Silver and seven Gold generation tables → metadata-based compaction; VACUUM additionally requires explicit consumer-retention approval. All metadata is checked before mutation and table identity rechecked. No retention execution was performed here. |
+| Provider SQL and dashboard templates | Preserve analytical definitions without bypassing the hold | Original queries remain nonexecuting comments. Default executable SQL errors before any data-table resolution. Typed dashboard fields preserve widget contracts. Existing live dashboard state is outside this source change. |
+| `synthetic/publication.py` | Exercise change intelligence locally without provider data or credentials | Built-in generated fixtures → SQLite immutable generations, manifests, observations and escaped HTML. Exact additions/removals, absent versus null, duplicates and before/after combinations are retained. |
+| `synthetic/delta_publication.py` | Exercise the same publication concerns with native Delta SQL in isolated namespaces | Built-in scenarios only → two synthetic Delta tables. Conditional merge, receipts, lost-acknowledgement recovery, rollback and corruption detection require native acceptance. |
+| Native acceptance, typed readback, pin/recovery/benchmark helpers | Reuse existing acceptance infrastructure and bounded diagnostics | Exact commit/runtime identity and generated namespace → case evidence, module hashes and Delta versions. Readback/repin queries are bounded and parameterized; historical pins are unchanged. |
+| CI and bundles | Validate source; separately authorize a saved-plan update to the bound job | Pinned first-party actions, secret scans, dependency scans, synthetic tests, guarded manual main-branch workflow. No job starts are implied by a deployment success. |
+
+### Lineage and business grain
+
+The exact source schema is `john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction`. The ADR allowlist feeds `adr_reference_snapshots` → accepted/quarantined ADR Silver → executive metrics, product reference summary, product/reaction association multiplicity, frequency mix and source-flag mix. Chemical annotations feed `chemical_annotations_snapshots` → `chemical_evidence_current` → annotation/verification/ambiguity summaries. Narrative classifications feed `narrative_labels_snapshots` → `narrative_labels_current` → relation-category/ambiguity summaries. Free patient remarks, raw evidence sentences, comments and judgment narratives are excluded from ingestion allowlists.
+
+The current definitions comprise **18 project tables across four schemas**: three Bronze, four Silver, seven Gold generation tables, one publication manifest, and three Ops tables (`ingestion_log`, `quality_check_log`, `refresh_state`). Retained unversioned Gold marts are additional historical assets, not new current outputs. There are no project ML models, streaming checkpoints, Genie spaces, Apps, external services or continuously running streaming pipelines in this repository. The synthetic path uses its separate fixed namespace or a fresh acceptance namespace and does not substitute for provider acceptance.
+
+Full snapshots preserve row multiplicities; no primary event key or source CDC feed is assumed. Source comparison checks field-contract fingerprints and retained payload hashes, with bounded salted aggregate integrity signals around staging. Those signals are not a provider transaction ID and cannot prove the share stayed immutable across separate reads. Silver mutable-current tables are intermediate; authorized consumers must pin a validated Gold release for cross-mart consistency. The full lineage, physical names, cell explanations and mart definitions remain in [ARCHITECTURE](docs/ARCHITECTURE.md), [DATA_DICTIONARY](docs/DATA_DICTIONARY.md), and [CELL_BY_CELL](docs/CELL_BY_CELL.md).
+
+## Confirmed findings and corrections
+
+All line references below identify the baseline commit unless explicitly labeled corrected. Repository for every finding: `ChandraLKaikala/JohnSnowDatabricks`.
+
+### DS360-001 — Standalone SQL and dashboards bypassed the provider hold — P1
+
+| Required field | Evidence |
+| --- | --- |
+| Exact locations | `sql/read_only_source_validation.sql:3–13`; `sql/post_deployment_validation.sql:11–149`; `sql/read_pinned_gold_release.sql:3–101`; `dashboards/jsl_source_explorer.json:7,16,25`; `dashboards/gold_explorer.lvdash.json:7,16,25,34,43,52,61`. No notebook cell applies. |
+| Existing behavior | Executable provider and derived-data queries required only technical SQL access. The independent notebook grant was unset, but it was never consulted by these standalone entry points. |
+| Evidence | Five new entry-point assertions failed on baseline. Inspection found direct restricted table relations and no executable denial. No restricted data was opened to reproduce this defect. |
+| Root cause | Notebook/job authorization had been assumed to cover independently executed SQL and dashboard datasets. Comment-only cautions did not enforce the hold. |
+| Technical impact | Opening a repository query or importing a template could run licensed-data queries outside the grant gate. |
+| Business impact | Could process or expose restricted outputs without the required documented permission and operator approval; current live exposure is unverified. |
+| Correction | Preserve original queries as fully commented templates. Default SQL uses `raise_error`; dashboard stubs keep typed field names and raise in `WHERE`, without any table relation or provider catalog default. Metadata-only inventory remains available. |
+| Regression | `tests/test_authorization_entrypoints.py`: three SQL and two dashboard static checks plus saved-default execution of every dataset, including aggregate projection, with no provider/owned tables. Existing query-definition/field/widget checks and generated-view SQL tests remain. |
+| Deployment implications | Repository correction only. Dashboards are excluded from bundle sync; no live query, publication, sharing, credentials or pinned release was modified. Any live remediation needs separate approval. |
+| Rollback implications | Do not restore executable provider examples while the hold remains. Prefer a forward correction of the denial/field contract; preserve original queries and history. |
+| Final status | Corrected locally; local guard/contract evidence passes in the final validation record. Native warehouse rendering and live access verification are BLOCKED. |
+
+### DS360-002 — Gold executive freshness could be published without reconciliation — P1
+
+| Required field | Evidence |
+| --- | --- |
+| Exact locations | `src/03_gold_analytics.py:54` emits `latest_snapshot_at`; `src/04_quality_gate.py:282–291` omitted it from recomputation. Quality physical cell 6 (code step 3); Gold physical cell 4 (code step 2). |
+| Existing behavior | The quality gate compared row/distinct/flag metrics while silently excluding the source-freshness timestamp as well as the intentional `computed_at` exclusion. |
+| Evidence | Generated candidate rows with `latest_snapshot_at=NULL` and with year-2000 timestamps both completed the baseline gate, which printed 33 passing checks. Both new regression cases failed with `DID NOT RAISE`. |
+| Root cause | Executive aggregate reconciliation did not include all business fields produced by Gold. |
+| Technical impact | A malformed candidate with false snapshot freshness could become the authoritative release despite a passing quality gate. |
+| Business impact | Consumers could receive misleading source-freshness evidence while counts appeared trustworthy. |
+| Correction | Add `max(snapshot_at)` under the existing `latest_snapshot_at` alias to the independent executive recomputation. No extra Spark action, output schema change or transformation-version change was required. |
+| Regression | Two generated Spark cases assert the quality exception, one failed Ops check and an absent active head for malformed candidates. Existing passing-publication scenarios continue to exercise correct timestamps. |
+| Deployment implications | Quality source changes only. Existing retained releases are not rewritten or revalidated automatically. An approved code deployment must preserve the bound job and the closed provider gate. |
+| Rollback implications | Prefer correcting freshness evidence and restaging a new authorized generation. Never force-activate a failed candidate or overwrite historical generations to make the check pass. |
+| Final status | Corrected locally; both new regressions pass. Native Databricks publication remains BLOCKED. |
+
+### DS360-003 — Quickstart omitted existing deployment binding preflight — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact locations | `README.md:67–68`; `docs/DEPLOYMENT_GUIDE.md:40,53`. No notebook cell applies. |
+| Existing behavior | A new clone was instructed to deploy directly through the editor or CLI without first verifying the adopted job/state. A separate CI/CD runbook contained the required adoption checks. |
+| Evidence / root cause | The primary setup path and the detailed adoption runbook disagreed. A fresh identity or root has independent deployment state. This is a confirmed documentation omission, not evidence that a duplicate resource was actually created. |
+| Technical impact | Following only the quickstart could deploy from unbound state and create another resource. |
+| Business impact | Duplicate schedules or disconnected release ownership could undermine reliability and consume shared quota. |
+| Correction | Make owner identity, workspace root, `dev` summary binding to `1006176148395277`, preserved schedule and reviewed saved plan explicit prerequisites before any approved apply. |
+| Regression / verification | Manual complete documentation diff review; existing binding, plan, schedule and workflow contract tests remain unchanged and pass in the recorded validation. No artificial prose-matching test was added. |
+| Deployment implications | No configuration or resource-ID changes. Authenticated plan and binding readback remain blocked here. |
+| Rollback implications | Keep the preflight even when reverting an unrelated change; no data migration or workspace rollback is involved. |
+| Final status | Corrected in the primary setup paths; live binding remains BLOCKED. |
+
+### DS360-004 — Current documentation and presentation contradicted source — P3
+
+| Required field | Evidence |
+| --- | --- |
+| Exact locations | `docs/CELL_BY_CELL.md:11,73,123,172`; `docs/DEPLOYMENT_GUIDE.md:54,105–106`; `docs/TROUBLESHOOTING.md:23,30`; `README.md:47`; `docs/ARCHITECTURE.md:18–47`; `PRESENTATION.md:35–47,128–135`; `dashboards/jsl_source_explorer.json:729` (baseline; line 736 in the independent review). No notebook cell applies; these are explanation files/dashboard text. |
+| Existing behavior | Guide counted seven notebooks, described newest raw Bronze selection and Gold overwrite, implied unconditional VACUUM, excluded generation tables from maintenance, used stale test pins/counts, and suggested provider-backed demos during the hold. |
+| Evidence / root cause | Direct comparison with Git inventory, committed-poll resolution, append-only Gold writer, actual maintenance allowlist/gates, and pinned CI dependencies showed stale descriptions after earlier changes. Historical reports also lacked a prominent current-scope notice. Independent review found the source-dashboard status still labelled historical catalog readability as undated VERIFIED. |
+| Technical impact | Operators could misunderstand recovery, retention, physical object inventory and reproducible local setup. |
+| Business impact | Inaccurate interviews/demos and unsafe expectations about provider access or publication. |
+| Correction | Align current guides and Mermaid diagrams with eight notebooks/58 cells, immutable staging and atomic control, conditional maintenance, 18 current table definitions and actual dependency pins. Use a generated-data demo and label historical evidence explicitly, including the November 4, 2026 source-dashboard project observation that was not reverified here. |
+| Regression / verification | Complete documentation diff and local-link/format checks; source/table/job contracts independently checked. Historical claims were retained as dated records, not promoted to fresh verification. [Independent review](docs/audit/2026-12-14/independent_review.json) reran 19 focused cases; final dashboard contracts and artifact checks cover the wording follow-up. |
+| Deployment implications | Documentation only; no resource, schedule, table, pin or dependency change. |
+| Rollback implications | Revert individual prose changes if necessary while retaining accurate provider and binding prerequisites. |
+| Final status | Corrected; actual live object counts and visual rendering remain BLOCKED. |
+
+## Compatibility, security, performance and boundaries
+
+Current official [Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) describe serverless-only quota-limited operation, five concurrent job tasks per account, one pipeline of each supported type, one 2X-Small warehouse, and up to three Apps with time limits. This project defines one sequential seven-task job, no new warehouse, pipeline or App. The configured maximum is one active job run. The inactive `free` target is paused and defaults to a catalog rejected by the provider notebooks. These source properties do not prove spare quota or correct deployed bindings.
+
+The Free Edition documentation lists SCIM/SSO administration as unsupported. The authorization gate uses the current-user workspace SCIM `Me` identity endpoint. Account provisioning and current-user metadata are different operations; support for the latter is not established by a historical closed-gate run, which can return before identity lookup. Require an authorized identity-only native test and an official supported identity route before enabling a real grant. Keep identity verification strict; do not weaken or bypass the gate.
+
+The SQL denial uses the documented [`raise_error` function](https://docs.databricks.com/aws/en/sql/language-manual/functions/raise_error). Local Spark verifies generated transformation and query behavior; native Databricks serverless/Unity Catalog/Delta semantics remain a separate gate. Dashboard publisher credentials can change which identity supplies data access; [official sharing guidance](https://docs.databricks.com/aws/en/dashboards/share/share) is relevant to the still-blocked live review. No live credentials or sharing settings were changed.
+
+Full reachable-history Gitleaks and resolved-dependency checks are recorded in the validation evidence. A transient localhost TLS test key detected during a working-directory scan was generated inside `TemporaryDirectory` by `.github/test_databricks_cli_installer.py:55–63`, never tracked, and removed by test cleanup. No secret value was printed. Zero scanner findings is limited to scanned revisions and advisory data; it is not a guarantee about inaccessible workspace secrets or unreachable Git objects.
+
+Performance review found intentionally bounded driver collections, selective downstream rebuilds, no prohibited caching/classic Spark APIs, no continuously running compute and metadata-gated compaction. Full snapshot polling and exact quality comparisons still perform repeated scans. No native plans, execution timings or quota data were available to justify speculative join, partition or maintenance changes. The added freshness aggregate shares the existing aggregate action. Historical timing records are not current measurements.
+
+## Suspicions, optional improvements and blockers
+
+| Classification | Item and resolution |
+| --- | --- |
+| BLOCKED | Current job ID, midnight schedule, task graph, deployed file digests, bindings, privileges, dashboard state and resource use: Databricks connector disabled by administrator; CLI cannot configure default credentials. Restore approved read-only access and gather metadata before deployment approval. |
+| BLOCKED | Native publication/concurrency/time-travel acceptance: reuse `synthetic/native_acceptance.py` in a fresh authorized synthetic namespace; record exact commit, module digests, actual runtime, Delta versions and failure report. Local mocks and Delta-RS do not satisfy this. |
+| BLOCKED | Provider processing, reader access, copying/retention and live dashboards: no reviewed grant configured. Do not access provider records to test authorization. |
+| BLOCKED | Full GitHub protection/environment details: branch reported protected, but protection-detail API returned 403. No policy change was attempted. |
+| KNOWN LIMIT | Manual competing writers and provider cross-source consistency are not protected by a global lock or upstream transaction. Existing job concurrency and pinned release control do not establish those guarantees. |
+| OPTIONAL | Saved-plan guard permits additional nonprotected resources by design and tests this behavior. No current manifest creates such resources; exact future resource admission is optional hardening, not a confirmed defect in this release. |
+| OPTIONAL | Measured native query/state/storage tuning and stronger provider snapshot semantics require authorized runtime evidence. No new services, models or frameworks were introduced. |
+
+See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md) for the requirement matrix, [DEPLOYMENT_SAFETY_CHECKLIST.md](DEPLOYMENT_SAFETY_CHECKLIST.md) for prerequisites, and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md) for non-destructive recovery. Independent review evidence is recorded separately from this primary review; completion never implies clinical validity or zero defects.

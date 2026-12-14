@@ -18,7 +18,7 @@
 ## 2. Source-only tests first
 After authorization, open `src/00_source_preflight.py`, set `marketplace_use_authorized=true`, and run all cells on permitted serverless compute. Source tables must exist, columns match, and counts be nonzero. If not: stop, check Unity Catalog permissions/catalog name/license.
 
-Run `sql/read_only_source_validation.sql` in SQL editor only to compare rough counts. The source is static/reference data and row counts can change when provider publishes updates. Do not interpret counts as reports of harm.
+The query examples in `sql/read_only_source_validation.sql` are deliberately disabled. Their original definitions remain in comments; a reviewed grant, explicit operator approval, and a reviewed query change are required before any source count query can run. The source is static/reference data and row counts can change when provider publishes updates. Do not interpret counts as reports of harm.
 
 ## 3. Manual execution (minimal infrastructure)
 After verifying copying is permitted, run **one at a time**:
@@ -26,7 +26,7 @@ After verifying copying is permitted, run **one at a time**:
 2. `02_silver_standardize.py` → create `workspace.drugsafety360_silver`.
 3. `03_gold_analytics.py` → create `workspace.drugsafety360_gold`.
 4. `04_quality_gate.py` → append quality logs, fail on structural check violations.
-5. `05_maintenance.py` → check the Monday window and Delta file sizes before compaction, then vacuum obsolete files.
+5. `05_maintenance.py` → check the Monday window and Delta file sizes before compaction. VACUUM remains disabled unless separately approved consumer-retention evidence enables its widget.
 
 Check `target_catalog` widget is `workspace`. Never set it to the provider's read-only Marketplace catalog.
 
@@ -37,7 +37,7 @@ Check `target_catalog` widget is `workspace`. Never set it to the provider's rea
 1. In Workspace, navigate to your `DrugSafety360` **Git folder** on `main`.
 2. Since `databricks.yml` is at the repository root, Databricks can recognize it as a Declarative Automation Bundle. Choose **Open in editor** for the bundle/Git folder.
 3. Open the **Deployments** pane; under Targets select **dev**.
-4. Click **Deploy**, inspect the validation and proposed resource changes, and confirm **Deploy**.
+4. Before selecting **Deploy**, verify the existing owner identity, workspace root and `dev` binding with `databricks bundle summary -t dev`: `drugsafety360_refresh` must be job `1006176148395277`. Review `databricks bundle plan -t dev`; it must preserve that resource and midnight America/Chicago schedule. Stop on a missing binding and use the [adoption runbook](DATABRICKS_CI_CD.md#verify-the-existing-drugsafety360-deployment). Apply only after separate deployment approval.
 5. Under **Bundle resources**, find the `drugsafety360_refresh` Job and click **Run** / the play control.
 6. Verify the authorization check and branch first. After a documented grant and operator approval, monitor Bronze → Silver → Gold → Quality → Maintenance and verify the published evidence.
 
@@ -50,27 +50,26 @@ Databricks official guide: https://docs.databricks.com/aws/en/dev-tools/bundles/
 From a **local clone** of the repository (not the Databricks browser SQL editor):
 - `databricks auth describe` — verify workspace and identity, never share tokens.
 - `databricks bundle validate -t dev` — validate configuration against the target workspace.
-- `databricks bundle deploy -t dev` — deploy code and Job.
-- `databricks bundle run drugsafety360_refresh -t dev` — run five dependent tasks.
+- `databricks bundle summary -t dev` — verify the existing job binding before any deployment.
+- `databricks bundle plan -t dev` — review the existing resource update and schedule. Apply a validated saved plan through the guarded workflow only after separate deployment approval.
+- `databricks bundle run drugsafety360_refresh -t dev` — after separate execution approval, run the seven-task authorization/condition/five-processing graph. A closed provider gate skips all five processing tasks.
 
 Deploy to the adopted `dev` job to preserve its identity and its midnight America/Chicago schedule. The alternate `free` target stays inactive. Verify the scheduled authorization check in Runs. With the grant absent, the five processing tasks should be skipped. See [bundle adoption and releases](DATABRICKS_CI_CD.md).
 
-## 5. Verify real tables; do not trust only the UI
-In Databricks SQL, run:
+## 5. Verify table metadata and authorized data separately
+These metadata-only statements inspect the project inventory without reading source records:
 ```sql
 SHOW SCHEMAS IN workspace;
 SHOW TABLES IN workspace.drugsafety360_bronze;
 SHOW TABLES IN workspace.drugsafety360_silver;
 SHOW TABLES IN workspace.drugsafety360_gold;
 SHOW TABLES IN workspace.drugsafety360_ops;
-SELECT * FROM workspace.drugsafety360_gold.executive_metrics;
-SELECT * FROM workspace.drugsafety360_ops.quality_check_log ORDER BY run_at DESC LIMIT 30;
 ```
 
-Re-run Bronze on unchanged data and confirm the poll log says `changed=false` and that Bronze snapshot count is unchanged. (Verified live 2026-11-05: 6 ingestion-log rows, 3 `changed=false`, exactly one snapshot per Bronze table.) Verify accepted + quarantined ADR rows reconcile with the **latest completed ingestion poll's committed ADR snapshot ID**, not an unlogged newer Bronze snapshot; source contents may change.
+After the provider grant and explicit operator approval, use the retained validation examples through a reviewed query change. Re-run Bronze on unchanged data and confirm the poll log says `changed=false` and that Bronze snapshot count is unchanged. (Verified live 2026-11-05: 6 ingestion-log rows, 3 `changed=false`, exactly one snapshot per Bronze table.) Verify accepted + quarantined ADR rows reconcile with the **latest completed ingestion poll's committed ADR snapshot ID**, not an unlogged newer Bronze snapshot; source contents may change.
 
 ## 6. Dashboard
-The connected workspace has one John Snow dashboard, the unpublished Gold Explorer draft. The seven datasets in `dashboards/gold_explorer.lvdash.json` query the seven `workspace.drugsafety360_gold` marts. Use the existing draft and check the dataset queries and visuals with the intended viewer's SQL warehouse access. [Gold Explorer draft](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3e1d8ee14bbb157e3c80cb0634b)
+Historical project records identify an unpublished Gold Explorer draft. Current dashboard inventory, publication state and sharing were not accessible in this audit; the separate synthetic draft is described in its own runbook. The repository template retains seven legacy Gold queries in comments and deliberately fails before any data lookup. This source correction does not alter the existing draft. Before any live query or draft update, verify the provider grant, explicit operator approval, intended viewers and warehouse permissions. Keep the draft unpublished. [Gold Explorer draft](https://dbc-11dcf304-ed66.cloud.databricks.com/sql/dashboardsv3/01f1f3e1d8ee14bbb157e3c80cb0634b)
 
 The Git folder provides the Gold draft. Bundle file sync excludes the dashboard definitions.
 
@@ -87,7 +86,7 @@ CI checks Python syntax and configuration, and exercises notebook transformation
 
 ## 9. Optional Source Explorer reference
 
-The source explorer is preserved as `dashboards/jsl_source_explorer.json`. It queries the three provider tables directly. The plain JSON filename preserves the definition without registering another Workspace dashboard on Git pull.
+The source explorer is preserved as `dashboards/jsl_source_explorer.json`. Its commented examples retain the three direct provider queries, while every executable dataset is disabled. The plain JSON filename preserves the definition without registering another Workspace dashboard on Git pull.
 
 Before using the reference to recreate a preview, confirm the Marketplace terms, intended viewers' access to the source, and the dashboard's SQL warehouse permissions. Validate each chart and its interpretation before considering publication.
 
@@ -101,12 +100,14 @@ typed generation tables and validates all seven marts before activating a
 release. Existing dashboard queries continue reading their current legacy
 tables at this point. Validate a pinned release with
 [`sql/read_pinned_gold_release.sql`](../sql/read_pinned_gold_release.sql) and
-record the selected release ID before moving any consumer. The legacy
-maintenance task leaves the new generation tables untouched pending a
-provider-aligned retention policy.
+record the selected release ID before moving any consumer. These SQL templates remain disabled until a separately reviewed authorized query change. The maintenance inventory addresses the seven physical generation tables,
+alongside three Bronze and four Silver tables. OPTIMIZE requires provider
+authorization; VACUUM also requires separately approved consumer-retention
+evidence. Legacy unversioned marts and all Ops/control tables stay outside
+that inventory.
 
-Use [`sql/post_deployment_validation.sql`](../sql/post_deployment_validation.sql)
-to audit the authorized run. The legacy baseline query is optional and labeled
+The retained examples in [`sql/post_deployment_validation.sql`](../sql/post_deployment_validation.sql)
+describe checks for an authorized run. Their data statements are disabled by default. The legacy baseline query is optional and labeled
 separately. For versioned Gold, pass the selected publication ID as
 `:publication_id`. The query reports all seven marts using the latest quality
 checks for the receipt's own Bronze poll at the time of publication. Missing,

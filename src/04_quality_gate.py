@@ -287,7 +287,8 @@ if metric_count == 1:
         F.countDistinct("meddra_pt_code").alias("distinct_meddra_pt_codes"),
         F.sum(F.when(F.col("is_class_warning") == True, 1).otherwise(0)).alias("class_warning_rows"),
         F.sum(F.when(F.col("is_clinical_trial_source") == True, 1).otherwise(0)).alias("clinical_trial_tagged_rows"),
-        F.sum(F.when(F.col("is_post_marketing_source") == True, 1).otherwise(0)).alias("postmarketing_tagged_rows")
+        F.sum(F.when(F.col("is_post_marketing_source") == True, 1).otherwise(0)).alias("postmarketing_tagged_rows"),
+        F.max("snapshot_at").alias("latest_snapshot_at")
     )
     stored_exec = metrics.select(*recomputed_exec.columns).first()
     computed_exec = recomputed_exec.first()

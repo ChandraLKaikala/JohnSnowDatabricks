@@ -1,0 +1,27 @@
+# DrugSafety360 rollback and recovery plan — December 14, 2026
+
+Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Initial correction commit: `45ed97cb262ff532f1fae04e56187812838fb103`. No live deployment or data migration occurred, so the present rollback is a repository review decision only.
+
+## Per-change recovery
+
+| Change | Safe response | What to preserve / verification |
+| --- | --- | --- |
+| DS360-001 disabled SQL/dashboard templates | Prefer a forward fix if a typed field or visual contract needs correction. Keep data queries disabled while the grant is absent. Original SQL remains in the clearly marked comment block. | Do not restore the pre-audit executable query defaults or modify live sharing to bypass the hold. Run default-denial, retained query, widget and generated-view tests. Existing live/pinned dashboard definitions are unchanged by this branch. |
+| DS360-002 executive freshness check | Diagnose the candidate timestamp and the Silver `snapshot_at` source. Correct the defect and restage a new authorized generation through the normal plan and gate. | Preserve prior active release, history and failed quality evidence. A wrong timestamp must not be force-published. Do not overwrite old generations or fabricate check results. |
+| DS360-003 deployment prerequisites | Retain owner/root/binding and schedule preflight while fixing any documentation ambiguity. | No resource, deployment-state or data rollback is needed; the adopted `dev` job remains `1006176148395277`. |
+| DS360-004 prose/diagrams | Revert individual inaccurate prose changes on the review branch, with source evidence. | Keep correct current notebook/table counts, provider hold, physical maintenance scope and historical-evidence qualification. |
+
+## If the code is deployed after a separate approval
+
+1. Capture the approved Git SHA, bundle state/root, actual deployed module digests, job identity and last known good release receipt before an apply. Reverting Git does not roll back Delta state.
+2. If a quality check exposes invalid candidate data, leave the validated active pointer and existing readers on the prior release. Preserve orphan candidates and failure logs for diagnosis. Do not rerun only the activation statement.
+3. Choose a forward source correction first. If code rollback is necessary, construct a reviewed branch containing the specific affected source rollback while retaining the provider-denial templates and existing authorization controls. Do not apply an unrestricted whole-commit rollback that reopens DS360-001.
+4. Validate the exact rollback revision locally and in the required CI environment. Obtain a fresh authenticated saved plan against the existing bound `dev` target and owner root. The plan must preserve all IDs, tasks, midnight schedule, provider flag and single-writer settings.
+5. Obtain separate deployment approval, apply through the guarded workflow, and read back deployed source, ID and schedule. Do not create another job, rebind to another root, change live permissions or start provider processing as part of rollback.
+6. If a previously authorized consumer cutover must move back, select an already retained and independently verified release ID for every mart. Any live consumer repin or data-state change needs its own approval and evidence. The existing synthetic rollback helper is for synthetic data only; do not repurpose its namespace guard.
+
+## Data and retention safeguards
+
+There is no required schema migration, data restore, checkpoint migration, or retention change for this correction. Never run `DROP`, delete retained generation rows, reset checkpoints, reduce retention, or vacuum history to make a test or recovery pass. The seven-day physical-file setting is not a license-retention policy and cannot by itself establish pinned-reader safety. Keep maintenance retention disabled until all historical consumers, rollback windows and provider terms have been reviewed.
+
+Native Delta rollback, concurrent publication and lost-acknowledgement behavior for this revision are **BLOCKED** pending the existing generated-only native acceptance matrix. Local Spark substitutes table storage and publication effects; local Delta-RS acceptance covers generic installation/recovery, not the project publisher's Databricks SQL. Preserve that distinction when approving recovery.
