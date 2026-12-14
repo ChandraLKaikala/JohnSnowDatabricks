@@ -18,9 +18,9 @@
     "reviewed_baseline_cells": 58,
     "coverage_percent": 100,
     "method": "Complete text read, not enumeration-only; no tracked binary assets",
-    "final_files_accounted_for": 104,
+    "final_files_accounted_for": 105,
     "new_regression_files": 2,
-    "new_audit_artifacts": 8
+    "new_audit_artifacts": 9
   },
   "environment": {
     "python": "3.12.16",
@@ -313,15 +313,46 @@
       "skipped": 0,
       "passing_subtests": 0,
       "stdout_sha256": "8b6c3b6e6373d85268bd1a6f769d5b18ac676e8077c76320a6468b59127bb5de"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_authorization_entrypoints.py tests/test_dashboard_contract.py tests/test_post_deployment_validation.py tests/test_spark_pipeline.py::test_quality_rejects_wrong_executive_snapshot_freshness tests/test_spark_pipeline.py::test_quality_gate_passes_on_a_healthy_poll --basetemp=/workspace/scratch/643f3d67d927/drug-independent-pytest --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/INDEPENDENT_DRUGSAFETY_TESTS.xml",
+      "exit_code": 0,
+      "execution_scope": "independent reviewer; local generated Spark/no-provider SQL and in-memory Delta adapter",
+      "reviewed_commit": "64121a6a8be0cf064a33ae0e4887a10dfeacb55f",
+      "primary_cases": 19,
+      "passed": 19,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "duration_seconds": 82.59,
+      "junit_sha256": "9e7df3ec0a30244f2b70cbacd15a35d8b3fd1343f5dcd513b8563301be537005",
+      "stdout_sha256": "796bf399ef5ae656ec6664d09d81b0ec2b8dd3ce008c4cca1ed00672e5465e25",
+      "receipt": "docs/audit/2026-12-14/independent_review.json"
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_dashboard_contract.py -q --junitxml=.git/audit-evidence/final_dashboard_contracts.xml",
+      "exit_code": 0,
+      "execution_scope": "final historical-label/report follow-up; existing dashboard contracts",
+      "primary_cases": 6,
+      "passed": 6,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "duration_seconds": 0.02,
+      "junit_sha256": "5e2a5b0a40c01c30835f8594cb892d4e7d02260f93766183325fb06af0a0e5ef",
+      "followup_query_semantics_changed": false
     }
   ],
   "aggregate_all_recorded_invocations": {
-    "primary_cases": 829,
-    "passed": 803,
+    "primary_cases": 854,
+    "passed": 828,
     "failed": 15,
     "errors": 11,
     "skipped": 0,
-    "passing_subtests": 253
+    "passing_subtests": 253,
+    "scope": "Original829 invocations plus independent19 and dashboard follow-up6; distinct final case inventory remains370"
   },
   "distinct_final_results": {
     "primary_cases": 370,
@@ -586,7 +617,10 @@
   },
   "independent_review": {
     "root_source_diff_review": "completed; no confirmed implementation defect; requested historical/source qualification applied",
-    "full_reviewer_rotation": "pending; consolidated report supplies final evidence"
+    "full_reviewer_rotation": "PASS for corrected implementation/context and protected invariants; 19 focused local generated-data tests passed; no introduced executable defect",
+    "receipt": "docs/audit/2026-12-14/independent_review.json",
+    "reviewed_local_commit": "64121a6a8be0cf064a33ae0e4887a10dfeacb55f",
+    "documentation_followup": "Undated source-dashboard VERIFIED label replaced with November 4, 2026 historical project observation, not reverified in this audit; folded into DS360-004."
   },
   "safety": {
     "provider_data_accessed": false,
@@ -605,6 +639,32 @@
       "yaml": 3,
       "shell": 3,
       "local_links": 72,
+      "errors": 0
+    },
+    "errors": [],
+    "limits": "Local path targets only; protected workspace URLs not opened; no native SQL parser/engine acceptance"
+  },
+  "ci_evidence": {
+    "pull_request": 130,
+    "pull_request_url": "https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/130",
+    "run_id": 49255582520,
+    "run_url": "https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49255582520",
+    "head_sha": "9a87e4336191213d3a82f66a0b0959449640fabb",
+    "content_equivalent_local_commit": "64121a6a8be0cf064a33ae0e4887a10dfeacb55f",
+    "conclusion": "success",
+    "deployment": "gated off",
+    "later_report_label_followup_ci": "PENDING",
+    "native_runtime_proof": false
+  },
+  "static_validation_followup": {
+    "command_description": "Parse/compile every tracked Python file with ast.parse and compile; strict JSON duplicate-key/finite constants; YAML BaseLoader; bash -n for every shell script; resolve local Markdown targets; include new independent receipt",
+    "exit_code": 0,
+    "counts": {
+      "python": 55,
+      "json": 6,
+      "yaml": 3,
+      "shell": 3,
+      "local_links": 75,
       "errors": 0
     },
     "errors": [],

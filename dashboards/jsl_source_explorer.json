@@ -733,7 +733,7 @@
               "lines": [
                 "## Deployment and data-governance status\n",
                 "\n",
-                "**VERIFIED:** Installed catalog `john_snow_labs_adverse_drug_and_product_reaction`, schema `drug_and_product_reaction`, and three readable source tables.\n",
+                "**HISTORICAL PROJECT OBSERVATION (2026-11-04; not reverified in this audit):** The project recorded installed catalog `john_snow_labs_adverse_drug_and_product_reaction`, schema `drug_and_product_reaction`, and three readable source tables.\n",
                 "\n",
                 "**HISTORICAL: DEPLOYED (2026-11-05):** `drugsafety360_bronze`, `drugsafety360_silver`, `drugsafety360_gold` and `drugsafety360_ops` schemas exist with 16 Delta tables; the paused serverless job `drugsafety360_refresh` (job_id 121764449857357) ran Bronze \u2192 Silver \u2192 Gold \u2192 Quality successfully with 24/24 quality checks passed and an idempotent unchanged-source re-run (`changed=false` for all three sources).\n",
                 "\n",

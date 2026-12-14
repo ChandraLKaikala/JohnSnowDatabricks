@@ -44,7 +44,7 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 | Current shared quota, overlapping execution durations and costs | BLOCKED | Config schedules known; live usage/duration/current quota unavailable. |
 | Verified performance optimization | NOT APPLICABLE | No new speculative optimization; freshness comparison shares an existing action. Native measurement blocked. |
 | Maintenance safety, full physical inventory and retention gate | PASS | Exact 14-table metadata-first inventory and generated invalid/changed-identity checks. No live OPTIMIZE/VACUUM run. |
-| Current CLI/API/Free Edition source compatibility | PASS | Official platform guidance, serverless contracts, composed CLI1.30.0 schema check. Actual runtime capability remains separate. |
+| Official platform contract review and offline bundle schema | PASS | Official platform guidance, serverless contracts, composed CLI1.30.0 schema check. Actual runtime capability remains separate. |
 | Existing ID, midnight schedule, bindings and deployed source | BLOCKED | Source guard/historical evidence agree; fresh live readback unavailable. |
 | Alternate free target remains inactive | PASS | Source paused/rejected catalog preserved; no alternate deployment performed. |
 | CI triggers, action pins, read-only permissions and release guards | PASS | Complete workflow/helper review and local workflow/plan tests. |
@@ -52,8 +52,10 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 | Authenticated bundle validation and saved deployment plan | BLOCKED | CLI1.30.0 exits1 for unavailable default credentials; offline schema success does not meet this gate. |
 | Corrections have root-cause evidence and regression coverage | PASS | Four findings; DS360-001/002 reproduced before fix; operational/prose diffs source-reviewed. |
 | Documentation, diagrams, counts, setup/demo/rollback accuracy | PASS | DS360-003/004 updates and current/historical distinction; link/diff validation recorded. |
-| Independent second-pass review | NOT TESTED | Primary report prepared for separate reviewer; update this row only after recorded reviewer evidence. |
+| Independent second-pass review | PASS | Separate Retail reviewer inspected correction/context and protected invariants at `64121a6a8be0cf064a33ae0e4887a10dfeacb55f`; 19 focused generated-data cases passed. One historical dashboard label was corrected under DS360-004. [Receipt](docs/audit/2026-12-14/independent_review.json). Native limits remain. |
 | Remote review branch | PASS | Root published content-equivalent correction `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; same Git tree as locally tested correction. |
+| Initial review-branch CI at recorded head | PASS | [Run 49255582520](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49255582520) succeeded for `9a87e4336191213d3a82f66a0b0959449640fabb` on [PR 130](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/130); later report/label follow-up CI remains pending. No deployment was run. |
+| Later report/label follow-up CI | NOT TESTED | Check the final remote head separately; success at the earlier report commit does not certify this follow-up. |
 | Default-branch merge and live deployment | NOT TESTED | No merge/deploy authorization assumed; final PR and report-commit references are recorded by the consolidated audit. |
 | Native production/clinical readiness | BLOCKED | Missing runtime/access/provider evidence; synthetic analytics cannot establish clinical validity. |
 
