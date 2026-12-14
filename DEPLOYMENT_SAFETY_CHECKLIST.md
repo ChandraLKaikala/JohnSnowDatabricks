@@ -24,7 +24,7 @@
 
 ## Required gates before an approved release
 
-- [ ] Restore authorized workspace access. Current connector reports administrator disablement and CLI validation cannot configure default credentials. Do not use another project's credentials or bypass the block.
+- [ ] Restore authorized workspace access. The plugin directory reports administrator disablement and CLI validation cannot configure default credentials. An advertised dashboard-list call returned one CareFlow metadata summary despite that directory state; further live reads are paused for administrator clarification. No provider data was queried. Do not use another project's credentials or bypass the block.
 - [ ] Record exact reviewed Git SHA and deployed notebook/module SHA-256 digests. Check the correction diff and the required CI result for that SHA.
 - [ ] Use existing owner identity; read `bundle summary -t dev` and verify the existing bound job ID and root. If unbound, stop; establish ownership and follow the adoption runbook only with separate binding approval.
 - [ ] Obtain an authenticated saved plan for `dev`. Confirm in-place update, no creation/replacement/deletion of existing protected assets, exact seven-task graph, resource IDs, schedule, parameters and single-writer settings. No active alternate target.
@@ -44,3 +44,9 @@ The Free Edition documentation lists SCIM/SSO administration as unsupported. The
 The quality change adds a comparison and does not change stored columns or transformation fingerprints. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
 
 Offline CLI 1.30.0 JSON-schema validation of composed `dev` and `free` targets passed. Authenticated `bundle validate -t dev -o json` exited 1 for missing credentials; no deployment plan or live binding readback was obtained. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).
+
+## Concrete native acceptance scope awaiting authorization
+
+Reuse `synthetic/native_acceptance.py::run_native_acceptance`; do not rebuild it. The current source creates three fresh `workspace.drugsafety360_synthetic_acceptance_<uuid>` schemas, each with `source_generations` and `publication_state`, and exercises nine named cases. It reads generated fixtures only, intentionally damages two disposable candidates, retains all evidence and performs no cleanup, production write or dashboard publication. This scope needs explicit resource-creation/execution approval and an authorized runtime before it is run.
+
+Before execution, record the selected full Git SHA and verify the three harness/module digests against that checkout. Record actual Python, Spark and Databricks runtime versions, actual job/notebook reference and the resulting Delta version evidence. The stale-writer fixture controls commit interleaving; it is not a simultaneous load test. Existing provider authorization remains closed throughout. Current-main CI passed and its deployment job was skipped; no authenticated saved deployment plan is available.

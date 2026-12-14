@@ -54,9 +54,9 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 | Documentation, diagrams, counts, setup/demo/rollback accuracy | PASS | DS360-003/004 updates and current/historical distinction; link/diff validation recorded. |
 | Independent second-pass review | PASS | Separate Retail reviewer inspected correction/context and protected invariants at `64121a6a8be0cf064a33ae0e4887a10dfeacb55f`; 19 focused generated-data cases passed. One historical dashboard label was corrected under DS360-004. [Receipt](docs/audit/2026-12-14/independent_review.json). Native limits remain. |
 | Remote review branch | PASS | Root published content-equivalent correction `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; same Git tree as locally tested correction. |
-| Initial review-branch CI at recorded head | PASS | [Run 49255582520](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49255582520) succeeded for `9a87e4336191213d3a82f66a0b0959449640fabb` on [PR 130](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/130); later report/label follow-up CI remains pending. No deployment was run. |
-| Later report/label follow-up CI | NOT TESTED | Check the final remote head separately; success at the earlier report commit does not certify this follow-up. |
-| Default-branch merge and live deployment | NOT TESTED | No merge/deploy authorization assumed; final PR and report-commit references are recorded by the consolidated audit. |
+| Initial review-branch CI at recorded head | PASS | [Run 49255582520](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49255582520) succeeded for `9a87e4336191213d3a82f66a0b0959449640fabb` on [PR 130](https://github.com/ChandraLKaikala/JohnSnowDatabricks/pull/130); final report/label head passed run 49258611573. No deployment was run. |
+| Final audit head and merged-main CI | PASS | Head `9c69bd8693de63865d7dad2623f7ecd70b112235` passed run 49258611573; merged main `7ebc23e2d78f710a692347b6fe6723cc3c7affac` passed run 49260744607, with deployment skipped. |
+| Owner merge and observed deployment outcome | PASS | GitHub records owner-account merge of PR130 at 10:03:05 UTC. The audit agents did not merge. The observed push workflow skipped deployment; arbitrary external workspace actions are not inferred. |
 | Native production/clinical readiness | BLOCKED | Missing runtime/access/provider evidence; synthetic analytics cannot establish clinical validity. |
 
 ## Required owner actions
@@ -64,3 +64,7 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 Restore approved read-only Databricks access to confirm current IDs, schedule, bindings, deployed source and permissions. Obtain the applicable provider grant before enabling any licensed-data operation. Authorize an isolated generated-data native acceptance run if a runtime becomes available. Review the exact changes and CI result, then separately approve a concrete saved deployment plan or any live dashboard/access change. Preserve the inactive target, existing schedule, historical tables, checkpoints and dashboard generations throughout.
 
 Acceptance remains conditional on these blockers; no zero-defect or production-ready guarantee is made. [FULL_REPOSITORY_AUDIT.md](FULL_REPOSITORY_AUDIT.md) contains finding details, [VALIDATION_REPORT.md](VALIDATION_REPORT.md) contains execution evidence, and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md) describes recovery.
+
+## Remaining-work verification — December 14, 2026
+
+The four original findings are FIXED AND VERIFIED within repository/generated-test scope at main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`. Native Delta acceptance, current executing identity, live permissions and authenticated deployment planning remain BLOCKED. The evidence-only branch `audit/2026-12-14-drugsafety-acceptance` preserves all executable files and its final commit/CI status is recorded by the consolidated completion report. The audit agents did not perform the owner-account merge.

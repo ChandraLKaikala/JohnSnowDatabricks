@@ -225,7 +225,7 @@ existing `.github/test_delta_release_acceptance.py` checks local Delta storage
 with generic fixture tables; it does not execute this publisher's SQL or
 prove Databricks runtime acceptance.
 
-Choose the exact Git commit to validate, open a notebook from that checkout,
+After explicit approval to create and execute isolated synthetic resources, choose the exact Git commit to validate, open a notebook from that checkout,
 and run the following with the selected Databricks runtime. Replace both
 placeholders with the actual 40-character lowercase Git SHA and the actual
 job-run or notebook/runtime reference. Confirm the loaded-module hashes in
@@ -272,3 +272,9 @@ not execute `DROP`, `DELETE`, `VACUUM`, or dashboard publication. Any later
 cleanup is a separate reviewed action. No live execution of this new matrix
 is claimed by the code change; successful local tests validate its guards
 and generated transformations only. The Marketplace authorization gate remains in force independently of this synthetic work.
+
+### December 14 acceptance checkpoint
+
+The reviewed harness contains nine cases and creates three independent schemas with two Delta tables each. Record actual Python/Spark/Databricks runtime versions alongside `runtime_reference`; a job URL alone does not identify package versions. Verify hashes of `native_acceptance.py`, `delta_publication.py` and `publication.py` against the chosen Git checkout before execution. The report embeds the latter two module hashes and the healthy namespace's exact final Delta versions. Preserve the complete report and failure evidence; additional damaged-namespace history can be inspected only under the same approved synthetic scope.
+
+Current-main GitHub run 49260744607 passed generated/local Spark checks and skipped deployment. It does not satisfy these nine native cases. No native Databricks execution or permission change was performed by the audit agents.

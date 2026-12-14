@@ -669,5 +669,50 @@
     },
     "errors": [],
     "limits": "Local path targets only; protected workspace URLs not opened; no native SQL parser/engine acceptance"
+  },
+  "remaining_work_verification": {
+    "main_commit": "7ebc23e2d78f710a692347b6fe6723cc3c7affac",
+    "main_tree": "ae93572f97e2e3a30ad2f2577c0f5cefef9dbe9d",
+    "owner_merged_pr": 130,
+    "owner_merge_time_utc": "2026-12-14T10:03:05Z",
+    "source_identical_to_reviewed_tree": true,
+    "review_branch": "audit/2026-12-14-drugsafety-acceptance",
+    "current_main_ci": {
+      "run_id": 49260744607,
+      "validation_job": 151553798937,
+      "conclusion": "success",
+      "source_generated_cases": 221,
+      "local_spark_cases": 75,
+      "helper_cases": 70,
+      "delta_rs_cases": 4,
+      "deployment_job": 151559948291,
+      "deployment_conclusion": "skipped"
+    },
+    "native": {
+      "status": "BLOCKED_AUTHORIZATION_AND_RUNTIME",
+      "executed": false,
+      "planned_generated_cases": 9,
+      "fresh_schema_count": 3,
+      "tables_per_schema": 2,
+      "provider_reads": 0,
+      "cleanup": false,
+      "runtime_version": null,
+      "delta_versions": null,
+      "files": [
+        {
+          "path": "synthetic/native_acceptance.py",
+          "sha256": "812e16dbbed1153a7a728001d57de62eeb14446698d2b8002e58a22144ceac1e"
+        },
+        {
+          "path": "synthetic/delta_publication.py",
+          "sha256": "31ef9578163a9febc439d7cb25ed5119c511cde14e6de394bfdce885eddd1710"
+        },
+        {
+          "path": "synthetic/publication.py",
+          "sha256": "96ca9545570bce3a6504c8300fa1c75b5b3d60a7866fccfab35fc435401ed93e"
+        }
+      ]
+    },
+    "access_discrepancy": "Plugin directory DISABLED_BY_ADMIN; one advertised CareFlow dashboard metadata read succeeded. Further live reads paused pending administrator confirmation. No data queries/provider access."
   }
 }

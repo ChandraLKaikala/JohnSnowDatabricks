@@ -25,3 +25,7 @@ Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Initial correction commit:
 There is no required schema migration, data restore, checkpoint migration, or retention change for this correction. Never run `DROP`, delete retained generation rows, reset checkpoints, reduce retention, or vacuum history to make a test or recovery pass. The seven-day physical-file setting is not a license-retention policy and cannot by itself establish pinned-reader safety. Keep maintenance retention disabled until all historical consumers, rollback windows and provider terms have been reviewed.
 
 Native Delta rollback, concurrent publication and lost-acknowledgement behavior for this revision are **BLOCKED** pending the existing generated-only native acceptance matrix. Local Spark substitutes table storage and publication effects; local Delta-RS acceptance covers generic installation/recovery, not the project publisher's Databricks SQL. Preserve that distinction when approving recovery.
+
+## Acceptance-evidence follow-up
+
+The follow-up after owner merge `7ebc23e2d78f710a692347b6fe6723cc3c7affac` changes reports, coverage metadata and native-run instructions only. It requires no runtime rollback or historical conversion. If its prose/evidence is wrong, correct it on a review branch while retaining historical observations. Do not revert the previously merged provider-denial or freshness corrections as part of a documentation rollback.
