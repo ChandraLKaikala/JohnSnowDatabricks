@@ -2,6 +2,15 @@
 
 Historical and cumulative evidence below must be read with its stated revision/date. See [the December 14 audit](../FULL_REPOSITORY_AUDIT.md) for independently reviewed source, fresh local tests, and current verification blockers. Prior live claims were not revalidated by this offline audit.
 
+The [current D-row reconciliation](audit/2026-12-14/issue-requirements.json)
+accounts for all 47 DrugSafety requirements in Careflow360 issue 112, with exact
+source/test references and separate native or approval blockers. Requirement
+rows are not defect counts. D34's read-only diagnostic and D50's tracked filter
+controls are present in current source despite historical closed-PR labels in
+the tracker; neither implies a live repair or dashboard update. This pass also
+corrected malformed typed change-detail acceptance under D60 and mismatched
+native request/result evidence. Existing historical evidence below is retained.
+
 ## Provider authorization
 
 | IDs | Evidence and remaining work |

@@ -10,8 +10,11 @@ Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Correction commit: `45ed97
 | DS360-004, P3 | Current guides drifted after publication/maintenance changes. | Correct notebook count, Bronze manifest selection, immutable Gold writes, maintenance gates/physical inventory, local pins, table counts and generated demo. Date historical evidence, including the source-dashboard installed-catalog observation found during independent review. | Git/source reconciliation, independent 19-case rerun, final dashboard contracts, complete text diff and local-link checks. |
 | DS360-005, P1 | Header/JSON parsers silently selected among duplicate workspace/principal identities. | Reject repeated workspace headers and duplicate JSON object keys; valid unambiguous responses retain their existing behavior. | Four previously authorized ambiguous generated responses now deny; one valid nested response and existing grant/entry-point cases pass. No live exploit or provider access is inferred. |
 | DS360-006, P2 | Module-file IO occurred before the native acceptance report/failure handler existed. | Read source-file digests inside the existing first case before any SQL; retain completed digests and a structured failure with its chained cause. | First-module permission failure and second-module missing-file failure retain JSON-safe evidence with zero schemas/SQL calls. All nine native case names remain unchanged. |
+| DS360-007, P2 | Task environment key matched but referenced runtime/dependency specification was ignored. | Compare complete unique declarations/references in saved-plan and readback guards; retain implicit environment support. | 36 release-helper cases pass; no actual Drug runtime drift claimed. |
+| DS360-008, P2 | Offline request/result comparison omitted source/scope/provider and preexecution-state bindings. | Validate fixed result scope and require a matching reserved request with zero execution evidence. | 17 baseline failures become passing negative regressions; all 59 wrapper cases pass. |
+| DS360-009, P2 | Typed change details were accepted based only on outer list type. | Reject malformed typed rows/counts during manifest reading before publication writes; preserve valid empty/legacy behavior. | 10 baseline failures and valid control; corrected generated probes and affected publication/rollback cases pass. |
 
-The functional change in the quality notebook is one additional aggregate expression. No data schema, mart grain, source mapping, snapshot identity, transformation fingerprint, release protocol, or dependency was changed. Existing generations and pinned readers remain intact. Every original provider query definition remains recoverable and reviewed in a comment block; generated-view tests explicitly replace owned table names before execution and assert that no `workspace.` relation remains.
+The original functional change in the quality notebook was one additional aggregate expression. No data schema, mart grain, source mapping, snapshot identity, transformation fingerprint, release protocol, or dependency was changed. Existing generations and pinned readers remain intact. Every original provider query definition remains recoverable and reviewed in a comment block; generated-view tests explicitly replace owned table names before execution and assert that no `workspace.` relation remains.
 
 The original implementation corrections affected `src/04_quality_gate.py`, the three data-query SQL templates, and the two provider dashboard definitions. New tests were `tests/test_authorization_entrypoints.py` and its strict commented-template helper; existing dashboard, pinned-query and Spark tests were extended. Continued guard changes are described below. Documentation changes are listed by the Git diff and linked finding records in [FULL_REPOSITORY_AUDIT.md](FULL_REPOSITORY_AUDIT.md).
 
@@ -60,3 +63,15 @@ The independent 42-case repeat passed; final new-tree CI remains pending at
 this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
 parentage, historical 377-case CI and execution limits. Audit agents did not
 merge, deploy or perform native execution.
+
+## Current issue reconciliation
+
+The current branch is `audit/2026-12-14-drugsafety-issue-reconciliation` from main `a5714d8f3705a5320f4043178ed7fa7098d92c89`; source correction is
+`241e0e74fd85d670ef349a34b547ab66d169a2c2`. It retains all earlier fixes and adds only the three guard/evidence
+changes above. The [47-row requirement ledger](docs/audit/2026-12-14/issue-requirements.json)
+distinguishes source implementation from native/approval gates and historical
+tracker claims. No requirement count is presented as a defect count. The final
+affected selection passes 184 distinct cases, including the exact Spark case
+rerun after a runner bind-address failure; 36 release-helper cases are separate.
+Current full CI, source-manifest preparation and independent review are separate
+recorded gates. No native execution or live mutation occurred.

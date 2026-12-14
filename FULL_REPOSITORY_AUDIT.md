@@ -2,7 +2,7 @@
 
 ## Decision and scope
 
-**Repository corrections are ready for review; live deployment and provider processing are not accepted.** Six confirmed findings have repository corrections: four from the original audit and two from the focused continuation below. The latest additive native-evidence wrapper passes 114 affected cases, including 42 new cases independently repeated by a separate reviewer; its complete CI must be bound to the published correction separately. The prior guard revision passed 377 CI cases. Fresh generated-data checks are recorded in [VALIDATION_REPORT.md](VALIDATION_REPORT.md); current Databricks resource state and native Delta acceptance remain blocked by unavailable authorized workspace access. No provider records were accessed. No workspace resources, schedules, permissions, data, checkpoints, or dashboard pins were changed.
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** The register now contains nine confirmed findings: the earlier six corrections and three P2 guard/evidence corrections from the issue-112 reconciliation below. All 47 DrugSafety requirement rows are accounted for separately; they are not 47 defects. The new affected scope passes 184 distinct cases after an environment-only single-case retry, and the maintained release helper passes 36 separate cases. Separate-author source review and focused reruns passed; complete new-revision CI remains a separate gate. The earlier published tree passed 419 CI cases; it does not certify the new corrections. Current Databricks/native acceptance remains blocked. No provider records, live resources, schedules, permissions, data, checkpoints or dashboard pins were changed.
 
 | Item | Evidence |
 | --- | --- |
@@ -15,11 +15,11 @@
 | Baseline coverage | 94/94 tracked files, 15,208/15,208 lines, 58/58 notebook cells; 100% source-review coverage |
 | Notebook format | Eight Databricks Python source notebooks; 29 Markdown and 29 Python cells |
 | Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
-| Finding totals | P0: 0; P1: 3; P2: 2; P3: 1; six corrections in repository source; current full CI/native status is separate |
+| Finding totals | P0: 0; P1: 3; P2: 5; P3: 1; nine repository corrections; current full CI/native status is separate |
 | Continued guard review | Reproduction base `069d73730ce99802005e31239b00670a113594ab`; tested correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; same-tree correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards` |
 | Earlier owner-merge checkpoint | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
 | Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
-| Latest observed main / current branch | `cce8e184de1934620e40b8c2f63e5f19e4a9bfc0` after owner PR132 merge; `audit/2026-12-14-drugsafety-native-evidence`; native evidence source `3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested `5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree |
+| Latest observed main / current branch | `a5714d8f3705a5320f4043178ed7fa7098d92c89`, tree `2246dc84968a561d8823bb70ccfd45c5bb05e52e`, after the external owner PR133 merge; `audit/2026-12-14-drugsafety-issue-reconciliation`. Current correction source: `241e0e74fd85d670ef349a34b547ab66d169a2c2`. |
 | Evidence limits | Source review is not runtime coverage or a guarantee of no remaining defects |
 
 The baseline file denominator comes from `git ls-tree -r --name-only` and `git ls-files`, including hidden files, workflows, lockfiles, every SQL statement, all three dashboard JSON definitions, and every test. Every baseline file was read completely in bounded chunks; truncated reads were repeated. [AUDIT_COVERAGE.csv](AUDIT_COVERAGE.csv) records file hashes, full line/cell review, changes and verification scope. Generated audit files and new regression helpers are identified separately so they do not inflate the baseline coverage denominator. Previous audit prose and historical run claims were treated as evidence to inspect, not as a passing test.
@@ -150,6 +150,63 @@ All line references below identify the baseline commit unless explicitly labeled
 | Rollback implications | Keep the failed report, fix file access or select the reviewed checkout in a fresh Python context, then rerun only after native execution approval. A preflight failure created no namespace to clean up. |
 | Final status | Corrected at `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; targeted offline checks pass. Module source-file hashes do not automatically prove cached code, the supplied Git SHA or runtime package versions. Native acceptance is BLOCKED. |
 
+## Issue-112 reconciliation — current source corrections
+
+The reopened review starts from `a5714d8f3705a5320f4043178ed7fa7098d92c89`, not from an unverified old checkout.
+[The row ledger](docs/audit/2026-12-14/issue-requirements.json) covers all **47**
+DrugSafety rows (32 active and 15 historically moved) with source/test line
+references, file digests, historical-claim qualifications and next actions.
+D34 diagnostic and D50 filter source already exist; their old closed-PR labels
+were not treated as missing functionality. Provider approval, native Delta,
+simultaneous network concurrency, sharing, reader cutover, retention and cost
+measurements retain explicit blockers. No requirement row is automatically
+counted as a defect. Source correction commit: `241e0e74fd85d670ef349a34b547ab66d169a2c2`.
+
+### DS360-007 — Release guard omitted declared serverless environment specifications — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | `.github/databricks_release_check.py`, corrected `check_job_entrypoints`/environment comparison at lines 240–289; associated `.github/test_databricks_release_check.py`. No notebook cell. |
+| Existing implementation / root cause | Task `environment_key` was compared, but the referenced `environments[].spec` and unique declaration/reference integrity were omitted. |
+| Evidence | The actual generated saved-plan and live-readback guard entrypoints accepted changed runtime/dependencies and missing/duplicate declarations. Parent-owned before/after receipts are embedded in the current evidence section. |
+| Technical impact | Verification could certify an environment different from the reviewed target under the same key. Current Drug tasks have no explicit environment declaration, so observed native drift is not claimed. |
+| Business impact | A future environment declaration could invalidate reproducibility or dependency assumptions without the intended release check. |
+| Correction | Compare complete canonical environment declarations and validate unique keys and references for saved plans and readback; accept the existing implicit-environment path. |
+| Regression | Three added named helper regressions; all 36 Drug release-helper cases pass. Generated valid controls still pass and changed/ambiguous payloads fail closed. |
+| Deployment implications | Guard-only correction; no runtime, dependency, task, binding or schedule definition changed. No deployment was performed. |
+| Rollback implications | Preserve the drift evidence and correct the actual target/plan; do not bypass the comparison or deploy an unreviewed spec. No data rollback is needed. |
+| Final verification | Corrected and generated-helper verified; independent review/new-tree CI are recorded separately; native access remains blocked. |
+
+### DS360-008 — Native request/result verification ignored execution scope — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | Baseline `synthetic/native_evidence.py:343–386,408–414`; corrected `verify_completed_report` and `verify_recorded_pair`; `tests/test_native_evidence.py`. No notebook cell. |
+| Existing implementation / root cause | The CLI matched six identity/reference fields but omitted fixed resource scope, source-file agreement, provider exclusion, execution choice and the request's preexecution state. |
+| Evidence | Five generated CLI probes returned `passed_evidence_structure_and_source_binding` for contradictory requests. Seventeen added negative regressions failed on the baseline. No native request was sent. |
+| Technical impact | An inconsistent or already-executed request could be paired with a complete-looking result and receive an offline structure-verification success. |
+| Business impact | Reviewers could rely on incomplete approval-scope provenance. This is an evidence-integrity defect, not a demonstrated runtime authorization bypass. |
+| Correction | Require the fixed generated-only result scope and exact immutable request metadata. Require a reserved request with zero SQL/imports and no runtime, table or harness results. Canonical JSON comparison distinguishes booleans/numbers and missing fields. |
+| Regression | The 17 new cases and all prior wrapper cases pass; a real wrapper-generated request/result pair is also verified using explicit runtime/harness doubles. The positive fixture now mirrors a preexecution request. |
+| Deployment implications | Native tooling remains opt-in and excluded from scheduled bundle sync. Prepare a fresh manifest for the exact corrected revision before any separately approved native attempt. |
+| Rollback implications | Preserve retained request/result evidence. Diagnose invalid pairs and use a fresh approved attempt; never edit old evidence to satisfy the verifier. |
+| Final verification | Corrected; 59 wrapper cases and the final 184-case affected selection pass. Native execution and run-record corroboration remain blocked. |
+
+### DS360-009 — Malformed typed changes could be reused as unchanged success — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact location | Baseline `synthetic/delta_publication.py:43–54,543–552`; corrected `_validate_typed_changes` and `manifest_payload`; `tests/test_native_recovery_age_guards.py`. No notebook cell. Related tracker row D60. |
+| Existing implementation / root cause | Manifest reads validated generation identities, while unchanged reuse checked only that `change_details` was a list. Its elements/counts were not validated. |
+| Evidence | Four generated SQL-callback probes accepted a string row, incomplete row, unknown kind or boolean count and emitted an unchanged-success receipt UPDATE. Ten negative regression cases fail on the baseline; a valid legacy/empty control passes. No native SQL ran in those probes. |
+| Technical impact | Malformed synthetic display/change evidence could persist as an accepted active publication even when source generations were valid. |
+| Business impact | Change panels could omit or misstate reference changes and an unchanged success could obscure damaged retained evidence. No current workspace corruption is asserted. |
+| Correction | Validate every non-null typed-detail array during manifest parsing: existing kinds/fields, string/null values, revision-only observations and positive BIGINT counts. Reject malformed evidence before publication writes. |
+| Regression | Ten malformed cases plus a positive case covering all generated scenarios and absent/null/empty legacy variants pass. Four original probes now reject after the first read; valid empty reuse still succeeds. Existing migration, rollback, change-summary and publication tests remain. |
+| Deployment implications | No table/schema migration or scheduled provider change. A malformed historical synthetic manifest will now fail closed and require diagnosis. |
+| Rollback implications | Preserve all history and active state. Do not rewrite records, fabricate missing changes or reset a pointer to bypass the guard. Any native repair remains separately approved. |
+| Final verification | Corrected within the 184-case affected result; native Delta/retained-history acceptance remains blocked. |
+
 ## Compatibility, security, performance and boundaries
 
 Current official [Free Edition limits](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) describe serverless-only quota-limited operation, five concurrent job tasks per account, one pipeline of each supported type, one 2X-Small warehouse, and up to three Apps with time limits. This project defines one sequential seven-task job, no new warehouse, pipeline or App. The configured maximum is one active job run. The inactive `free` target is paused and defaults to a catalog rejected by the provider notebooks. These source properties do not prove spare quota or correct deployed bindings.
@@ -190,7 +247,7 @@ verifies SHA-256 and Git blob identities, rejects cached target imports,
 collects runtime and six-table Delta metadata, and retains separate immutable
 request/result files with partial failure evidence. Default preflight is
 SQL-free. This is requested acceptance tooling, not an additional baseline
-finding; the register remains six corrected findings.
+finding; at that earlier checkpoint the register contained six corrected findings.
 
 Local generated validation passed 114 cases and 37 unittest subtests, including
 42 new cases. Exact-checkout manifest preparation and a default preflight also
