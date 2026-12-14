@@ -225,10 +225,10 @@ existing `.github/test_delta_release_acceptance.py` checks local Delta storage
 with generic fixture tables; it does not execute this publisher's SQL or
 prove Databricks runtime acceptance.
 
-After explicit approval to create and execute isolated synthetic resources, choose the exact Git commit to validate, open a notebook from that checkout,
+After explicit approval to create and execute isolated synthetic resources, choose the exact Git commit to validate, start a fresh Python context and open a notebook from that checkout,
 and run the following with the selected Databricks runtime. Replace both
 placeholders with the actual 40-character lowercase Git SHA and the actual
-job-run or notebook/runtime reference. Confirm the loaded-module hashes in
+job-run or notebook/runtime reference. Confirm the module source-file hashes in
 the report match the files at that SHA before accepting the evidence.
 
 ```python
@@ -275,6 +275,8 @@ and generated transformations only. The Marketplace authorization gate remains i
 
 ### December 14 acceptance checkpoint
 
-The reviewed harness contains nine cases and creates three independent schemas with two Delta tables each. Record actual Python/Spark/Databricks runtime versions alongside `runtime_reference`; a job URL alone does not identify package versions. Verify hashes of `native_acceptance.py`, `delta_publication.py` and `publication.py` against the chosen Git checkout before execution. The report embeds the latter two module hashes and the healthy namespace's exact final Delta versions. Preserve the complete report and failure evidence; additional damaged-namespace history can be inspected only under the same approved synthetic scope.
+The reviewed harness contains nine cases and creates three independent schemas with two Delta tables each. Record actual Python/Spark/Databricks runtime versions alongside `runtime_reference`; a job URL alone does not identify package versions. Verify hashes of `native_acceptance.py`, `delta_publication.py` and `publication.py` against the chosen Git checkout before execution. The report embeds the latter two module source-file hashes and the healthy namespace's exact final Delta versions. Those file hashes do not prove which code was previously cached in a long-lived Python process; use the fresh context and verify the checkout explicitly. Preserve the complete report and failure evidence; additional damaged-namespace history can be inspected only under the same approved synthetic scope.
 
-Current-main GitHub run 49260744607 passed generated/local Spark checks and skipped deployment. It does not satisfy these nine native cases. No native Databricks execution or permission change was performed by the audit agents.
+The earlier merged-main GitHub run 49260744607 passed generated/local Spark checks and skipped deployment. It does not satisfy these nine native cases. No native Databricks execution or permission change was performed by the audit agents.
+
+The initial case now records module hashes within its existing failure-report boundary and before any namespace or SQL operation. A missing or unreadable module raises `NativeAcceptanceFailure` with failed status, the selected commit/runtime reference, completed hashes, error type and an empty schema list; the original exception remains chained. The report does not copy arbitrary exception messages or source paths. This is generated local failure-path evidence only, and the nine native cases still require approved execution.

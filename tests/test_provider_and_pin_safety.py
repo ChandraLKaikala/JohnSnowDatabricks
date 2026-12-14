@@ -77,6 +77,36 @@ def test_runtime_identity_is_server_reported_and_disallows_redirects():
         with pytest.raises(ValueError, match="identity"):
             POLICY["read_workspace_principal"](client)
 
+
+@pytest.mark.parametrize("workspace_ids,body,expected", [
+    ([POLICY["WORKSPACE_ID"]], b'{"id":"not-approved","id":"scim-fixture-1"}', False),
+    ([POLICY["WORKSPACE_ID"]], b'{"id":"scim-fixture-1","id":"scim-fixture-1"}', False),
+    ([POLICY["WORKSPACE_ID"], "9999999999999999"], b'{"id":"scim-fixture-1"}', False),
+    ([POLICY["WORKSPACE_ID"], POLICY["WORKSPACE_ID"]], b'{"id":"scim-fixture-1"}', False),
+    ([POLICY["WORKSPACE_ID"]],
+     b'{"id":"scim-fixture-1","groups":[{"value":"one"},{"value":"two"}]}', True),
+])
+def test_runtime_identity_requires_unambiguous_body_and_workspace_headers(workspace_ids, body, expected):
+    from email.message import Message
+    from unittest.mock import MagicMock, Mock
+
+    response = MagicMock()
+    response.headers = Message()
+    for workspace_id in workspace_ids:
+        response.headers["X-Databricks-Org-Id"] = workspace_id
+    response.__enter__.return_value = response
+    response.read.return_value = body
+    opener = Mock()
+    opener.open.return_value = response
+    client = SimpleNamespace(host=POLICY["WORKSPACE_HOST"], authenticate=lambda: {"Authorization": "fixture"})
+    with patch.dict(authorize.__globals__, {
+        "PROVIDER_GRANT": grant(), "build_opener": Mock(return_value=opener),
+        "executing_identity": lambda: POLICY["read_workspace_principal"](client),
+    }):
+        assert authorize(WIDGETS) is expected
+    opener.open.assert_called_once()
+
+
 def test_malformed_grant_references_are_denied():
     for name in ("reference", "agreement_version", "identity_scope_reference", "retention_terms_reference"):
         for value in (None, 7, "", "   "):

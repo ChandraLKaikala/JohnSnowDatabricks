@@ -37,8 +37,8 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
     """Run real publisher SQL in fresh synthetic namespaces; return exact evidence.
 
     A failed check raises NativeAcceptanceFailure with a partial ``report``.
-    ``commit_sha`` identifies the checkout chosen by the operator. Loaded module
-    digests accompany it so the claim can be checked against that commit.
+    ``commit_sha`` identifies the checkout chosen by the operator. Module source-
+    file digests accompany it; they do not attest to cached Python code identity.
     """
     if type(commit_sha) is not str or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
         raise ValueError("Supply the full lowercase Git commit SHA of the tested checkout.")
@@ -51,12 +51,9 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
         "suite": "drugsafety360-native-synthetic-publication-v1",
         "stage": "native-synthetic-publication",
         "status": "running", "commit_sha": commit_sha,
-        "commit_identity_method": "operator-selected checkout plus loaded-module digests",
+        "commit_identity_method": "operator-selected checkout plus module source-file digests",
         "runtime_reference": runtime_reference, "started_at_utc": now(),
-        "module_sha256": {
-            Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-            for module in (delta_publication, publication)
-        },
+        "module_sha256": {},
         "schemas": [], "cases": [],
         "provider_data_used": False,
     }
@@ -84,6 +81,11 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
     state = {}
 
     def initial():
+        # Record each successful digest inside the failure-report boundary and
+        # before any SQL. A missing/unreadable file preserves partial evidence.
+        for module in (delta_publication, publication):
+            path = Path(module.__file__)
+            report["module_sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         publisher = new_publisher()
         state["publisher"] = publisher
         outcome, baseline = publisher.publish("baseline")
