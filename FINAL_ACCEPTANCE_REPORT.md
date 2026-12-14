@@ -2,7 +2,7 @@
 
 **Overall: BLOCKED for deployment and native/provider acceptance.** Repository review and safe corrections are complete for the audited baseline, subject to the exact validation results and independent review recorded below. PASS means the stated scope has evidence; it never expands a local synthetic check into native Databricks certification.
 
-Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45ed97cb262ff532f1fae04e56187812838fb103`; original branch `audit/2026-12-14-drugsafety360`. Continued guard correction: tested `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`, same-tree current correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards`, with 65 targeted passing cases. Historical PASS rows below retain their original scope; current full CI/independent acceptance is recorded separately.
+Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45ed97cb262ff532f1fae04e56187812838fb103`; original branch `audit/2026-12-14-drugsafety360`. Continued guard correction: tested `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`, same-tree prior correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards`, with 65 targeted passing cases. Historical PASS rows below retain their original scope; current full CI/independent acceptance is recorded separately.
 
 | Acceptance criterion | Status | Evidence and practical limit |
 | --- | --- | --- |
@@ -24,6 +24,11 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 | Provider notebooks and scheduled/manual processing fail closed | PASS | Unset grant, strict identity/permission/date checks and generated authorization fixtures. DS360-005 additionally rejects duplicate workspace headers/JSON identity keys; live gate behavior unverified. |
 | Native harness source-file failure reporting before SQL | PASS | DS360-006 generated first/second-module IO failures retain a failed partial report, completed hashes and original cause with zero schemas/SQL calls. This is not native execution. |
 | Standalone data SQL and repository provider dashboards fail closed | PASS | DS360-001 executable defaults contain no restricted data relations and raise; original definitions retained in comments. |
+| Exact-source manifest preparation and SQL-free native preflight | PASS | New wrapper at `5d22370daf35b70d6bfeb524093fc8b1c7abe70a`; exact clean checkout manifest/preflight executed locally, zero SQL. Six source files, not whole exported tree or signed host attestation. |
+| Wrapper failure retention, fresh imports and report structure | PASS | 42 new generated cases within 114 affected passing cases; missing/mismatched source, cached modules, partial imports, metadata and evidence-file failures covered. Positive completion uses explicit doubles. |
+| Actual wrapper native execution and corroborated run record | BLOCKED | No Databricks calls; requires authorized runtime, separate concrete synthetic-resource execution approval and external comparison of the supplied run reference. |
+| New wrapper independent source verification | PASS | Separate root reviewer read both new files at `5d22370daf35b70d6bfeb524093fc8b1c7abe70a` and reran all 42 new cases; digest-bound receipt in evidence JSON. No native call. |
+| New wrapper complete CI | NOT TESTED | At this artifact checkpoint, bind a full CI run to the final published tree; historical 377-case CI concerns the prior guard head. |
 | Native current-principal identity on Free Edition | BLOCKED | SCIM/SSO admin support is restricted; verify the current-user `Me` route independently before enabling a grant. Closed-gate success does not exercise it. |
 | Live dashboard, manual SQL access and retained-data permissions | BLOCKED | Source cannot revoke existing live access. Read-only ACL/publisher/viewer review and any change approval are required. |
 | No restricted data redistributed or accessed during audit | PASS | Generated fixtures only; no provider queries executed; no secret values reported. |
@@ -60,7 +65,7 @@ Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45
 | Owner merge and observed deployment outcome | PASS | GitHub records owner-account merge of PR130 at 10:03:05 UTC. The audit agents did not merge. The observed push workflow skipped deployment; arbitrary external workspace actions are not inferred. |
 | Subsequent owner merge and fresh review base | PASS | Owner merged prior PR131 at 12:18:23 UTC into `ed8e0849da0c7c75935ce8616e65dd954e6f5484`; its tree equals the prior reviewed tree. Audit agents did not merge. Main-push CI49284472601 was still running and its deployment outcome unobserved at this checkpoint; the new guard correction uses a fresh branch. |
 | Continued guard correction: independent second pass | PASS | A separate root reviewer inspected the four changed source/test scopes at `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` and reran all seven new cases successfully. Hash-bound receipt is in the existing evidence JSON; native scope is excluded. |
-| Continued guard correction: complete CI at published revision | NOT TESTED | At this local report checkpoint, 65 targeted cases plus the seven-case independent repeat pass; complete CI must be bound to the published correction separately. Older green runs do not certify it. |
+| Continued guard correction: complete CI at published revision | PASS | CI49285756571 passed 377 cases at `8c963432e7cde95083544711b443bf95769a9c00`; synthetic merge checkout tree matches. Deployment was skipped. This predates the new wrapper. |
 | Native production/clinical readiness | BLOCKED | Missing runtime/access/provider evidence; synthetic analytics cannot establish clinical validity. |
 
 ## Required owner actions
@@ -72,3 +77,37 @@ Acceptance remains conditional on these blockers; no zero-defect or production-r
 ## Remaining-work verification — December 14, 2026
 
 The four original findings are FIXED AND VERIFIED within repository/generated-test scope at main `7ebc23e2d78f710a692347b6fe6723cc3c7affac`. Native Delta acceptance, current executing identity, live permissions and authenticated deployment planning remain BLOCKED. The earlier evidence-only checkpoint on `audit/2026-12-14-drugsafety-acceptance` preserved executable files; the continued source correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` implements DS360-005/006. Its final publication/CI/independent status is recorded by the consolidated completion report. The audit agents did not perform the owner-account merge, a deployment or native execution.
+
+## Exact-source native evidence completion — December 14, 2026
+
+The additive wrapper in `synthetic/native_evidence.py`, source/test commit
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a`, closes the requested evidence-automation
+work without changing the existing nine native cases, provider grant, resources
+or scheduled workload. It pins a clean Git checkout and six source files,
+verifies SHA-256 and Git blob identities, rejects cached target imports,
+collects runtime and six-table Delta metadata, and retains separate immutable
+request/result files with partial failure evidence. Default preflight is
+SQL-free. This is requested acceptance tooling, not an additional baseline
+finding; the register remains six corrected findings.
+
+Local generated validation passed 114 cases and 37 unittest subtests, including
+42 new cases. Exact-checkout manifest preparation and a default preflight also
+passed with zero SQL calls. Positive completion tests use explicit runtime and
+harness doubles; they do not execute native Delta cases. Full new-head CI and
+independent review are recorded separately when available. Native execution,
+current workspace identity, actual resource permissions and run-record
+corroboration remain blocked. Use the concrete [native evidence runbook](docs/SYNTHETIC_PUBLICATION.md)
+and retain a trusted manifest digest; the wrapper/interpreter and supplied
+runtime reference still require external trust.
+
+### Reviewed source and owner-merge provenance
+
+After the owner merged PR132, this work uses
+`audit/2026-12-14-drugsafety-native-evidence` from main
+`cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Canonical source
+`3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree. Original history is preserved.
+The independent 42-case repeat passed; final new-tree CI remains pending at
+this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
+parentage, historical 377-case CI and execution limits. Audit agents did not
+merge, deploy or perform native execution.

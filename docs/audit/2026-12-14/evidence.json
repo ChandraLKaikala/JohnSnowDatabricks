@@ -18,9 +18,13 @@
     "reviewed_baseline_cells": 58,
     "coverage_percent": 100,
     "method": "Complete text read, not enumeration-only; no tracked binary assets",
-    "final_files_accounted_for": 105,
+    "final_files_accounted_for": 107,
     "new_regression_files": 2,
-    "new_audit_artifacts": 9
+    "new_audit_artifacts": 9,
+    "additional_native_evidence_source_files": 2,
+    "final_total_lines": 18902,
+    "final_reviewed_lines": 18902,
+    "final_notebook_cells": 58
   },
   "environment": {
     "python": "3.12.16",
@@ -969,7 +973,7 @@
     "provider_grant_default": "None",
     "operator_default": "false",
     "native_acceptance": "BLOCKED_DISABLED_BY_ADMIN_AND_SEPARATE_EXECUTION_APPROVAL",
-    "full_ci_status": "PENDING_PUBLICATION_ROOT_WILL_BIND_EXACT_HEAD",
+    "full_ci_status": "PASSED_PRIOR_GUARD_HEAD_8c963432_NATIVE_BLOCKED",
     "workspace_writes": 0,
     "provider_reads": 0,
     "live_http_requests": 0,
@@ -1019,6 +1023,314 @@
         "ci_status_at_read": "in_progress",
         "deployment_outcome": "not_yet_observed"
       }
+    },
+    "subsequently_observed_full_ci": {
+      "head": "8c963432e7cde95083544711b443bf95769a9c00",
+      "tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+      "run_id": 49285756571,
+      "url": "https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49285756571",
+      "passed": 377,
+      "deployment": "skipped",
+      "checkout_binding": {
+        "repository": "JohnSnowDatabricks",
+        "pr_head": "8c963432e7cde95083544711b443bf95769a9c00",
+        "ci_checkout_commit": "fefb646058adc253efac0148d8309d995bbda566",
+        "ci_checkout_tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+        "reviewed_tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+        "parents": [
+          "ed8e0849da0c7c75935ce8616e65dd954e6f5484",
+          "8c963432e7cde95083544711b443bf95769a9c00"
+        ],
+        "tree_matches": true,
+        "scope": "Synthetic PR merge checkout tree equals published reviewed tree; no default branch merge performed by agents"
+      },
+      "scope": "Prior guard source only; not new wrapper CI"
     }
-  }
+  },
+  "native_evidence_completion": {
+    "checked_at_utc": "2026-12-14T13:33:30.135762+00:00",
+    "classification": "REQUESTED_ACCEPTANCE_AUTOMATION_NOT_AN_ADDITIONAL_BASELINE_FINDING",
+    "review_branch": "audit/2026-12-14-drugsafety-native-evidence",
+    "latest_observed_main": "cce8e184de1934620e40b8c2f63e5f19e4a9bfc0",
+    "owner_merge": {
+      "pr": 132,
+      "merged_by": "ChandraLKaikala",
+      "merged_at_utc": "2026-12-14T12:55:36Z",
+      "agents_merged": false
+    },
+    "tested_local_source_commit": "5d22370daf35b70d6bfeb524093fc8b1c7abe70a",
+    "canonical_github_source_commit": "3d85b3c73cab5781473e35f98fc635b02b2c2987",
+    "same_tree_current_local_source_commit": "4ef0ef27a245f47ecc6c78dff66018603281ca55",
+    "source_tree": "f508b3b4260f7c4d2b823efcbbb82ebe7967fa7c",
+    "old_branches_and_commits_preserved": true,
+    "source_test_sha256": {
+      "synthetic/native_evidence.py": "15e974f34df066a01ffb0a3a5aae82bd55f61cb7e88a84acdf0cd0dc7dbf2b02",
+      "tests/test_native_evidence.py": "a22b4e286d3d4f2f2efc3a0a96c7a1938d4cb40ef1ae587a5c707bf2e8cf4edd"
+    },
+    "source_scope": "Additive stdlib wrapper and generated tests; original native harness, provider module, publication modules, bundle/task/resource settings unchanged",
+    "environment": {
+      "python": "3.12.16",
+      "pytest": "9.0.3",
+      "interpreter": "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "reused": true,
+      "spark_driver_started": false
+    },
+    "executions": [
+      {
+        "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_evidence.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-first.xml",
+        "exit_code": 0,
+        "scope": "developmental earlier source",
+        "primary_cases": 29,
+        "passed": 29,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passing_subtests": 0,
+        "junit_sha256": "753b58d8749f8033f7df6b933c5fac041633089cc9051d01e7ecb11bd69931b4",
+        "duration_seconds": 2.608
+      },
+      {
+        "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_evidence.py tests/test_synthetic_change_detail.py tests/test_provider_and_pin_safety.py tests/test_contract.py tests/test_serverless_compatibility.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-final-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-targeted.xml",
+        "exit_code": 0,
+        "scope": "developmental before three review/request cases",
+        "primary_cases": 111,
+        "passed": 111,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passing_subtests": 37,
+        "junit_sha256": "065ff62647fca4fa0d682c7e56516eafcacdf0e95afa7e39a30b21a91e911cf1",
+        "duration_seconds": 3.614
+      },
+      {
+        "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_evidence.py tests/test_synthetic_change_detail.py tests/test_provider_and_pin_safety.py tests/test_contract.py tests/test_serverless_compatibility.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-reviewed-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/drug-native-evidence-reviewed.xml",
+        "exit_code": 0,
+        "scope": "final frozen local source",
+        "primary_cases": 114,
+        "passed": 114,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "passing_subtests": 37,
+        "junit_sha256": "79b5d66e2211241954af5e4eade53545f327bd4776076b0445c31613fa665af2",
+        "duration_seconds": 3.69
+      }
+    ],
+    "final_targeted": {
+      "primary_cases": 114,
+      "passed": 114,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 37,
+      "new_parametrized_cases": 42,
+      "new_named_test_definitions": 16,
+      "native_cases_executed": 0
+    },
+    "independent_review": {
+      "reviewer": "/root, independent of drugsafety_audit source author",
+      "status": "PASS_LOCAL_CODE_REVIEW_NATIVE_BLOCKED",
+      "source_commit": "5d22370daf35b70d6bfeb524093fc8b1c7abe70a",
+      "files": [
+        {
+          "path": "synthetic/native_evidence.py",
+          "sha256": "15e974f34df066a01ffb0a3a5aae82bd55f61cb7e88a84acdf0cd0dc7dbf2b02",
+          "lines": 418,
+          "scope": "Full implementation/test file read; original harness/publication context checked"
+        },
+        {
+          "path": "tests/test_native_evidence.py",
+          "sha256": "a22b4e286d3d4f2f2efc3a0a96c7a1938d4cb40ef1ae587a5c707bf2e8cf4edd",
+          "lines": 430,
+          "scope": "Full implementation/test file read; original harness/publication context checked"
+        }
+      ],
+      "verified": [
+        "Default source preflight makes zero SQL and zero publisher imports",
+        "Exact Git checkout manifest binds six source files with SHA-256 and independently recomputed Git blob SHA-1",
+        "Fresh compilation uses verified three-module source bytes and rejects cached/mismatched imports",
+        "Provider grant None is verified from source without importing or accessing provider data",
+        "Nine existing native cases remain unchanged",
+        "Actual runtime metadata and six generated Delta identities/versions are required before successful native evidence",
+        "Failure reports retain incremental completed imports and preserve original failure cause",
+        "Request/evidence output collision and failed request persistence stop before SQL; no cleanup or overwrite",
+        "Report verification distinguishes JSON structural/source completeness from actual authenticated host execution"
+      ],
+      "review_corrections": [
+        {
+          "description": "Recompute exact Git blob identity for copied native source, rather than checking only shape",
+          "implemented": true
+        },
+        {
+          "description": "Retain first successful verified imports when later compilation fails",
+          "implemented": true
+        }
+      ],
+      "tests": {
+        "command": "../audit-venv/bin/python -m pytest -q tests/test_native_evidence.py --basetemp=../audit_evidence/drug-native-independent-tmp --junitxml=../audit_evidence/INDEPENDENT_DRUG_NATIVE_EVIDENCE.xml",
+        "exit_code": 0,
+        "passed": 42,
+        "failed": 0,
+        "skipped": 0,
+        "scope": "Generated local Git/source/runtime/report fixtures, mocked native SQL; no actual native acceptance"
+      },
+      "protected_unchanged": {
+        "src/marketplace_authorization.py": "206166cb8827b820022b35a3ab34ef5bd50fb4370ff0809e4b0c9247e063de15",
+        "synthetic/native_acceptance.py": "f427dee7c63a7761dd08c66c323098f0ab4b4a5f486964ab66f59c2eb1075202",
+        "synthetic/publication.py": "96ca9545570bce3a6504c8300fa1c75b5b3d60a7866fccfab35fc435401ed93e",
+        "synthetic/delta_publication.py": "31ef9578163a9febc439d7cb25ed5119c511cde14e6de394bfdce885eddd1710",
+        "databricks.yml": "d674f7a2fb36ae9f34a747f218dc5445c4a38a6706aebc5aa4f4ef23dfeae855"
+      },
+      "native_calls": 0,
+      "limitations": [
+        "Actual Databricks current_version/runtime response and Delta transactions remain unexecuted",
+        "Operator runtime reference must be compared to authorized run record; metadata is not signed host attestation",
+        "Provider grant/effective retained-data/dashboard permissions remain a separate native read-only acceptance stage"
+      ]
+    },
+    "all_developmental_final_and_independent_executions": {
+      "primary_cases": 296,
+      "passed": 296,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 74,
+      "distinct_final_targeted_cases": 114,
+      "note": "29 development +111 development +114 final +42 independent repeat; no native or additional distinct-case claim"
+    },
+    "exact_checkout_manifest": {
+      "commit_sha": "5d22370daf35b70d6bfeb524093fc8b1c7abe70a",
+      "files": {
+        "src/marketplace_authorization.py": {
+          "bytes": 5167,
+          "git_blob": "a24bec7d7c7766092ec90a7cf09f8e037e22dbed",
+          "sha256": "206166cb8827b820022b35a3ab34ef5bd50fb4370ff0809e4b0c9247e063de15"
+        },
+        "synthetic/__init__.py": {
+          "bytes": 80,
+          "git_blob": "ac20b95f726f7ca64a54fa0ed1c27ac167285115",
+          "sha256": "828f2d4c602ea65edf9c46263e01fc26198e6c4614a43c10fcdeb6530907dd07"
+        },
+        "synthetic/delta_publication.py": {
+          "bytes": 31435,
+          "git_blob": "873d18cfa338dd4ba12dae9257f309f2867b22af",
+          "sha256": "31ef9578163a9febc439d7cb25ed5119c511cde14e6de394bfdce885eddd1710"
+        },
+        "synthetic/native_acceptance.py": {
+          "bytes": 11224,
+          "git_blob": "993275a2d5d6252b6bdc0e30f128b0ee4a7038b7",
+          "sha256": "f427dee7c63a7761dd08c66c323098f0ab4b4a5f486964ab66f59c2eb1075202"
+        },
+        "synthetic/native_evidence.py": {
+          "bytes": 24212,
+          "git_blob": "c8f0fd41b21bb3fb056c53fe9f4d19b51744de3b",
+          "sha256": "15e974f34df066a01ffb0a3a5aae82bd55f61cb7e88a84acdf0cd0dc7dbf2b02"
+        },
+        "synthetic/publication.py": {
+          "bytes": 30884,
+          "git_blob": "d7ee56beccdd1693e42c888d1eb3567c7ff0a8d5",
+          "sha256": "96ca9545570bce3a6504c8300fa1c75b5b3d60a7866fccfab35fc435401ed93e"
+        }
+      },
+      "format_version": 1,
+      "git_tree": "f508b3b4260f7c4d2b823efcbbb82ebe7967fa7c",
+      "manifest_sha256": "8b3abd554c712ef10b56a7cce260836b58ee5ee825b1cbf06eddd72144efe9fd",
+      "provider_grant": "None",
+      "repository": "ChandraLKaikala/JohnSnowDatabricks"
+    },
+    "exact_checkout_preflight": {
+      "status": "preflight_passed_execution_not_requested",
+      "commit_sha": "5d22370daf35b70d6bfeb524093fc8b1c7abe70a",
+      "manifest_sha256": "8b3abd554c712ef10b56a7cce260836b58ee5ee825b1cbf06eddd72144efe9fd",
+      "sql_calls": 0,
+      "native_execution_requested": false,
+      "preflight_file_sha256": "3f43eb9662039dd61ed7f0b6b2a74e7b01c4406583517ab79b2cc688d1156548",
+      "exit_codes": [
+        0,
+        0
+      ],
+      "prepare_command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m synthetic.native_evidence prepare --commit 5d22370daf35b70d6bfeb524093fc8b1c7abe70a --repository-root /workspace/scratch/643f3d67d927/JohnSnowDatabricks --output /workspace/scratch/643f3d67d927/audit_evidence/DRUG_NATIVE_SOURCE_MANIFEST_5d22370.json",
+      "preflight_interpreter": "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+      "preflight_python": "from synthetic.native_evidence import read_json, run_reviewed_acceptance, _write_new\nmanifest=read_json('/workspace/scratch/643f3d67d927/audit_evidence/DRUG_NATIVE_SOURCE_MANIFEST_5d22370.json')\nreport=run_reviewed_acceptance(None, manifest, expected_manifest_sha256='8b3abd554c712ef10b56a7cce260836b58ee5ee825b1cbf06eddd72144efe9fd')\n_write_new('/workspace/scratch/643f3d67d927/audit_evidence/DRUG_NATIVE_PREFLIGHT_5d22370.json', report)\nprint({key: report[key] for key in ('status','commit_sha','sql_calls','native_execution_requested')})\n"
+    },
+    "preserved_harness_case_names": [
+      "clean_install_and_initial_publication",
+      "failure_after_staging_preserves_reader",
+      "retry_reuses_staging_and_repeat_is_unchanged",
+      "lost_activation_acknowledgement_recovers_exact_receipt",
+      "stale_writer_cannot_replace_winning_release",
+      "rollback_revalidates_and_restores_all_marts",
+      "duplicate_active_pointer_fails_closed",
+      "corrupt_generation_cannot_be_republished",
+      "retain_final_delta_version_evidence"
+    ],
+    "native_scope": {
+      "status": "BLOCKED_ADMIN_AUTHORIZATION_RUNTIME_AND_SEPARATE_EXECUTION_APPROVAL",
+      "executed": false,
+      "new_schemas": 3,
+      "tables_each": [
+        "source_generations",
+        "publication_state"
+      ],
+      "deliberately_corrupted_namespaces": 2,
+      "cleanup": false,
+      "provider_reads": 0,
+      "provider_grant": "None",
+      "schedule_changes": false,
+      "existing_resources_changed": false,
+      "checkpoint_changes": false,
+      "approval_reference_required": true
+    },
+    "trust_limits": [
+      "Manifest preparation binds selected exact Git checkout and six source files; native verification does not attest entire exported Git tree.",
+      "Three target modules are freshly compiled from verified bytes; wrapper/interpreter remain trusted bootstrap.",
+      "Actual runtime metadata and all six Delta UUID/version/protocol records are collected only during an approved future native execution.",
+      "Runtime/job reference is operator-supplied and needs authorized external run-record comparison; JSON is not signed host attestation.",
+      "Positive wrapper completion tests use explicit runtime/harness doubles; real harness permission failure uses a generated local SQL denial."
+    ],
+    "prior_guard_ci": {
+      "head": "8c963432e7cde95083544711b443bf95769a9c00",
+      "tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+      "run_id": 49285756571,
+      "url": "https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/49285756571",
+      "passed": 377,
+      "deployment": "skipped",
+      "checkout_binding": {
+        "repository": "JohnSnowDatabricks",
+        "pr_head": "8c963432e7cde95083544711b443bf95769a9c00",
+        "ci_checkout_commit": "fefb646058adc253efac0148d8309d995bbda566",
+        "ci_checkout_tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+        "reviewed_tree": "a598ae0b0609180ff1b45f28413b09a2a733d27a",
+        "parents": [
+          "ed8e0849da0c7c75935ce8616e65dd954e6f5484",
+          "8c963432e7cde95083544711b443bf95769a9c00"
+        ],
+        "tree_matches": true,
+        "scope": "Synthetic PR merge checkout tree equals published reviewed tree; no default branch merge performed by agents"
+      },
+      "scope": "Prior guard source only; not new wrapper CI"
+    },
+    "new_full_ci": "PENDING_FINAL_PUBLISHED_TREE_VALIDATION",
+    "artifact_checks": {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/verify_drug_native_artifacts.py",
+      "exit_code": 0,
+      "counts": {
+        "python": 57,
+        "json": 6,
+        "yaml": 3,
+        "shell": 3,
+        "markdown": 29,
+        "local_links": 88
+      },
+      "errors": [],
+      "scope": "All tracked Python parsed with Python3.11 grammar and compiled without execution; strict JSON; YAML; bash -n; local Markdown targets; complete tracked CSV reconciliation and source hash comparison. No runtime SQL.",
+      "artifact_assembly_retry": {
+        "initial_exit_code": 1,
+        "cause": "External report assembly script could not import the repository module because the repository root was absent from its sys.path.",
+        "correction": "Run metadata-only assembly with explicit repository import path; existing documentation edits preserved without repeating. No source/test change or failed product test.",
+        "final_exit_code": 0
+      }
+    }
+  },
+  "current_review_branch": "audit/2026-12-14-drugsafety-native-evidence"
 }

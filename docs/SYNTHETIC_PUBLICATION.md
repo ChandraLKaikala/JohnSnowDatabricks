@@ -220,63 +220,167 @@ repinned or expanded by this change.
 
 ## Execute the native publication failure matrix
 
-`synthetic/native_acceptance.py` exercises `DeltaPublication` itself. The
-existing `.github/test_delta_release_acceptance.py` checks local Delta storage
-with generic fixture tables; it does not execute this publisher's SQL or
-prove Databricks runtime acceptance.
+The existing `synthetic/native_acceptance.py` still exercises `DeltaPublication`
+through the same nine cases. The additive `synthetic/native_evidence.py` wrapper
+prepares exact-source evidence, performs a SQL-free preflight, and retains a
+separate request and result for an explicitly approved native run. It adds no
+dependency and is excluded from the scheduled bundle with `synthetic/**`.
+Local Delta-RS tests and generated wrapper tests do not execute these nine
+Databricks cases or certify native publication.
 
-After explicit approval to create and execute isolated synthetic resources, choose the exact Git commit to validate, start a fresh Python context and open a notebook from that checkout,
-and run the following with the selected Databricks runtime. Replace both
-placeholders with the actual 40-character lowercase Git SHA and the actual
-job-run or notebook/runtime reference. Confirm the module source-file hashes in
-the report match the files at that SHA before accepting the evidence.
+### 1. Prepare the exact reviewed source without Databricks
 
-```python
-import json
-from synthetic.native_acceptance import NativeAcceptanceFailure, run_native_acceptance
+From a clean checkout at the full approved Git commit, prepare a new manifest:
 
-try:
-    report = run_native_acceptance(
-        lambda statement: spark.sql(statement).collect(),
-        commit_sha="<40-character-lowercase-git-sha>",
-        runtime_reference="<actual-databricks-job-run-or-notebook-reference>",
-    )
-except NativeAcceptanceFailure as error:
-    print(json.dumps(error.report, indent=2))
-    raise
-else:
-    print(json.dumps(report, indent=2))
+```bash
+python -m synthetic.native_evidence prepare \
+  --commit <full-lowercase-approved-git-sha> \
+  --repository-root <absolute-checkout-root> \
+  --output <new-manifest-file.json>
 ```
 
-The runner creates fresh `workspace.drugsafety360_synthetic_acceptance_<uuid>`
-namespaces, each containing its own `source_generations` and
-`publication_state` tables. It accepts no provider source or arbitrary target
-schema. It does not operate on the shared synthetic dashboard namespace or
-any provider-data tables. Retain the JSON report as evidence for that exact
-commit and runtime. A failure retains the partial report and stops later
-cases; an empty or failed report never establishes acceptance.
+The command requires the selected commit to equal HEAD and the tracked worktree
+to be clean. It verifies the Git blobs and disk bytes of the package initializer,
+`publication.py`, `delta_publication.py`, `native_acceptance.py`, the wrapper,
+and `src/marketplace_authorization.py`. It records the commit/tree, SHA-256,
+Git blob ID and byte length, and checks that `PROVIDER_GRANT` is literally `None`.
+Keep the printed manifest digest independently with the approved request. Do
+not replace it with a digest computed from an untrusted native copy. If a
+content-equivalent publication has a different commit SHA, prepare a manifest
+from that exact published checkout before approving it.
 
-The matrix verifies initial reconciliation of all seven marts, reader
-visibility after staged failure, reuse on retry and idempotent rerun, exact
-receipt recovery after a lost activation acknowledgement, a stale writer
-whose competitor commits before activation, and audited rollback of all
-marts. Separate disposable namespaces exercise duplicate-pointer rejection
-and immutable-generation corruption. The stale-writer case controls the
-interleaving at the SQL boundary; it is not a load test of simultaneous
-network requests. A final case records the active manifest and exact Delta
-versions for the healthy namespace.
+Copy the selected source and manifest into the approved environment without
+changing the package layout. A native Git checkout is not required: the
+externally selected manifest binds the six source files. It does not attest to
+all other files in an exported tree or to the Python interpreter/host. In a
+fresh Python context, run the default preflight, which performs no SQL and
+creates no evidence directory or workspace resource:
 
-These checks deliberately leave their generated tables, including the
-corrupt disposable namespaces, available for inspection. The runner does
-not execute `DROP`, `DELETE`, `VACUUM`, or dashboard publication. Any later
-cleanup is a separate reviewed action. No live execution of this new matrix
-is claimed by the code change; successful local tests validate its guards
-and generated transformations only. The Marketplace authorization gate remains in force independently of this synthetic work.
+```python
+from synthetic.native_evidence import read_json, run_reviewed_acceptance
+
+manifest = read_json("<approved-manifest-file.json>")
+preflight = run_reviewed_acceptance(
+    None, manifest,
+    expected_manifest_sha256="<independently-retained-manifest-sha256>",
+)
+assert preflight["status"] == "preflight_passed_execution_not_requested"
+assert preflight["sql_calls"] == 0
+```
+
+### 2. Obtain approval for the concrete native scope
+
+Execution needs an authorized existing Databricks Spark session, an actual
+notebook/job reference, a recorded approval reference, and a new evidence
+subdirectory in an explicitly approved existing user-owned filesystem folder.
+The parent folder must already exist. No credentials are loaded or permissions,
+compute, deployment bindings or schedules changed by this wrapper. An approval
+reference is a record of separate authorization; it cannot bypass an access hold.
+
+The approved scope must permit use of catalog `workspace`, creation of three
+fresh `drugsafety360_synthetic_acceptance_<32-hex-uuid>` schemas, and creation,
+readback and modification of their `source_generations` and `publication_state`
+Delta tables. The same scope must allow table detail/history metadata. It does
+not need provider-table access, provider grants, job modification, existing
+checkpoint access or dashboard publication. Two disposable namespaces are
+intentionally corrupted by the matrix and retained. There is no cleanup.
+
+Do not execute while access is administrator-disabled or before this resource
+creation and test execution receive separate approval. The audit performed no
+native Databricks execution and no provider read.
+
+### 3. Execute and retain evidence after approval
+
+In the same fresh context, before manually importing any of the three acceptance
+target modules, run:
+
+```python
+from synthetic.native_evidence import NativeEvidenceFailure
+
+try:
+    result = run_reviewed_acceptance(
+        spark, manifest,
+        expected_manifest_sha256="<independently-retained-manifest-sha256>",
+        runtime_reference="<actual-approved-job-run-or-notebook-reference>",
+        execute=True,
+        approval_reference="<recorded-native-execution-approval>",
+        evidence_directory="<approved-existing-parent>/<new-run-directory>",
+    )
+except NativeEvidenceFailure as error:
+    # A result file is retained when possible; error.report is the safe fallback
+    # if evidence storage also failed. Preserve it without relabeling it passed.
+    failed_report = error.report
+    raise
+```
+
+The wrapper refuses a preexisting output directory before touching it. It
+persists an exclusive `request.json` before imports or SQL. It rejects cached
+acceptance targets or another package origin, then compiles the three modules
+from verified source bytes without loading `.pyc` files. Each completed import
+is recorded even if a later import fails. It collects actual Python and Spark
+versions plus Databricks [`current_version()`](https://docs.databricks.com/aws/en/sql/language-manual/functions/current_version)
+metadata before invoking the unchanged harness. The actual run/notebook
+reference remains operator-supplied and must be compared with the authorized
+run record independently. The wrapper and interpreter are trusted bootstrap;
+this is not signed host attestation.
+
+The nine cases validate initial reconciliation of all seven marts, visibility
+after staged failure, retry reuse and idempotency, lost-acknowledgement receipt
+recovery, stale-writer fencing, audited rollback, duplicate-pointer rejection,
+corrupt-generation rejection and final healthy-table Delta versions. The stale
+writer is a controlled SQL-boundary interleaving, not simultaneous network load.
+
+After the harness returns or reports failure, the wrapper reads only its
+reported acceptance namespaces. It retains physical table UUIDs, Delta
+versions and protocol versions for all six tables when available. Missing
+metadata is explicit; a passing result requires all six records and healthy
+versions matching the harness's final snapshot. Source files are checked again
+before a passing result. Failures retain the partial harness/import/runtime
+records and exception class without copying arbitrary exception messages.
+A namespace may not exist yet after an early failure; its metadata is marked
+unavailable. A result-write failure raises with an in-memory failed report.
+`request.json` alone, a missing result or failed/partial evidence never meets
+acceptance. Leave generated tables and evidence unchanged for diagnosis; no
+`DROP`, `DELETE`, `VACUUM`, automatic retry or dashboard publication is performed.
+A retry requires a fresh Python context and a new evidence directory.
+
+### 4. Verify retained evidence offline
+
+```bash
+python -m synthetic.native_evidence verify-report \
+  --manifest <approved-manifest-file.json> \
+  --manifest-sha256 <independently-retained-manifest-sha256> \
+  --directory <retained-run-directory>
+```
+
+This verifies the request/result pair, pinned source identities, exact nine-case
+results, ordered verified imports, runtime metadata and six unique Delta table
+identities. Its success means `passed_evidence_structure_and_source_binding`;
+compare the authorized native run record before accepting runtime execution.
+JSON is not proof of an authentic host. No native acceptance is claimed from
+an offline structural fixture.
+
+The lower-level `run_native_acceptance` remains available with its historical
+interface. It records two module source-file hashes and healthy-table Delta
+versions, but its supplied Git/runtime reference and cached-code identity still
+require manual verification when used without this wrapper. Its first-case
+failure boundary preserves completed file hashes and a safe partial report
+before any SQL if source-file reading fails. All nine case names are unchanged.
 
 ### December 14 acceptance checkpoint
 
-The reviewed harness contains nine cases and creates three independent schemas with two Delta tables each. Record actual Python/Spark/Databricks runtime versions alongside `runtime_reference`; a job URL alone does not identify package versions. Verify hashes of `native_acceptance.py`, `delta_publication.py` and `publication.py` against the chosen Git checkout before execution. The report embeds the latter two module source-file hashes and the healthy namespace's exact final Delta versions. Those file hashes do not prove which code was previously cached in a long-lived Python process; use the fresh context and verify the checkout explicitly. Preserve the complete report and failure evidence; additional damaged-namespace history can be inspected only under the same approved synthetic scope.
+The wrapper source/test commit is `5d22370daf35b70d6bfeb524093fc8b1c7abe70a`.
+The affected generated set passed 114 cases and 37 unittest subtests, including
+42 new wrapper cases. A manifest and SQL-free preflight were also executed
+against that exact clean checkout, with zero SQL calls. These are local tests:
+positive wrapper completion uses explicit runtime/harness report doubles, and
+the real harness failure test injects a local permission failure. Native
+execution and external runtime/run-record corroboration remain blocked. See
+[the validation report](../VALIDATION_REPORT.md) for exact commands and evidence.
 
-The earlier merged-main GitHub run 49260744607 passed generated/local Spark checks and skipped deployment. It does not satisfy these nine native cases. No native Databricks execution or permission change was performed by the audit agents.
-
-The initial case now records module hashes within its existing failure-report boundary and before any namespace or SQL operation. A missing or unreadable module raises `NativeAcceptanceFailure` with failed status, the selected commit/runtime reference, completed hashes, error type and an empty schema list; the original exception remains chained. The report does not copy arbitrary exception messages or source paths. This is generated local failure-path evidence only, and the nine native cases still require approved execution.
+The canonical GitHub source commit `3d85b3c73cab5781473e35f98fc635b02b2c2987` and local source
+`4ef0ef27a245f47ecc6c78dff66018603281ca55` have the exact same tree as that tested commit. After owner
+PR132 merge, this work continues on `audit/2026-12-14-drugsafety-native-evidence`. A separate reviewer
+read the new files and repeated all 42 new cases successfully. Prepare the
+future approved native manifest from its selected exact published commit,
+not by substituting a different commit label into the local manifest.

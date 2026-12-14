@@ -26,3 +26,37 @@ All four original corrected implementations are unchanged after owner-account me
 The subsequent source correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` originally on `audit/2026-12-14-drugsafety-acceptance` implements DS360-005/006 in `src/marketplace_authorization.py` and `synthetic/native_acceptance.py`. Two existing test files gain seven cases across two named functions. The two affected files pass 47 cases and the existing protected contracts pass 18 more; native execution remains blocked. Provider defaults, publication behavior, resource files and dependencies remain unchanged. Full CI for the published correction must be checked separately from the earlier passing runs. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md).
 
 The owner subsequently merged the prior PR131 into `ed8e0849da0c7c75935ce8616e65dd954e6f5484` at 12:18:23 UTC. Its tree matches the earlier reviewed documentation checkpoint. The two source/report commits were cherry-picked onto the fresh branch `audit/2026-12-14-drugsafety-identity-guards`; source commit `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` has exactly the tested `0b5e03e` Git tree. No source change or new test result is implied by this branch transfer. Main-push CI49284472601 was in progress; deployment was not yet observed.
+
+## Exact-source native evidence completion — December 14, 2026
+
+The additive wrapper in `synthetic/native_evidence.py`, source/test commit
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a`, closes the requested evidence-automation
+work without changing the existing nine native cases, provider grant, resources
+or scheduled workload. It pins a clean Git checkout and six source files,
+verifies SHA-256 and Git blob identities, rejects cached target imports,
+collects runtime and six-table Delta metadata, and retains separate immutable
+request/result files with partial failure evidence. Default preflight is
+SQL-free. This is requested acceptance tooling, not an additional baseline
+finding; the register remains six corrected findings.
+
+Local generated validation passed 114 cases and 37 unittest subtests, including
+42 new cases. Exact-checkout manifest preparation and a default preflight also
+passed with zero SQL calls. Positive completion tests use explicit runtime and
+harness doubles; they do not execute native Delta cases. Full new-head CI and
+independent review are recorded separately when available. Native execution,
+current workspace identity, actual resource permissions and run-record
+corroboration remain blocked. Use the concrete [native evidence runbook](docs/SYNTHETIC_PUBLICATION.md)
+and retain a trusted manifest digest; the wrapper/interpreter and supplied
+runtime reference still require external trust.
+
+### Reviewed source and owner-merge provenance
+
+After the owner merged PR132, this work uses
+`audit/2026-12-14-drugsafety-native-evidence` from main
+`cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Canonical source
+`3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree. Original history is preserved.
+The independent 42-case repeat passed; final new-tree CI remains pending at
+this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
+parentage, historical 377-case CI and execution limits. Audit agents did not
+merge, deploy or perform native execution.

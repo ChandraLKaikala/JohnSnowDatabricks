@@ -32,4 +32,29 @@ Native Delta rollback, concurrent publication and lost-acknowledgement behavior 
 
 The earlier follow-up through `069d73730ce99802005e31239b00670a113594ab` changed reports, coverage metadata and native-run instructions only. The later source correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` adds the two guard/evidence corrections above and still requires no data conversion or resource migration. If its prose/evidence is wrong, correct it on a review branch while retaining historical observations. Do not revert the previously merged provider-denial or freshness corrections as part of a documentation rollback.
 
-The owner merge of earlier PR131 produced `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. The new guard review lives on `audit/2026-12-14-drugsafety-identity-guards`, with same-tree source correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3`. The original branches and commits were preserved; only a new branch and ordinary cherry-picks were used. The branch transfer creates no data or workspace rollback requirement. Main-push CI49284472601/deployment outcome was pending at readback and must be checked separately.
+The owner merge of earlier PR131 produced `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. The prior guard review used `audit/2026-12-14-drugsafety-identity-guards`, with same-tree source correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3`. The original branches and commits were preserved; only a new branch and ordinary cherry-picks were used. The branch transfer creates no data or workspace rollback requirement. Main-push CI49284472601/deployment outcome was pending at readback and must be checked separately.
+
+## Exact-source evidence wrapper recovery
+
+The new wrapper is opt-in and excluded from the deployment bundle. Disabling
+its invocation or reverting only this additive tooling requires no data or
+resource migration. Preserve its manifest, request and result; do not overwrite
+a retained evidence directory. A failed preflight created no native resources;
+a later failed native run may retain partial generated schemas. Preserve those
+objects and diagnose the reported stage. A retry uses a fresh Python context,
+a newly prepared/verified approved source pin and a new evidence directory,
+under the same separately reviewed resource/execution scope. Missing storage
+leaves a failed in-memory report and never authorizes a passing receipt.
+Cleanup or provider-resource actions remain outside this procedure.
+
+### Reviewed source and owner-merge provenance
+
+After the owner merged PR132, this work uses
+`audit/2026-12-14-drugsafety-native-evidence` from main
+`cce8e184de1934620e40b8c2f63e5f19e4a9bfc0`. Canonical source
+`3d85b3c73cab5781473e35f98fc635b02b2c2987` has the exact tested
+`5d22370daf35b70d6bfeb524093fc8b1c7abe70a` tree. Original history is preserved.
+The independent 42-case repeat passed; final new-tree CI remains pending at
+this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
+parentage, historical 377-case CI and execution limits. Audit agents did not
+merge, deploy or perform native execution.
