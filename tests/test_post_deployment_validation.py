@@ -9,6 +9,7 @@ import pytest
 from pyspark.sql import SparkSession
 
 from src.gold_publication import MART_NAMES
+from sql_template_helpers import retained_sql_template
 
 
 VALIDATION_SQL = Path(__file__).resolve().parents[1] / "sql/post_deployment_validation.sql"
@@ -25,12 +26,14 @@ def spark():
 
 
 def statements():
-    sql = re.sub(r"(?m)^--[^\n]*$", "", VALIDATION_SQL.read_text(encoding="utf-8"))
+    sql = re.sub(r"(?m)^--[^\n]*$", "", retained_sql_template(VALIDATION_SQL.read_text(encoding="utf-8")))
     return [part.strip() for part in sql.split(";") if part.strip()]
 
 
 def fixture_sql(sql):
-    return re.sub(r"workspace\.drugsafety360_(bronze|silver|gold|ops)\.", r"fixture_\1_", sql)
+    rebound = re.sub(r"workspace\.drugsafety360_(bronze|silver|gold|ops)\.", r"fixture_\1_", sql)
+    assert "workspace." not in rebound, "Retained examples must read generated temporary views only."
+    return rebound
 
 
 @pytest.mark.parametrize("flag_column", [True, False])
@@ -140,7 +143,7 @@ def test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_la
 
 def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spark):
     sample_sql = VALIDATION_SQL.with_name("read_pinned_gold_release.sql").read_text(encoding="utf-8")
-    sample_sql = re.sub(r"(?m)^--[^\n]*$", "", sample_sql)
+    sample_sql = re.sub(r"(?m)^--[^\n]*$", "", retained_sql_template(sample_sql))
     active, mart, quality = [fixture_sql(sql.strip()) for sql in sample_sql.split(";") if sql.strip()]
     other_active = [fixture_sql(sql) for sql in statements() if "AS publication_id" in sql and "'slot'" in sql]
     assert len(other_active) == 1

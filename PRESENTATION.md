@@ -28,23 +28,24 @@ Presenter note: Explain why governance and terminology matter even when no real-
 - 64,482 product/reaction reference rows, 2,020 drug relationship annotation rows, 5,713 chemical/disease annotation rows (observed Nov 4, 2026).
 - Product reference subset covers 917 medicinal products and 575 active substances.
 - Source data are historical/reference; no source CDC feed has been verified.
-Presenter note: Counts can change; show read-only preflight during demo.
+Presenter note: These are historical counts, not current verification. Show generated fixtures while the provider grant is absent.
 
 ---
 
 ## Slide 4 — Architecture
-```text
-Marketplace tables (read-only)
-           ↓ full snapshot / hash comparison
-Bronze  —  preserved multiset snapshots
-           ↓ normalize and quarantine
-Silver  —  current reference + annotated evidence
-           ↓ constrained aggregation
-Gold    —  7 analytical marts
-           ↓ quality gate, operations log
-AI/BI dashboard (after Gold validation)
+```mermaid
+flowchart TD
+    Grant["Reviewed provider grant and operator approval"] --> Bronze["Bronze: immutable source snapshots"]
+    Bronze --> Poll["Complete poll manifest"]
+    Poll --> Silver["Silver: normalize and quarantine"]
+    Silver --> Gold["Gold: stage seven immutable generations"]
+    Gold --> Quality["Quality gate and evidence"]
+    Quality -->|pass| Release["Atomic release receipt and active pointer"]
+    Quality -->|fail| Prior["Keep previous published release"]
+    Release --> Reader["Authorized reader pins one release"]
 ```
-Presenter note: Five tasks run in sequence. Maintenance follows the quality gate.
+
+Presenter note: The job has seven tasks: authorization, condition, then five sequential processing tasks. Maintenance follows the quality gate. Provider processing is disabled while the grant is absent.
 
 ---
 
@@ -117,7 +118,10 @@ Presenter note: "Free Edition-compatible design" is not a guarantee all features
 ---
 
 ## Slide 12 — Verification and status
-- Source catalog exists; three source table schemas and counts were inspected.
+
+The December 14 audit independently checked repository source and generated local tests. Native Databricks execution and current live state remain blocked by unavailable authorized workspace access.
+
+- Historical November 4 evidence reported the source catalog, schemas and counts; it is not a fresh provider inspection.
 - Repository stores notebooks, documentation, tests, and the Job definition.
 - CI checks source contracts and runs PySpark on synthetic data.
 - The December 9 manual run passed all five deployed tasks. The Gold Explorer is a Workspace draft.
@@ -126,14 +130,16 @@ Presenter note: Mark the manual run as verified and check the Runs page separate
 ---
 
 ## Slide 13 — Live demo plan
-1. In Databricks Git folder, show repository source files and Markdown cells.
-2. Execute source preflight and count three tables.
-3. Review schema/data privacy mapping and license.
-4. Run Bronze and inspect latest hash-based snapshot.
-5. Run Silver, view quarantine.
-6. Run Gold, view reference association breakdown.
-7. Run Quality and inspect run log.
-8. Show the existing Gold Explorer draft and its seven Gold-backed datasets.
+1. Show the source files, eight notebooks and 58 physical cells.
+2. Show the unset provider grant and the seven-task authorization branch.
+3. Generate `baseline` in a fresh local SQLite database using the synthetic runbook.
+4. Publish `label-change`; inspect the manifest, exact additions/removals and seven marts.
+5. Repeat the same input and demonstrate unchanged generation reuse.
+6. Show generated partial-failure and retry tests, then explain their native-runtime limits.
+7. Explain the disabled provider dashboard templates and unchanged historical/pinned releases.
+8. Use the existing native acceptance runner only in an authorized isolated synthetic namespace.
+
+Provider-backed preflight, copying, queries, and any dashboard publication require their own applicable grant and explicit operator approval.
 
 ---
 
@@ -143,7 +149,7 @@ Presenter note: Mark the manual run as verified and check the Runs page separate
 - Data freshness SLO relative to provider publish timestamps, if exposed.
 - Stronger clinical terminology checks using licensed mappings.
 - Approved restricted-access analyst dashboards and external validation.
-- The GitHub Actions deployment succeeded on December 10. A five-task manual run completed in 252 seconds. Before enabling further source refreshes, verify the applicable provider grant for copying and retention.
+- Historical evidence reports a December 10 deployment and five-task manual run. These records do not establish runtime acceptance of this audit revision or permission to resume provider processing.
 
 ---
 

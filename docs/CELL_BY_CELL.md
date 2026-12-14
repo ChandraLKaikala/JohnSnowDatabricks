@@ -8,7 +8,7 @@ Databricks condition task opens the processing branch only for an affirmative
 result. The notebook checks authorization metadata in code and never opens the
 Marketplace catalog or workspace tables.
 
-This guide follows the `# COMMAND ----------` boundaries in the seven source notebooks under `src/`. Each numbered **code step** is a Python cell **preceded by a separate Markdown explanation cell**. Therefore, code step 1 is the *second physical notebook cell*, code step 2 is the fourth, and so on; the guide's numbers do **not** correspond to the full Databricks cell index. CI exercises these code cells with synthetic Spark data but cannot validate real Databricks permissions or Delta writes.
+This guide follows the `# COMMAND ----------` boundaries in the eight source notebooks under `src/` (58 physical cells: 29 Markdown and 29 Python). Each numbered **code step** is a Python cell **preceded by a separate Markdown explanation cell**. Therefore, code step 1 is the *second physical notebook cell*, code step 2 is the fourth, and so on; the guide's numbers do **not** correspond to the full Databricks cell index. CI exercises these code cells with synthetic Spark data but cannot validate real Databricks permissions or Delta writes.
 
 ## Notebook 00_source_preflight.py — start here
 
@@ -70,7 +70,7 @@ This guide follows the `# COMMAND ----------` boundaries in the seven source not
 - This is **data minimization**, not proof that all retained fields are non-sensitive.
 
 ### Cell 3 — Change detection
-- `latest_snapshot` returns the newest stored Bronze snapshot.
+- `latest_snapshot` resolves each source snapshot from the latest eligible complete three-source poll; newer uncommitted Bronze rows are excluded.
 - `compare_snapshot` compares SHA-256 hash multiplicities and returns the exact new row count in the same Spark action. It detects row additions, deletions and changes to duplicate counts.
 - Why no simple MERGE? The source has no verified stable row/event primary key, and the shared data are not a per-event feed.
 - Caveat: hash-based comparisons are not a general CDC guarantee. Full scans cost compute; the privacy/licensing position still applies.
@@ -120,7 +120,7 @@ The adopted Jobs task verifies both the committed Bronze poll and its run ID aga
 
 ### Cell 1 — Read Gold inputs
 - Validates catalog and creates `workspace.drugsafety360_gold`.
-- Reads Silver current tables; `publish()` only overwrites project-owned Gold objects.
+- Reads Silver current tables; `publish()` appends immutable typed `<mart>_generations` rows using the plan's generation ID and a retry-safe Delta transaction identifier. Legacy unversioned marts are preserved.
 
 ### Cell 2 — Executive and association tables
 - `executive_metrics`: reference rows, distinct products/substances/reactions/PT codes, class-warning and source-tagged row counts.
@@ -152,7 +152,7 @@ The adopted Jobs task verifies the same Bronze hand-off before writing quality r
 - Checks that all three latest Bronze snapshot IDs equal the IDs logged for the last completed ingestion poll.
 
 ### Cell 3 — Cross-layer reconciliation
-- Requires exactly one executive metrics row; its full content (including all distinct metrics) is recomputed from Silver and compared column by column.
+- Requires exactly one executive metrics row; its business content, including all distinct metrics and `latest_snapshot_at = max(snapshot_at)`, is recomputed from Silver and compared column by column. Only the publication timestamp `computed_at` is excluded.
 - Each of the six remaining Gold summaries is RECOMPUTED from Silver with exactly the publish aggregation and compared to Gold as a full row multiset in both directions (`exceptAll`), so wrong grouping labels or incorrect per-group distinct metrics fail the gate — not just wrong totals.
 - This is an engineering consistency check, not clinical safety validation.
 
@@ -166,16 +166,19 @@ The source preflight, Bronze, Silver, Gold and quality notebooks all require `ma
 ## Notebook 05_maintenance.py — Delta housekeeping
 
 ### Cell 1 — Select the project tables
-- Validates the writable catalog and lists the 14 project-owned Bronze, Silver and Gold tables.
+- Validates the writable catalog and lists the 14 physical owned tables: three Bronze snapshots, four Silver current/quarantine tables, and seven Gold generation tables.
 
 ### Cell 2 — Maintain each table
-- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` on the 14 owned tables. The ops logs and refresh-state table are outside this list.
+- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` only with separate explicit `verified_consumer_retention=true` approval after every pinned consumer and recovery window is reviewed. The ops logs and refresh-state table are outside this list.
 - Reports exact row counts only when the `report_row_counts` widget is enabled.
 
 ### Cell 3 — Report the outcome
 - Prints the completed table count and fails the task if any expected table was missing.
 
-## Suggested live demo order
+## Suggested authorized demo order
+
+While the provider grant is absent, demonstrate [generated-data publication](SYNTHETIC_PUBLICATION.md) and source code. The following provider-backed steps are conditional on the documented grant and explicit operator approval; the schedule alone does not authorize them.
+
 
 1. Read-only source preflight, show the three exact source tables.
 2. Explain difference between reference-term counts and adverse-event cases.

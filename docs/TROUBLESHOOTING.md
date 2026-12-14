@@ -14,20 +14,20 @@ This document covers likely runtime failures without claiming all possible error
 | Silver table contains fewer ADR rows | Missing product/reaction placed in quarantine | Inspect quarantine and reconcile counts, do not silently drop |
 | Gold metrics out of sync | Interrupted/partial pipeline run | Run Bronze → Silver → Gold → Quality sequentially. Run Maintenance after the gate passes. |
 | Expected scheduled run is missing | The adopted schedule or runtime quota may need attention | Confirm the midnight America/Chicago schedule and inspect periodic runs. A successful authorization check with skipped processing indicates the provider gate is closed. |
-| GitHub validation passes but deployment is skipped | The deployment variable or GitHub environment is missing | Verify the deployment gate and environment with a repository admin. See [CI/CD setup](DATABRICKS_CI_CD.md). |
+| GitHub validation passes but deployment is skipped | Pushes/PRs validate only; plan/deploy require explicit main-branch dispatch and an unlocked protected environment | Review the expected workflow operation and [CI/CD setup](DATABRICKS_CI_CD.md); do not weaken the gate. |
 | Quota exhausted | Free Edition limits | Lower frequency, avoid concurrency, monitor usage |
 | Misleading clinical chart | Counts interpreted as patient incidents | Rename metrics "reference rows" and warn users |
 | Patient remarks found in owned data | Privacy contract violated | Stop publication and investigate; do not commit/export sensitive data |
 
 ## Checks available before Databricks runtime
-- `python -m pip install 'pytest>=8,<9' 'PyYAML>=6,<7' 'pyspark==3.5.3'`
-- `python -m pytest tests -q`
+- `python -m pip install 'pytest==9.0.3' 'PyYAML==6.0.3' 'pyspark==3.5.8'`
+- `python -m pytest tests -q` (set `SPARK_LOCAL_IP=127.0.0.1` in a local isolated runner if its hostname resolves to an unavailable interface).
 - GitHub Actions also runs the real notebook Python transformations on synthetic PySpark DataFrames; `saveAsTable` is intercepted to simulate isolated owned-table writes. This **does not** verify Delta transaction or Unity Catalog behavior.
 
 ## Checks required in Databricks
-- Source preflight succeeds and provider license permits replication.
+- Review applicable provider authorization and explicit operator approval before any source preflight or data access.
 - All 3 Bronze snapshot tables are created and carry source hashes.
-- All 4 Silver tables, 7 Gold marts and 2 Ops logs appear.
+- Reconcile definitions to live metadata: three Bronze snapshots, four Silver tables, seven physical Gold generation tables, three Ops tables and one Gold publication manifest (18 current definitions across four schemas). Retained legacy Gold marts are additional historical assets, not current outputs.
 - Quality log has passed checks.
 - Incremental-detection behavior is tested with an unchanged run.
 - Dashboard visuals open without SQL errors, and privacy controls are reviewed.

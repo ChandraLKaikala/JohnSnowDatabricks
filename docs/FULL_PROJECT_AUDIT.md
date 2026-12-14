@@ -1,5 +1,7 @@
 # Full Project Audit — DrugSafety360 (2026-11-04)
 
+Historical and cumulative evidence below must be read with its stated revision/date. See [the December 14 audit](../FULL_REPOSITORY_AUDIT.md) for independently reviewed source, fresh local tests, and current verification blockers. Prior live claims were not revalidated by this offline audit.
+
 ## Scope and outcome
 - Repository: ChandraLKaikala/JohnSnowDatabricks.
 - Source catalog: john_snow_labs_adverse_drug_and_product_reaction.drug_and_product_reaction.

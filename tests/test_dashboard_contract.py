@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+from sql_template_helpers import retained_sql_template
+
 DASH = Path(__file__).resolve().parents[1] / "dashboards/jsl_source_explorer.json"
 GOLD_DASH = Path(__file__).resolve().parents[1] / "dashboards/gold_explorer.lvdash.json"
 BT = chr(96)
@@ -95,8 +97,7 @@ def test_querylines_and_source_allowlist():
     assert {d["name"] for d in dash["datasets"]} == set(TABLES)
     for dataset in dash["datasets"]:
         assert "config" not in dataset, "Unsupported legacy dataset config"
-        assert len(dataset["queryLines"]) == 1
-        sql = dataset["queryLines"][0]
+        sql = retained_sql_template("".join(dataset["queryLines"]))
         assert sql.startswith("SELECT 1 AS " + BT + "record_marker" + BT + ", ")
         expected_source = BT + CATALOG + BT + "." + BT + SCHEMA + BT + "." + BT + TABLES[dataset["name"]] + BT
         assert sql.endswith(" FROM " + expected_source)
@@ -162,7 +163,7 @@ def test_widgets_have_resolved_binding_names_and_supported_expressions():
 
 def test_status_page_and_no_gold_or_patient_text_source_queries():
     dash = load()
-    all_sql = " ".join(d["queryLines"][0] for d in dash["datasets"])
+    all_sql = " ".join("".join(d["queryLines"]) for d in dash["datasets"])
     assert "drugsafety360_gold" not in all_sql
     assert not any(term in all_sql for term in FORBIDDEN)
     text = " ".join(
@@ -180,8 +181,7 @@ def test_gold_querylines_and_allowlist():
     assert {d["name"] for d in dash["datasets"]} == set(GOLD_TABLES)
     for dataset in dash["datasets"]:
         assert "config" not in dataset, "Unsupported legacy dataset config"
-        assert len(dataset["queryLines"]) == 1
-        sql = dataset["queryLines"][0]
+        sql = retained_sql_template("".join(dataset["queryLines"]))
         assert sql.startswith("SELECT 1 AS " + BT + "record_marker" + BT + ", ")
         expected_source = (
             BT + GOLD_CATALOG + BT + "." + BT + GOLD_SCHEMA + BT + "."
@@ -262,7 +262,7 @@ def test_gold_widgets_have_resolved_binding_names_and_supported_expressions():
 
 def test_gold_no_source_or_patient_text_queries():
     dash = load_gold()
-    all_sql = " ".join(d["queryLines"][0] for d in dash["datasets"])
+    all_sql = " ".join("".join(d["queryLines"]) for d in dash["datasets"])
     assert "drugsafety360_gold" in all_sql
     assert CATALOG not in all_sql
     assert not any(term in all_sql for term in FORBIDDEN)

@@ -4,6 +4,9 @@ A documented, reproducible **Databricks Free Edition-oriented** Medallion lakeho
 
 ## Verified deployment
 
+The records below are dated historical evidence. The [December 14 repository audit](FULL_REPOSITORY_AUDIT.md) records the exact source revision and fresh local checks; current workspace state remains unverified because authorized workspace access was unavailable.
+
+
 On December 12, 2026, the adopted `dev` job ran at midnight America/Chicago. The authorization check and its condition succeeded, and all five Marketplace processing tasks were excluded. The later guarded deployment of `d8a1d5c` preserved the job ID and daily schedule, and its source was verified against GitHub. See the [native scheduled run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/780486882579276), [guarded deployment](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48956470785), and [Marketplace terms](docs/MARKETPLACE_USAGE.md).
 
 The Workspace Gold Explorer is an unpublished draft. The optional Source Explorer is retained as reference JSON. GitHub Actions validates changes, and automated deployment requires the configuration in the [deployment runbook](docs/DATABRICKS_CI_CD.md).
@@ -28,25 +31,26 @@ Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.dru
 
 The adopted `dev` Databricks job runs daily at midnight America/Chicago. It evaluates the Marketplace authorization gate before the five sequential processing tasks: **Bronze → Silver → Gold → Quality → Maintenance**. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
 
-The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only the seven Gold marts. Its counts are reference-record / annotation counts, not incidence or risk.
+The Gold Explorer repository template (`dashboards/gold_explorer.lvdash.json`) retains the seven legacy mart queries as nonexecuting comments. All provider-derived SQL and dashboard data queries fail closed until a reviewed grant and explicit operator approval support a separate query change. Existing live and historical dashboards are untouched. These counts mean reference records or annotations; they do not measure incidence or risk.
 
 > **No `drugsafety360_quality` schema — BY DESIGN.** There is deliberately no `workspace.drugsafety360_quality` schema. Quality results live in `workspace.drugsafety360_ops.quality_check_log`, written by `src/04_quality_gate.py` alongside the ingestion log. Do not create a `drugsafety360_quality` schema; a missing one is not a gap.
 
 ## Contents
 
+- `src/00_check_marketplace_authorization.py`: metadata-only grant check for the scheduled authorization branch.
 - `src/00_source_preflight.py`: read-only source presence/schema/count check.
 - `src/00_workspace_readonly_audit.py`: read-only inventory of your workspace files for CareFlow360/Retail-AI cleanup review. **No moves/deletes.**
 - `src/01_bronze_ingest.py`: change-aware snapshots into owned Unity Catalog Delta tables.
 - `src/02_silver_standardize.py`: normalization, current snapshots and ADR quarantine.
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
 - `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log.
-- `src/05_maintenance.py`: weekly authorized housekeeping for Bronze, Silver and Gold. Uses `DESCRIBE DETAIL` to compact tables with many small files and keeps a seven-day Delta file-retention window.
+- `src/05_maintenance.py`: weekly authorized housekeeping for three Bronze, four Silver and seven physical Gold generation tables. Compaction uses file metadata; VACUUM additionally requires `verified_consumer_retention=true` and retains at least seven days.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and serverless Job.
-- `sql/read_only_source_validation.sql`: source SQL checks.
-- `sql/post_deployment_validation.sql`: read-only Bronze orphan inventory and pinned versioned Gold quality evidence after an authorized run, with retained legacy Gold labeled separately.
-- `sql/maintenance.sql`: the table-by-table commands for an authorized manual recovery. Use the notebook for conditional maintenance.
-- `dashboards/jsl_source_explorer.json`: reference JSON for the optional source-data AI/BI dashboard (3 pages, 17 widgets). The plain JSON filename keeps it from registering another dashboard when the Workspace Git folder is pulled.
-- `dashboards/gold_explorer.lvdash.json`: Gold-backed AI/BI dashboard (1 page, 6 visual widgets + header; SQL queryLines datasets over the 7 Gold marts only; importing this file does not automatically publish or execute it).
+- `sql/read_only_source_validation.sql`: disabled source query examples plus a metadata-only inventory.
+- `sql/post_deployment_validation.sql`: disabled query examples for Bronze orphan inventory and pinned versioned Gold evidence, with metadata-only table inventory still available.
+- `sql/maintenance.sql`: 14 metadata-only `DESCRIBE DETAIL` statements; it performs no maintenance. Use the gated notebook for separately authorized conditional maintenance.
+- `dashboards/jsl_source_explorer.json`: disabled reference JSON for the optional source-data AI/BI dashboard (3 pages, 17 widgets). The plain JSON filename keeps it from registering another dashboard when the Workspace Git folder is pulled.
+- `dashboards/gold_explorer.lvdash.json`: disabled Gold-backed AI/BI template (1 page, 6 visual widgets + header; original seven query definitions retained in comments).
 - `tests/test_contract.py` + `tests/test_spark_pipeline.py` + `tests/test_dashboard_contract.py` + `.github/workflows/static-checks.yml`: source-format/bundle contract tests and **synthetic PySpark execution of notebook transformations**. Spark tests simulate owned-table writes in memory; they do not test Databricks Delta/Unity Catalog I/O.
 - `docs/CELL_BY_CELL.md`: **cell-by-cell explanations** matching each notebook's explicit `# COMMAND ----------` boundaries.
 - `docs/ARCHITECTURE.md`: detailed design and governance explanation.
@@ -64,8 +68,8 @@ The Gold-backed dashboard (`dashboards/gold_explorer.lvdash.json`) queries only 
 1. In Databricks, create a **Git folder** under your user home named `DrugSafety360`; choose **GitHub** and repository URL: https://github.com/ChandraLKaikala/JohnSnowDatabricks . Select the repository default branch (`main`).
 2. Open the Git folder and verify `src`, `docs`, `resources`, `sql`, and `databricks.yml` are visible. The Python files use Databricks notebook-source markers; open each under `src` as notebooks.
 3. Confirm rights to automated access, copying, and retention before using the Marketplace data. See [Marketplace usage and retention](docs/MARKETPLACE_USAGE.md).
-4. **Preferred (no local CLI required):** open the Git folder in the Databricks **bundle editor** (it is recognized by root `databricks.yml`), choose the **Deployments** panel, select `dev`, click **Deploy** and confirm, then check the `drugsafety360_refresh` job. The editor requires workspace-file support and serverless permissions; see `docs/DEPLOYMENT_GUIDE.md`.
-5. **Alternative CLI:** `databricks bundle validate -t dev`, `databricks bundle deploy -t dev`.
+4. Before any deploy, use the existing owner identity and verify the `dev` bundle summary binds `drugsafety360_refresh` to job `1006176148395277`. Inspect a plan that preserves the current resource and midnight America/Chicago schedule. Stop if the binding is absent or another bundle owns it; follow [the adoption runbook](docs/DATABRICKS_CI_CD.md#verify-the-existing-drugsafety360-deployment).
+5. After separate deployment approval, apply the reviewed saved plan through the guarded workflow. The workspace bundle editor is an alternative only when it uses the same verified deployment identity, root, target and existing binding. See [deployment prerequisites](DEPLOYMENT_SAFETY_CHECKLIST.md).
 6. The adopted `dev` job keeps its schedule enabled with provider processing disabled by default. The alternate `free` target stays inactive. Use synthetic tests for isolated checks. Git-folder sync updates the checkout. The bundle deploy step updates the Job and its files.
 7. Do not import this project into your CareFlow360 or Retail-AI directories. This is a **third independent project**.
 
@@ -90,7 +94,7 @@ See [DEPLOYMENT_GUIDE](docs/DEPLOYMENT_GUIDE.md), [CELL_BY_CELL](docs/CELL_BY_CE
 
 ### Reliability corrections
 
-The latest audit adds all-source preflight before any Bronze writes, a poll-level run ID with real active snapshot IDs, full Bronze/Silver/Gold count reconciliation, and failure-path PySpark tests. See [CODE_REVIEW](docs/CODE_REVIEW.md). It still cannot guarantee atomic cross-table commits or runtime compatibility in your Databricks workspace.
+Earlier reliability work added all-source preflight before any Bronze writes, a poll-level run ID with real active snapshot IDs, full Bronze/Silver/Gold count reconciliation, and failure-path PySpark tests. See [CODE_REVIEW](docs/CODE_REVIEW.md). It still cannot guarantee atomic cross-table commits or runtime compatibility in your Databricks workspace.
 
 
 ### Committed-snapshot protection
@@ -102,7 +106,7 @@ Silver reads the last completed three-source Bronze ingestion **manifest**, not 
 
 The earlier dashboard export used a broken dataset contract and unbound measure expressions. The reviewed source-dashboard JSON now uses SQL queryLines, a record_marker COUNT, and matching widget field bindings. The GitHub workflow tests these bindings. Refer to [FULL_PROJECT_AUDIT](docs/FULL_PROJECT_AUDIT.md) for verified findings and remaining risks.
 
-**Historical evidence (November 5, 2026):** The earlier four-task deployment produced 16 Delta tables across four schemas and passed 24 of 24 quality checks. An unchanged-source rerun logged `changed=false` for each source and reused its snapshot ID. See [the current verified deployment](#verified-deployment) for the pre-gate processing job.
+**Historical evidence (November 5, 2026):** The earlier four-task deployment produced 16 Delta tables across four schemas and passed 24 of 24 quality checks. An unchanged-source rerun logged `changed=false` for each source and reused its snapshot ID. See [the current verified deployment](#verified-deployment) for the later authorization-gated job.
 
 ## GitHub Actions deployment
 
