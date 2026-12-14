@@ -5,7 +5,10 @@ Build a reproducible, governed data engineering portfolio project on Databricks 
 
 The business goal is **product-label and text-annotation exploration**. It is **not** measuring spontaneous adverse-event incidence, computing clinical risks, validating causal associations or forecasting real-time patient events.
 
-## Verified source (observed 2026-11-04)
+## Historical source observations (November 4, 2026; not reverified here)
+
+The source identifiers below are configured in code. Row counts, provider metadata and workspace observations are dated project records, not a fresh inspection during the December 14 audit. Authorized workspace access was unavailable and no provider data was read.
+
 - Catalog: `john_snow_labs_adverse_drug_and_product_reaction`.
 - Data schema: `drug_and_product_reaction`.
 - `adverse_reaction_with_preferred_term_and_system_organ_class_codes`: 64,482 rows; 917 medicinal products, 575 active substances, 6,910 distinct reaction terms, 3,140 PT codes, 30 SOC codes.
@@ -38,7 +41,7 @@ excludes control/log tables, and requires a separate retention approval for
 VACUUM. There are no streaming checkpoints or ML models in this project.
 
 
-The connected workspace has a Gold Explorer draft based on `dashboards/gold_explorer.lvdash.json`. The retained repository template has seven disabled datasets; the original legacy queries remain in comments. No live dashboard was changed by this audit. The optional disabled Source Explorer definition lives in `dashboards/jsl_source_explorer.json` as a reference. See [the deployment guide](DEPLOYMENT_GUIDE.md#6-dashboard) for the independent checks required before publication.
+Historical project records identify an unpublished Gold Explorer draft based on `dashboards/gold_explorer.lvdash.json`. The retained repository template has seven disabled datasets; the original legacy queries remain in comments. No live dashboard was changed by this audit. The optional disabled Source Explorer definition lives in `dashboards/jsl_source_explorer.json` as a reference. See [the deployment guide](DEPLOYMENT_GUIDE.md#6-dashboard) for the independent checks required before publication.
 
 ## Bronze semantics
 A source table is not a Kafka topic. There is no dependable event ID in the verified schema. A full snapshot can at best detect that the *multiset* of current source records changed. For each source:
@@ -97,7 +100,7 @@ Silver records an intent in `workspace.drugsafety360_ops.refresh_state` before t
 
 Gold uses one typed Delta generation table per mart. Silver pins its expected Gold head and selects the staged or previously validated generation for each mart. Job retries use a per-generation Delta transaction identifier, and a failed Gold or quality run cannot move the active release. The quality task reconciles all seven marts, including executive snapshot freshness, before a conditional Delta merge inserts both the release receipt and active pointer in one transaction. The monotonic Gold release sequence is distinct from the Bronze polling and downstream refresh log. Activation refuses to re-register an existing release ID, and recovery or unchanged quality checks reject a plan that no longer represents the active release.
 
-The daily job skips the provider processing branch while the grant is absent. Its existing Gold dashboard continues to reference its existing tables. The first authorized run stages all seven marts without overwriting those tables. After the owner has documented a grant covering private staging, historical releases and reader access, configure consumers to pass one explicit release ID to every dataset, using [the pinned query](../sql/read_pinned_gold_release.sql). A previous release remains addressable while its authorized generation rows exist. No production query or dashboard has been switched to the versioned interface. The [generated-data publication check](SYNTHETIC_PUBLICATION.md) covers isolated synthetic readers and history.
+The configured daily job skips the provider processing branch while the grant is absent; current live execution was not inspected. Historical records describe the existing Gold dashboard as referencing legacy tables; its current deployed query text was not accessible in this audit. The first authorized run stages all seven marts without overwriting those tables. After the owner has documented a grant covering private staging, historical releases and reader access, configure consumers to pass one explicit release ID to every dataset, using [the pinned query](../sql/read_pinned_gold_release.sql). A previous release remains addressable while its authorized generation rows exist. No production query or dashboard has been switched to the versioned interface. The [generated-data publication check](SYNTHETIC_PUBLICATION.md) covers isolated synthetic readers and history.
 
 ## Data privacy, security and provider rights
 - Reads are limited to the John Snow Labs shared catalog.

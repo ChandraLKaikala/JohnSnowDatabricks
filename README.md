@@ -9,9 +9,9 @@ The records below are dated historical evidence. The [December 14 repository aud
 
 On December 12, 2026, the adopted `dev` job ran at midnight America/Chicago. The authorization check and its condition succeeded, and all five Marketplace processing tasks were excluded. The later guarded deployment of `d8a1d5c` preserved the job ID and daily schedule, and its source was verified against GitHub. See the [native scheduled run](https://dbc-11dcf304-ed66.cloud.databricks.com/jobs/1006176148395277/runs/780486882579276), [guarded deployment](https://github.com/ChandraLKaikala/JohnSnowDatabricks/actions/runs/48956470785), and [Marketplace terms](docs/MARKETPLACE_USAGE.md).
 
-The Workspace Gold Explorer is an unpublished draft. The optional Source Explorer is retained as reference JSON. GitHub Actions validates changes, and automated deployment requires the configuration in the [deployment runbook](docs/DATABRICKS_CI_CD.md).
+Historical project records identify the Workspace Gold Explorer as an unpublished draft; this audit did not inspect its current live state. The optional Source Explorer is retained as reference JSON. GitHub Actions validates changes, and automated deployment requires the configuration in the [deployment runbook](docs/DATABRICKS_CI_CD.md).
 
-## Dataset: exact installed source
+## Dataset: configured source and historical observations
 
 Catalog: `john_snow_labs_adverse_drug_and_product_reaction`
 

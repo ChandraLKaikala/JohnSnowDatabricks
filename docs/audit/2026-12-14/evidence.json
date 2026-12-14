@@ -1,0 +1,613 @@
+{
+  "date": "2026-12-14",
+  "repository": "ChandraLKaikala/JohnSnowDatabricks",
+  "baseline_commit": "68830aa68cc8557dd8c056cb66dc3c21d608c6e1",
+  "baseline_branch": "main",
+  "initial_state": "clean",
+  "review_branch": "audit/2026-12-14-drugsafety360",
+  "local_tested_correction_commit": "45ed97cb262ff532f1fae04e56187812838fb103",
+  "remote_equivalent_correction_commit": "882154f1ac45ecbabfccdbcf70967d2a4d56a866",
+  "content_identical_git_tree": "3a13a97790cb9b57121e080ddb3655c9f4faa151",
+  "coverage": {
+    "baseline_files": 94,
+    "baseline_lines": 15208,
+    "baseline_notebooks": 8,
+    "baseline_cells": 58,
+    "reviewed_baseline_files": 94,
+    "reviewed_baseline_lines": 15208,
+    "reviewed_baseline_cells": 58,
+    "coverage_percent": 100,
+    "method": "Complete text read, not enumeration-only; no tracked binary assets",
+    "final_files_accounted_for": 104,
+    "new_regression_files": 2,
+    "new_audit_artifacts": 8
+  },
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "main_interpreter": "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+    "pyspark": "3.5.8",
+    "pytest": "9.0.3",
+    "PyYAML": "6.0.3",
+    "java": "OpenJDK 21.0.13.1",
+    "CI_java": "17",
+    "CI_python": "3.11",
+    "SPARK_LOCAL_IP": "127.0.0.1",
+    "native_databricks_available": false
+  },
+  "execution_results": [
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests --ignore=tests/test_spark_pipeline.py -q --junitxml=.git/audit-evidence/baseline_non_spark.xml",
+      "exit_code": 1,
+      "execution_scope": "baseline local generated Spark/SQLite; Spark network configuration failed",
+      "timestamp": "2026-12-14T03:07:30.788684-06:00",
+      "duration_seconds": 6.686,
+      "primary_cases": 215,
+      "passed": 201,
+      "failed": 7,
+      "errors": 7,
+      "skipped": 0,
+      "passing_subtests": 37,
+      "failure_evidence": [
+        {
+          "test": "tests.test_post_deployment_validation::test_all_orphans_require_a_committed_poll_for_the_same_source[True]",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_post_deployment_validation::test_all_orphans_require_a_committed_poll_for_the_same_source[False]",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_post_deployment_validation::test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_later_checks",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_post_deployment_validation::test_pinned_gold_readers_require_exact_activated_receipt_and_generation",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_activation_readback::test_lost_acknowledgement_requires_exact_historical_commit",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_age_preview_sql::test_age_preview_rejects_changed_or_ambiguous_immutable_evidence",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_dashboard_filters::test_saved_datasets_require_unique_manifest_and_published_receipt",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_dashboard_filters::test_freshness_distinguishes_source_change_from_migration_and_rollback",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_manifest_integrity::test_manifest_and_bootstrap_guards_execute_in_spark",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_pin_evidence::test_repin_requires_exact_manifest_and_timestamped_receipt",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_pointer_recovery::test_read_only_recovery_verifies_explicit_release_with_broken_pointer",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_readback_benchmark::test_generated_readback_benchmark_measures_all_seven_typed_marts",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_synthetic_rollback_evidence::test_rollback_rejects_damaged_receipt_and_manifest_before_attempt",
+          "status": "failure",
+          "message": "py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        },
+        {
+          "test": "tests.test_typed_gold_readback::test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases",
+          "status": "error",
+          "message": "failed on setup with \"py4j.protocol.Py4JJavaError: An error occurred while calling None.org.apache.spark.api.java.JavaSparkContext."
+        }
+      ],
+      "junit_sha256": "a962f830da28484e34389240b72e8a7dbb5151456bebf0786b6d1216935e9287",
+      "stdout_sha256": "9e1c491331a199287a202c878124b0160fbf71e5e471294d1fdd53dbae6c506d"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests --ignore=tests/test_spark_pipeline.py -q --junitxml=.git/audit-evidence/baseline_non_spark_loopback.xml",
+      "exit_code": 0,
+      "execution_scope": "baseline local generated Spark/SQLite",
+      "timestamp": "2026-12-14T03:07:48.751365-06:00",
+      "duration_seconds": 84.554,
+      "primary_cases": 215,
+      "passed": 215,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 37,
+      "failure_evidence": [],
+      "junit_sha256": "a2b8a67d4b9f69f817acb8168febaf579fe3f3e47f89a73f16237d16e87336f9",
+      "stdout_sha256": "6c8580d17f3c7306013735b7f3962c50ef4e1a950473da1497e02ffb41ed7c1f"
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest .github --ignore=.github/test_delta_release_acceptance.py -q --junitxml=.git/audit-evidence/baseline_github.xml",
+      "exit_code": 0,
+      "execution_scope": "unchanged CI helper and localhost HTTPS fixture tests",
+      "timestamp": "2026-12-14T03:07:49.981158-06:00",
+      "duration_seconds": 7.92,
+      "primary_cases": 70,
+      "passed": 70,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 142,
+      "failure_evidence": [],
+      "junit_sha256": "640d76caa7bafaf36a2b9c4414894ecdd0c3db1f7446dba363ee40bb9bba7b5c",
+      "stdout_sha256": "e1c285fb451f6dcead1cb0476354203dfb828e566cc856bad357c0ae0f2eb56f"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_authorization_entrypoints.py tests/test_spark_pipeline.py::test_quality_rejects_wrong_executive_snapshot_freshness -q --basetemp=.git/audit-tmp/reproduction --junitxml=.git/audit-evidence/new_regressions_before.xml",
+      "exit_code": 1,
+      "execution_scope": "baseline source plus new regression tests; intentional failure reproduction",
+      "timestamp": "2026-12-14T03:11:53.923762-06:00",
+      "duration_seconds": 79.653,
+      "primary_cases": 7,
+      "passed": 0,
+      "failed": 7,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "failure_evidence": [
+        {
+          "test": "tests.test_authorization_entrypoints::test_data_sql_templates_are_disabled_without_table_reads[read_only_source_validation.sql]",
+          "status": "failure",
+          "message": "assert \"raise_error('Marketplace data queries are disabled\" in \"SELECT\\n  COUNT(*) AS reference_rows,\\n  COUNT(DISTINCT Medicinal_Product) AS medicinal_products,\\n  COUNT(DISTINCT A...ROM workspace.information_schema.tables\\nWHERE table_schema LIKE 'drugsafety360_%'\\nORDER BY table_schema, table_name;\""
+        },
+        {
+          "test": "tests.test_authorization_entrypoints::test_data_sql_templates_are_disabled_without_table_reads[post_deployment_validation.sql]",
+          "status": "failure",
+          "message": "assert \"raise_error('Marketplace data queries are disabled\" in '\\nSHOW TABLES IN workspace.drugsafety360_bronze;\\nSHOW TABLES IN workspace.drugsafety360_silver;\\nSHOW TABLES IN work...name = expected.check_name\\nGROUP BY release.publication_id, release.poll_id, expected.mart\\nORDER BY expected.mart;\\n'"
+        },
+        {
+          "test": "tests.test_authorization_entrypoints::test_data_sql_templates_are_disabled_without_table_reads[read_pinned_gold_release.sql]",
+          "status": "failure",
+          "message": "assert \"raise_error('Marketplace data queries are disabled\" in 'WITH active AS (\\n    SELECT min(release_id) AS release_id, min(sequence) AS sequence,\\n           min(generations) A... poll_id, check_name, observed, passed, run_at\\nFROM checks\\nWHERE run_at = latest_validation_at\\nORDER BY check_name;'"
+        },
+        {
+          "test": "tests.test_authorization_entrypoints::test_dashboard_templates_are_disabled_without_table_resolution[jsl_source_explorer.json]",
+          "status": "failure",
+          "message": "assert \"raise_error('Marketplace data queries are disabled\" in 'SELECT 1 AS `record_marker`, `Medicinal_Product`, `Active_Substance`, `Adverse_Drug_Reaction_Term`, `MedDRA_PT_Code`,..._and_product_reaction`.`drug_and_product_reaction`.`adverse_reaction_with_preferred_term_and_system_organ_class_codes`'"
+        },
+        {
+          "test": "tests.test_authorization_entrypoints::test_dashboard_templates_are_disabled_without_table_resolution[gold_explorer.lvdash.json]",
+          "status": "failure",
+          "message": "assert \"raise_error('Marketplace data queries are disabled\" in 'SELECT 1 AS `record_marker`, `reference_rows`, `distinct_products`, `distinct_substances`, `distinct_reaction_terms`,...`, `clinical_trial_tagged_rows`, `postmarketing_tagged_rows` FROM `workspace`.`drugsafety360_gold`.`executive_metrics`'"
+        },
+        {
+          "test": "tests.test_spark_pipeline::test_quality_rejects_wrong_executive_snapshot_freshness[None]",
+          "status": "failure",
+          "message": "Failed: DID NOT RAISE <class 'RuntimeError'>"
+        },
+        {
+          "test": "tests.test_spark_pipeline::test_quality_rejects_wrong_executive_snapshot_freshness[damaged_at1]",
+          "status": "failure",
+          "message": "Failed: DID NOT RAISE <class 'RuntimeError'>"
+        }
+      ],
+      "junit_sha256": "d435e12bad1ccb21d319d9edb39779e62fc706e350dd60ec68edf2d0def0cfe0",
+      "stdout_sha256": "2a570e5eda74abee654cb61f23723d556cffb363abc5bde3b6d27be73d08dd8f"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_authorization_entrypoints.py tests/test_dashboard_contract.py tests/test_post_deployment_validation.py tests/test_spark_pipeline.py::test_quality_rejects_wrong_executive_snapshot_freshness -q --basetemp=.git/audit-tmp/regression --junitxml=.git/audit-evidence/new_regressions_after.xml",
+      "exit_code": 1,
+      "execution_scope": "intermediate correction; one retained-query contract adaptation incomplete",
+      "timestamp": "2026-12-14T03:14:32.024617-06:00",
+      "duration_seconds": 80.875,
+      "primary_cases": 18,
+      "passed": 17,
+      "failed": 1,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "failure_evidence": [
+        {
+          "test": "tests.test_dashboard_contract::test_gold_no_source_or_patient_text_queries",
+          "status": "failure",
+          "message": "AssertionError: assert 'drugsafety360_gold' in '-- DISABLED: retained provider queries require separate authorization and operator approval.\\n -- DISABLED: retained ...nd operator approval.\\n -- DISABLED: retained provider queries require separate authorization and operator approval.\\n'"
+        }
+      ],
+      "junit_sha256": "4fca9fbbd91da9f114cbef60fb2d09efd41ac1132d1d4beba9f1da1f2738c6d6",
+      "stdout_sha256": "b8f6e828cc7cfa08332f8c0dfcfc2487ffd655634cb716d5e76e7de58a29b4e8"
+    },
+    {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests -q --basetemp=.git/audit-tmp/full --junitxml=.git/audit-evidence/full_corrected.xml",
+      "exit_code": 1,
+      "execution_scope": "final correction; two missing temporary-parent setup errors",
+      "timestamp": "2026-12-14T03:16:40.731717-06:00",
+      "duration_seconds": 488.691,
+      "primary_cases": 296,
+      "passed": 294,
+      "failed": 0,
+      "errors": 2,
+      "skipped": 0,
+      "passing_subtests": 37,
+      "failure_evidence": [
+        {
+          "test": "tests.test_native_activation_audit_contracts::test_pin_rejects_duplicate_json_and_symlink",
+          "status": "error",
+          "message": "failed on setup with \"FileNotFoundError: [Errno 2] No such file or directory: '/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.git/audit-tmp/full'\""
+        },
+        {
+          "test": "tests.test_native_activation_audit_contracts::test_pin_detects_concurrent_file_change",
+          "status": "error",
+          "message": "failed on setup with \"FileNotFoundError: [Errno 2] No such file or directory: '/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.git/audit-tmp/full'\""
+        }
+      ],
+      "junit_sha256": "cc1df06dbee64434adb978803a77a9cbeeb4936723b75ee985497dc0b2ea20b9",
+      "stdout_sha256": "67f3fe6493b116fb24b3bcc6295d53d5233a48923ef73d0d101c2bad38742d62"
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_native_activation_audit_contracts.py::test_pin_rejects_duplicate_json_and_symlink tests/test_native_activation_audit_contracts.py::test_pin_detects_concurrent_file_change -q --basetemp=.git/audit-tmp/temp-diagnosis",
+      "exit_code": 1,
+      "execution_scope": "runner diagnostic",
+      "primary_cases": 2,
+      "passed": 0,
+      "failed": 0,
+      "errors": 2,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "duration_seconds": 0.11,
+      "failure_evidence": "FileNotFoundError: .git/audit-tmp parent missing; pytest creates basetemp without parents=True"
+    },
+    {
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest tests/test_native_activation_audit_contracts.py::test_pin_rejects_duplicate_json_and_symlink tests/test_native_activation_audit_contracts.py::test_pin_detects_concurrent_file_change -q --basetemp=.git/audit-tmp/temp-diagnosis --junitxml=.git/audit-evidence/temp_fixture_retry.xml",
+      "exit_code": 0,
+      "execution_scope": "same exact two cases after creating missing parent; no code changes",
+      "timestamp": "2026-12-14T03:19:21.238169-06:00",
+      "duration_seconds": 0.091,
+      "primary_cases": 2,
+      "passed": 2,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "failure_evidence": [],
+      "junit_sha256": "ccb175817c812d9f88d0433aef7596182888aa8373fc37577cb6cd0cafb179fb",
+      "stdout_sha256": "f4c61c0ac8f55c6c9a2d6c593731bf5f8c4a6c5bebbe514284fd4f899818f9e0",
+      "preparation_command": "mkdir -p .git/audit-tmp"
+    },
+    {
+      "repository": "JohnSnowDatabricks",
+      "command": [
+        "/workspace/scratch/643f3d67d927/delta-audit-venv/bin/python",
+        ".github/test_delta_release_acceptance.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.776,
+      "log": "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks-test_delta_release_acceptance.py.log",
+      "summary": [
+        "....",
+        "----------------------------------------------------------------------",
+        "Ran 4 tests in 0.506s",
+        "",
+        "OK"
+      ],
+      "baseline_commit": "68830aa68cc8557dd8c056cb66dc3c21d608c6e1",
+      "tested_script_sha256": "cc0cac876e799ac724f507c619a783b806a31ec64e0f45ea049a81b4a8cd5d58",
+      "execution_type": "local generated-data Delta-RS",
+      "native_databricks": false,
+      "primary_cases": 4,
+      "passed": 4,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passing_subtests": 0,
+      "stdout_sha256": "8b6c3b6e6373d85268bd1a6f769d5b18ac676e8077c76320a6468b59127bb5de"
+    }
+  ],
+  "aggregate_all_recorded_invocations": {
+    "primary_cases": 829,
+    "passed": 803,
+    "failed": 15,
+    "errors": 11,
+    "skipped": 0,
+    "passing_subtests": 253
+  },
+  "distinct_final_results": {
+    "primary_cases": 370,
+    "passed": 370,
+    "failed": 0,
+    "errors_remaining": 0,
+    "skipped": 0,
+    "passing_subtests": 179,
+    "method": "296 main after exact two-case environment rerun; 70 unchanged CI-helper; 4 generic Delta-RS; no native acceptance counted"
+  },
+  "module_sha256": {
+    "src/00_check_marketplace_authorization.py": "efacfebb5140033f01634f2d48ccdfe97ae7889319d358267e963fa9fe62da07",
+    "src/00_source_preflight.py": "b722ec7e378b7c62c7e36f8b92fc37e6f6ec3e5729431a5f828349adadece77c",
+    "src/00_workspace_readonly_audit.py": "4e676ea226a445dcf5106d4b60832a19703b1248882ce8beee83bb991eb4ad68",
+    "src/01_bronze_ingest.py": "71e008ca0fe33e2abc72de1cb857a7b7db7f975ed591fcc03707e0e3298c03ca",
+    "src/02_silver_standardize.py": "df16910ce67d82136fb0f3c1b81e69d538dc3da9d2a0e24c357bc84400125904",
+    "src/03_gold_analytics.py": "145c75b5c90874afac6655f867cf982d327dfdb651a7842300678523024c074f",
+    "src/04_quality_gate.py": "786d0d806c7874a98707a509c113b9414a578708ec7fdcf1a9b0abc376b2ab20",
+    "src/05_maintenance.py": "85542d4a5765f4016d63ed163086d23f60cae11421a2579a054a33b7cc216e16",
+    "src/gold_publication.py": "a9209479397145fe53af626b4972a9a8f8c63df56d27f40e1ac57957a2800f1a",
+    "src/marketplace_authorization.py": "b71058350bfe70a93bddd178c144e96563a37915591884d50f000826ec4dfe10",
+    "src/refresh_state.py": "3f9821f80adc7bd02c65bb6f274df4b10b784765879576a86ee478fac5c15aef",
+    "synthetic/__init__.py": "828f2d4c602ea65edf9c46263e01fc26198e6c4614a43c10fcdeb6530907dd07",
+    "synthetic/benchmark.py": "8f9a1d93c3c9f5ec4c33984e24911879fa46562ad24797c18544c8f2fc03d049",
+    "synthetic/dashboard_pin.py": "f94ba9aedc956fb0005d5eb8c9543ee0c1f152847feddc371f9884ac588a0560",
+    "synthetic/delta_publication.py": "31ef9578163a9febc439d7cb25ed5119c511cde14e6de394bfdce885eddd1710",
+    "synthetic/native_acceptance.py": "812e16dbbed1153a7a728001d57de62eeb14446698d2b8002e58a22144ceac1e",
+    "synthetic/pointer_recovery.py": "487948321372b120e202d1f807704804f7fe9636103663bf5fdecdae33cab08c",
+    "synthetic/publication.py": "96ca9545570bce3a6504c8300fa1c75b5b3d60a7866fccfab35fc435401ed93e",
+    "synthetic/readback_benchmark.py": "7aaefed5abbdb19947aacae08237ae2ec34b6f62f9a268cdc7b44a03a8f329d8",
+    "synthetic/typed_gold_readback.py": "29325f6da1103f1ec67c20b083fb3ca426ef495f6a1bccddd22497e837acdb9f"
+  },
+  "security": {
+    "scanner": "gitleaks 8.30.1",
+    "archive_sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "scope": "All reachable Git refs and current checkout; no deleted unreachable objects or external workspace secrets",
+    "results": [
+      {
+        "repository": "JohnSnowDatabricks",
+        "scope": "git",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "git",
+          "--log-opts=--all",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks-gitleaks-git.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:53.024346+00:00",
+        "exit_code": 0,
+        "finding_count": 0,
+        "findings": [],
+        "report_exists": true,
+        "log_tail": []
+      },
+      {
+        "repository": "JohnSnowDatabricks",
+        "scope": "dir",
+        "command": [
+          "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+          "dir",
+          "--no-banner",
+          "--redact=100",
+          "--exit-code=42",
+          "--report-format=json",
+          "--report-path",
+          "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks-gitleaks-dir.json",
+          "."
+        ],
+        "started_at_utc": "2026-12-14T09:07:53.025032+00:00",
+        "exit_code": 42,
+        "finding_count": 1,
+        "findings": [
+          {
+            "rule": "private-key",
+            "path": "tmp7g00__eo/key.pem",
+            "start_line": 1,
+            "end_line": 28,
+            "commit": "",
+            "fingerprint": "tmp7g00__eo/key.pem:private-key:1"
+          }
+        ],
+        "report_exists": true,
+        "log_tail": []
+      }
+    ],
+    "transient_fixture_disposition": {
+      "file": ".github/test_databricks_cli_installer.py",
+      "lines": "55-63",
+      "generated_in": "TemporaryDirectory",
+      "purpose": "localhost TLS fixture",
+      "tracked": false,
+      "cleanup_verified_no_pem_files": true,
+      "repository_credential_leak": false
+    },
+    "tracked_tree_scan": {
+      "scanner": "gitleaks8.30.1",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-tools/gitleaks",
+        "dir",
+        "--no-banner",
+        "--redact=100",
+        "--exit-code=42",
+        "--report-format=json",
+        "--report-path",
+        "/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.git/audit-evidence/final_tracked_gitleaks.json",
+        "/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.git/audit-evidence/tracked-export-dyudaj7m"
+      ],
+      "scanned_index_tree": "8ab2481e518ce043e230eb60c2d127414391e206",
+      "export": "git archive of staged tracked tree only; temporary export cleaned",
+      "exit_code": 0,
+      "findings": 0,
+      "status": "PASS"
+    }
+  },
+  "dependency_scans": [
+    {
+      "manifest": "audit_evidence/TEST_ENVIRONMENT.txt",
+      "sha256": "b473f6ddf26dc95e2aea2356484bfa6b816ab57ea2f83962e2ce1f869907aa82",
+      "started_at_utc": "2026-12-14T09:10:06.238687+00:00",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--cache-dir",
+        "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+        "--disable-pip",
+        "--format",
+        "json",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/audit_evidence_TEST_ENVIRONMENT.txt.audit.json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/audit_evidence/TEST_ENVIRONMENT.txt",
+        "--no-deps"
+      ],
+      "exit_code": 0,
+      "stderr": "WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies\nWARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes\nNo known vulnerabilities found",
+      "stdout": "",
+      "dependencies_checked": 45,
+      "vulnerabilities": [],
+      "skipped": []
+    },
+    {
+      "manifest": "JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+      "sha256": "c3ccb2a18abe9ca4b2e6e87d0053602914f32db2d213d0513ef85318b0994e35",
+      "started_at_utc": "2026-12-14T09:10:06.240597+00:00",
+      "command": [
+        "/workspace/scratch/643f3d67d927/audit-venv/bin/pip-audit",
+        "--progress-spinner",
+        "off",
+        "--timeout",
+        "25",
+        "--cache-dir",
+        "/workspace/scratch/643f3d67d927/audit_evidence/pip-audit-cache",
+        "--disable-pip",
+        "--format",
+        "json",
+        "--output",
+        "/workspace/scratch/643f3d67d927/audit_evidence/JohnSnowDatabricks_.github_delta_acceptance_requirements.txt.audit.json",
+        "--requirement",
+        "/workspace/scratch/643f3d67d927/JohnSnowDatabricks/.github/delta_acceptance_requirements.txt",
+        "--require-hashes"
+      ],
+      "exit_code": 0,
+      "stderr": "No known vulnerabilities found",
+      "stdout": "",
+      "dependencies_checked": 6,
+      "vulnerabilities": [],
+      "skipped": []
+    }
+  ],
+  "bundle_access": {
+    "command": [
+      "databricks",
+      "bundle",
+      "validate",
+      "-t",
+      "dev",
+      "-o",
+      "json"
+    ],
+    "cli_version": "1.30.0",
+    "exit_code": 1,
+    "stderr": "Databricks skills are not installed. To work with Databricks reliably, first run: databricks aitools install --agents codex --scope global\nError: failed during request visitor: default auth: cannot configure default credentials, please check https://docs.databricks.com/en/dev-tools/auth.html#databricks-client-unified-authentication to configure credentials for your preferred authentication method. Config: databricks_cli_path=/workspace/scratch/643f3d67d927/audit_evidence/tmp/databricks-cli.mbnylF/databricks. Env: DATABRICKS_CLI_PATH\n\n",
+    "status": "BLOCKED"
+  },
+  "offline_bundle_schema": {
+    "cli": "1.30.0",
+    "targets": [
+      "dev",
+      "free"
+    ],
+    "status": "PASS",
+    "limits": "Composed unmodified schema only; no auth, substitutions, plan or binding readback"
+  },
+  "official_references": {
+    "accessed_on": "2026-12-14",
+    "source_policy": "Primary official documentation; statements are source constraints, not observed workspace behavior",
+    "references": [
+      {
+        "id": "FE",
+        "url": "https://docs.databricks.com/aws/en/getting-started/free-edition-limitations",
+        "verified_scope": "Serverless only; one 2X-Small SQL warehouse; five concurrent job tasks/account; one active pipeline/type; up to three Apps that stop after24h; fair-use quota; no SLA; account-level APIs and SCIM/SSO admin unsupported."
+      },
+      {
+        "id": "SERVERLESS",
+        "url": "https://docs.databricks.com/aws/en/compute/serverless/limitations",
+        "verified_scope": "AvailableNow supported; ProcessingTime/Continuous notebook/job triggers not supported; task notebook libraries use notebook-scoped environment."
+      },
+      {
+        "id": "ENV6",
+        "url": "https://docs.databricks.com/aws/en/release-notes/serverless/environment-version/six",
+        "verified_scope": "Environment6: Python3.12.3, JDK17, Databricks Connect19 continuously updated; package versions require actual runtime readback."
+      },
+      {
+        "id": "DELTA_CONCURRENCY",
+        "url": "https://docs.delta.io/concurrency-control/",
+        "verified_scope": "Delta optimistic concurrency/table transactions do not establish multi-table atomic publication."
+      },
+      {
+        "id": "BINDING",
+        "url": "https://docs.databricks.com/aws/en/dev-tools/cli/bundle-commands",
+        "verified_scope": "Bind existing resources before deployment; validate/plan need credentials and state readback."
+      },
+      {
+        "id": "TARGETS",
+        "url": "https://docs.databricks.com/aws/en/dev-tools/bundles/overrides",
+        "verified_scope": "Target overrides merge with base settings; compare effective target, not partial YAML alone."
+      },
+      {
+        "id": "DASHBOARD",
+        "url": "https://docs.databricks.com/aws/en/dashboards/share/share",
+        "verified_scope": "Published dashboards can use publisher credentials; draft permission behavior differs; source JSON cannot establish live ACL/sharing."
+      },
+      {
+        "id": "STATEMENT_API",
+        "url": "https://docs.databricks.com/aws/en/dev-tools/sql-execution-tutorial",
+        "verified_scope": "Use parameterized values, bounded result sizes and cancellation; asynchronous success must be checked."
+      },
+      {
+        "id": "GITHUB_CONCURRENCY",
+        "url": "https://docs.github.com/en/enterprise-cloud%40latest/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency",
+        "verified_scope": "Concurrency groups are repository-scoped; same group across independent repos is not a workspace lock."
+      },
+      {
+        "id": "RAISE_ERROR",
+        "url": "https://docs.databricks.com/aws/en/sql/language-manual/functions/raise_error",
+        "verified_scope": "Raises runtime SQL error; returns NULL type, explicitly cast in typed disabled query templates."
+      },
+      {
+        "id": "CURRENT_USER_IDENTITY",
+        "url": "https://docs.databricks.com/api/scim/v1/me",
+        "verified_scope": "Current-caller endpoint distinct from account provisioning; actual Free Edition availability/permissions remain untested"
+      }
+    ]
+  },
+  "independent_review": {
+    "root_source_diff_review": "completed; no confirmed implementation defect; requested historical/source qualification applied",
+    "full_reviewer_rotation": "pending; consolidated report supplies final evidence"
+  },
+  "safety": {
+    "provider_data_accessed": false,
+    "live_resources_modified": false,
+    "checkpoint_or_history_deleted": false,
+    "grant_enabled": false,
+    "dashboard_published_or_repinned": false,
+    "default_branch_merged": false
+  },
+  "static_validation": {
+    "command_description": "Parse/compile every tracked Python file with ast.parse and compile; strict JSON object-pairs/finite constants; YAML BaseLoader; bash -n for every shell script; resolve local Markdown targets",
+    "exit_code": 0,
+    "counts": {
+      "python": 55,
+      "json": 5,
+      "yaml": 3,
+      "shell": 3,
+      "local_links": 72,
+      "errors": 0
+    },
+    "errors": [],
+    "limits": "Local path targets only; protected workspace URLs not opened; no native SQL parser/engine acceptance"
+  }
+}

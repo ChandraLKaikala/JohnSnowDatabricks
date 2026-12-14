@@ -1,0 +1,46 @@
+# DrugSafety360 deployment safety checklist — December 14, 2026
+
+**No deployment is authorized by this audit result.** The branch contains reviewable source changes. All configuration identifiers below are source/historical evidence; actual binding, deployed content, live schedules and permissions require approved read-only access.
+
+## Preserve the existing deployment
+
+| Asset or setting | Required value / current evidence |
+| --- | --- |
+| Repository / reviewed baseline | `ChandraLKaikala/JohnSnowDatabricks`, `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1` |
+| Bundle / active target | `drugsafety360_jsl` / adopted `dev` |
+| Bound resource key / job ID | `jobs.drugsafety360_refresh` / `1006176148395277`; pinned in `.github/databricks_release_check.py`, documented by dated GitHub/workspace evidence |
+| Schedule | `0 0 0 * * ?`, `America/Chicago`, `UNPAUSED` — local midnight; UTC occurrence changes with daylight saving |
+| Graph | Seven tasks: authorization, condition, Bronze, Silver, Gold, Quality, Maintenance |
+| Execution bounds | `max_concurrent_runs=1`, queue enabled, job timeout 8,100 seconds; configured retry path 7,380 seconds plus 720-second allowance |
+| Provider state | `PROVIDER_GRANT=None`; operator parameter `marketplace_use_authorized=false`; expected authorization-only run with five provider tasks skipped |
+| Alternate `free` | Remains inactive/paused, isolated bundle root; catalog default `drugsafety360_experiment_disabled` is rejected by provider notebooks |
+| Workspace identity | Historical host `https://dbc-11dcf304-ed66.cloud.databricks.com`; deployment must use the existing owner identity and state, not a new clone's unbound state |
+| Root path | `/Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}`; Git checkout is separate |
+| Owned schemas | `workspace.drugsafety360_bronze`, `_silver`, `_gold`, `_ops`; no separate quality schema |
+| Gold Explorer draft | Historical ID `01f1f3e1d8ee14bbb157e3c80cb0634b`; keep unpublished and preserve existing legacy data/generations |
+| Synthetic draft | Historical ID `01f1f45f3f491192bf56fb72e4a69fc8`; checked-in release `7603b299d05040db916ce9ada1c76e5e` remains unchanged |
+| Bundle scope | Dashboards and `synthetic/**` are excluded from file sync; no dashboard, pipeline, warehouse or App resource is managed by this bundle |
+| Streaming | No checkpoint-owned stream in this repository; no checkpoint change requested or performed |
+
+## Required gates before an approved release
+
+- [ ] Restore authorized workspace access. Current connector reports administrator disablement and CLI validation cannot configure default credentials. Do not use another project's credentials or bypass the block.
+- [ ] Record exact reviewed Git SHA and deployed notebook/module SHA-256 digests. Check the correction diff and the required CI result for that SHA.
+- [ ] Use existing owner identity; read `bundle summary -t dev` and verify the existing bound job ID and root. If unbound, stop; establish ownership and follow the adoption runbook only with separate binding approval.
+- [ ] Obtain an authenticated saved plan for `dev`. Confirm in-place update, no creation/replacement/deletion of existing protected assets, exact seven-task graph, resource IDs, schedule, parameters and single-writer settings. No active alternate target.
+- [ ] Keep the grant unset and operator false. Merging/deploying a quality fix does not authorize provider use.
+- [ ] Preserve all historical Bronze snapshots, Gold generations/receipts, legacy dashboard tables and synthetic pins. No migration, retention reduction, table deletion or checkpoint reset is needed by these changes.
+- [ ] Run the existing native acceptance matrix only in a fresh authorized synthetic namespace. Capture exact source SHA, loaded-module hashes, actual runtime reference/version, Delta versions and each case result. It leaves generated evidence for inspection.
+- [ ] Review live dashboard data access and publisher/viewer/warehouse permissions without opening restricted rows. Any query enablement, credential/sharing change or publication needs separate approval. Keep Gold Explorer unpublished.
+- [ ] Coordinate release and workload timing with CareFlow360 and Retail AI against the shared Free Edition quota. Repository concurrency groups do not serialize work across repositories.
+- [ ] Obtain explicit approval for the concrete saved plan, then apply through the existing guarded workflow. Read back IDs, source revisions, schedule and authorization-only behavior; a CI success alone is insufficient.
+
+## Identity compatibility prerequisite
+
+The Free Edition documentation lists SCIM/SSO administration as unsupported. The authorization gate uses the current-user workspace SCIM `Me` identity endpoint. Account provisioning and current-user metadata are different operations; support for the latter is not established by a historical closed-gate run, which can return before identity lookup. Require an authorized identity-only native test and an official supported identity route before enabling a real grant. Keep identity verification strict; do not weaken or bypass the gate.
+
+## Migration and access implications
+
+The quality change adds a comparison and does not change stored columns or transformation fingerprints. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
+
+Offline CLI 1.30.0 JSON-schema validation of composed `dev` and `free` targets passed. Authenticated `bundle validate -t dev -o json` exited 1 for missing credentials; no deployment plan or live binding readback was obtained. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).
