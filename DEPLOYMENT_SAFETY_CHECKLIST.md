@@ -41,7 +41,7 @@ The Free Edition documentation lists SCIM/SSO administration as unsupported. The
 
 ## Migration and access implications
 
-The quality change adds a comparison and does not change stored columns or transformation fingerprints. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
+The original DS360-002 quality correction added a comparison without changing stored columns or transformation fingerprints. The later A45 completion adds only an optional `quality_rule_revision` string to newly appended Ops quality results through the existing `mergeSchema` path. It requires a separately approved deployment and provider-authorized execution before taking effect; this review performs no live schema change. Historical rows remain unmodified, and existing named-column readers accept either schema. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
 
 Offline CLI 1.30.0 JSON-schema validation of composed `dev` and `free` targets passed. Authenticated `bundle validate -t dev -o json` exited 1 for missing credentials; no deployment plan or live binding readback was obtained. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).
 
@@ -58,6 +58,8 @@ Source revision `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3` rejects duplicate run
 At the prior PR131 checkpoint, the review branch was `audit/2026-12-14-drugsafety-identity-guards` from main `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. Its source commit `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` is content-identical to the targeted-tested correction. Main-push CI49284472601 was still running at readback, so no deployment outcome is asserted for it. Verify current workflow variables and protected environment gates before any further merge; retained older skipped jobs do not authorize deployment.
 
 ## Exact-source wrapper execution prerequisite
+
+DS360-011 changes the wrapper and Delta-publisher parsing boundaries. Previously prepared manifests remain historical and must not be reused for the corrected source. The finite-number correction creates no schema or resource and does not authorize native execution. Preserve rejected evidence and prepare the exact final-commit manifest before the SQL-free preflight.
 
 Use the additive `synthetic/native_evidence.py` wrapper around the unchanged
 nine-case harness as documented in [the native evidence runbook](docs/SYNTHETIC_PUBLICATION.md).

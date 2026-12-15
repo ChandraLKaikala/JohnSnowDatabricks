@@ -24,7 +24,7 @@ Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Initial correction commit:
 
 ## Data and retention safeguards
 
-There is no required schema migration, data restore, checkpoint migration, or retention change for this correction. Never run `DROP`, delete retained generation rows, reset checkpoints, reduce retention, or vacuum history to make a test or recovery pass. The seven-day physical-file setting is not a license-retention policy and cannot by itself establish pinned-reader safety. Keep maintenance retention disabled until all historical consumers, rollback windows and provider terms have been reviewed.
+The original corrections require no data restore, checkpoint migration, or retention change. The A45 completion adds an optional `quality_rule_revision` column only on a future approved quality-log append. If code is subsequently rolled back under an approved deployment, preserve that column and every recorded revision/failure; older explicit-column readers remain compatible and older writes may leave the optional field NULL. Never fabricate historical revisions or drop the column to make an older schema appear current. Never run `DROP`, delete retained generation rows, reset checkpoints, reduce retention, or vacuum history to make a test or recovery pass. The seven-day physical-file setting is not a license-retention policy and cannot by itself establish pinned-reader safety. Keep maintenance retention disabled until all historical consumers, rollback windows and provider terms have been reviewed.
 
 Native Delta rollback, concurrent publication and lost-acknowledgement behavior for this revision are **BLOCKED** pending the existing generated-only native acceptance matrix. Local Spark substitutes table storage and publication effects; local Delta-RS acceptance covers generic installation/recovery, not the project publisher's Databricks SQL. Preserve that distinction when approving recovery.
 
@@ -35,6 +35,8 @@ The earlier follow-up through `069d73730ce99802005e31239b00670a113594ab` changed
 The owner merge of earlier PR131 produced `ed8e0849da0c7c75935ce8616e65dd954e6f5484`. The prior guard review used `audit/2026-12-14-drugsafety-identity-guards`, with same-tree source correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3`. The original branches and commits were preserved; only a new branch and ordinary cherry-picks were used. The branch transfer creates no data or workspace rollback requirement. Main-push CI49284472601/deployment outcome was pending at readback and must be checked separately.
 
 ## Exact-source evidence wrapper recovery
+
+For DS360-011, preserve any rejected nonfinite input and diagnose its source; do not strip invalid fields or replace a failed receipt to manufacture acceptance. Prefer a forward parser correction, retaining duplicate-key and nonfinite-number rejection. Reverting wrapper code cannot make malformed historical evidence trustworthy and requires its own reviewed source manifest. No live data, schema, checkpoint or resource rollback is part of this correction.
 
 The new wrapper is opt-in and excluded from the deployment bundle. Disabling
 its invocation or reverting only this additive tooling requires no data or

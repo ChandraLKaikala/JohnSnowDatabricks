@@ -111,3 +111,28 @@ def test_typed_change_validation_preserves_generated_and_legacy_manifests():
     for manifest in examples:
         publisher = DeltaPublication(lambda _, value=json.dumps(manifest): [["a" * 32, value, "b" * 32]])
         assert publisher.active_manifest() == ("a" * 32, manifest)
+
+
+@pytest.mark.parametrize("number", ["1e999", "-1e999"])
+def test_exponent_overflow_in_retained_manifest_blocks_before_writes(number):
+    payload = json.dumps({"generations": IDS, "diagnostic": {"value": "OVERFLOW-PROBE"}}).replace(
+        '"OVERFLOW-PROBE"', number)
+    calls = []
+
+    def read_only(statement):
+        calls.append(statement)
+        assert statement.strip().startswith("SELECT "), "Invalid retained evidence attempted a write"
+        return [["a" * 32, payload, "b" * 32]]
+
+    with pytest.raises(RuntimeError, match="invalid generation references"):
+        DeltaPublication(read_only).publish("baseline")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("number", ["1e308", "-1e308"])
+def test_retained_manifest_preserves_finite_numeric_metadata(number):
+    payload = json.dumps({"generations": IDS, "diagnostic": {"value": "FINITE-PROBE"}}).replace(
+        '"FINITE-PROBE"', number)
+    publisher = DeltaPublication(lambda _: [["a" * 32, payload, "b" * 32]])
+    _, manifest = publisher.active_manifest()
+    assert manifest["diagnostic"]["value"] == float(number)

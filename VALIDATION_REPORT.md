@@ -1,5 +1,32 @@
 # DrugSafety360 validation report — December 14, 2026
 
+## DS360-011 finite-evidence follow-up
+
+Reproduction base: PR135 feature `6837c961e23a1dfa5e5fc19f14dd8db8a97e0aa6`. The existing completion branch is retained. The `completion_finite_json` section of [evidence.json](docs/audit/2026-12-14/evidence.json) records source/test hashes, exact commands, XML hashes and test identities. No successful full workflow was repeated for diagnosis.
+
+| Executed selection | Outcome |
+| --- | --- |
+| New CLI/direct-verifier/retained-manifest and finite-value selection, before correction | **13 expected failures, 6 passed**, 77 deselected; 1.35 seconds. Both exponent signs and direct positive/negative infinity/NaN were incorrectly accepted; finite controls passed. |
+| `tests/test_native_evidence.py`, `tests/test_native_recovery_age_guards.py`, `tests/test_native_activation_audit_contracts.py`, after correction | **115 passed**, zero failed/errors/skipped; 6.69 seconds. Includes all 19 new cases, duplicate-key and literal-NaN safeguards, and existing evidence/recovery guards. |
+| Independent root baseline probes, source review and new-case rerun | Both overflow signs reproduced independently; diff accepted; **19 passed**, 77 deselected, zero failed/skipped. These repeats are not added to the distinct total. |
+
+The local Python 3.12.16 / pytest 9.0.3 environment was reused. These are generated Python/CLI fixtures with no native SQL or provider reads. Existing `±1e308` controls remain valid; no unrelated metric/cardinality policy was introduced. Both `synthetic/native_evidence.py` and `synthetic/delta_publication.py` changed, so previously prepared manifests cannot certify this head. Prepare a new exact-source manifest and SQL-free preflight after the final feature commit, then verify full exact-head CI and post-merge main independently. Native execution remains blocked by administrator access and separate execution approval.
+
+## Completion delta — A45 quality-policy evidence
+
+Reviewed base: merged `main@4c3cdf370f99935de3cef03cdf9c5f1e0b39f782`. The completion branch is `completion/2026-12-14-drugsafety-quality-provenance`. Local tests exercised the working-tree source and test hashes recorded in the `completion_quality_rule_revision` section of [evidence.json](docs/audit/2026-12-14/evidence.json); a final commit is established by the subsequent feature-branch CI, not invented from these precommit checks. The source change adds only a policy-revision constant and one appended log field.
+
+| Executed selection | Result | Scope |
+| --- | --- | --- |
+| `python -m pytest tests/test_contract.py -k quality_rule_revision -q`, before implementation | 2 expected failures, 18 deselected | Establishes the missing requested quality-policy identity; no new output-defect count. |
+| `python -m pytest tests/test_contract.py -q`, after implementation | 20 passed, zero failed/skipped | Includes canonical-AST revision equality, semantic-gate mutation detection, comment/self-value stability and preserved source/bundle/privacy contracts. |
+| Five selected cases in `test_spark_pipeline.py` and `test_post_deployment_validation.py` | 5 passed, zero failed/errors/skipped; 101.334 seconds | Actual generated-data Spark transformations: 33 failed-attempt checks retained across a successful 33-check retry, historical NULL policy identity, healthy checks, both existing executive-timestamp regressions and pinned reader compatibility with either schema. |
+| Independent root review and `tests/test_contract.py` rerun | 20 passed, zero failed/skipped | Separate source/test/documentation review; repeats are not added to the distinct total. |
+
+The affected result is **25 distinct passing local cases**, with three new test identities and no subtests. Python 3.12.16, pytest 9.0.3, PyYAML 6.0.3, PySpark 3.5.8 and OpenJDK 21.0.13.1 ran on Linux; CI uses its configured Python 3.11/Java 17 environment separately. `SPARK_LOCAL_IP=127.0.0.1` was set. The Spark harness executes real expressions and saved SQL over generated fixtures, while replacing catalog writes/publication effects in memory. It does not establish native Delta schema evolution, provider authorization, Databricks runtime compatibility or live deployment.
+
+The A45-only checkpoint left all six native-wrapper source files unchanged. DS360-011 subsequently changes two of those files as recorded above. The earlier fresh manifest/preflight at the merged base verified six SHA-256/Git blob identities and issued zero SQL calls; it cannot substitute for a manifest pinned to the final approved commit. Regenerate that manifest after the final merge. All nine native acceptance cases remain unexecuted for this completion. Required feature-branch CI, post-merge CI and any approved native/deployment evidence are separate gates; no successful older run is relabelled as a new revision's acceptance.
+
 ## Result and environment
 
 **The latest native-evidence completion passes 114 affected cases and 37 unittest subtests; native execution remains blocked.** The earlier guard correction passed 65 targeted cases; its exact published-tree CI is preserved separately. The historical audit result below comprised 370 distinct passing cases and 179 passing subtests after the documented two-case environment rerun. That original full `tests` invocation exited **1** with 294 passed and two setup errors; the exact two cases then passed after creating the missing temporary-directory parent. This is not presented as a single uninterrupted green suite or as execution of the later guard correction. Native Databricks acceptance, authenticated bundle validation, deployed-source reconciliation and live permissions remain **BLOCKED**.

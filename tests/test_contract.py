@@ -284,6 +284,48 @@ def test_transform_contract_versions_match_each_source_and_layer():
     expected = transform_contract_versions()
     assert recorded == expected, f"Refresh TRANSFORM_VERSIONS with {expected!r}"
 
+
+def quality_contract_revision(source=None):
+    """Bind quality evidence to executable policy, excluding only its own ID."""
+    import hashlib
+    import json
+
+    tree = ast.parse(source if source is not None else
+                     (ROOT / "src/04_quality_gate.py").read_text(encoding="utf-8"))
+    assignments = [node for node in tree.body if isinstance(node, ast.Assign)
+                   and any(isinstance(target, ast.Name) and target.id == "QUALITY_RULE_REVISION"
+                           for target in node.targets)]
+    assert len(assignments) == 1, "Exactly one quality-rule revision is required."
+    assert len(assignments[0].targets) == 1
+    tree.body.remove(assignments[0])
+    canonical = json.dumps(fingerprint_ast(tree), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def test_quality_rule_revision_matches_executed_policy():
+    source = (ROOT / "src/04_quality_gate.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    recorded = [ast.literal_eval(node.value) for node in tree.body
+                if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "QUALITY_RULE_REVISION"
+                        for target in node.targets)]
+    expected = quality_contract_revision(source)
+    assert recorded == [expected], f"Refresh QUALITY_RULE_REVISION with {expected!r}"
+
+
+def test_quality_rule_revision_tracks_policy_changes_but_not_comments_or_its_own_value():
+    source = (ROOT / "src/04_quality_gate.py").read_text(encoding="utf-8")
+    expected = quality_contract_revision(source)
+    assert quality_contract_revision("# presentation-only comment\n" + source) == expected
+    different_id = re.sub(r'QUALITY_RULE_REVISION = "[0-9a-f]{64}"',
+                          'QUALITY_RULE_REVISION = "' + "0" * 64 + '"', source)
+    assert different_id != source
+    assert quality_contract_revision(different_id) == expected
+    relaxed_gate = source.replace("if failures:", "if failures and False:")
+    assert relaxed_gate != source
+    assert quality_contract_revision(relaxed_gate) != expected
+
+
 def test_workspace_inventory_consumes_only_bounded_items_and_rejects_other_paths():
     from collections import deque
     from types import SimpleNamespace

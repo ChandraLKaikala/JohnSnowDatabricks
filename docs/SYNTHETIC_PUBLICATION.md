@@ -365,6 +365,16 @@ compare the authorized native run record before accepting runtime execution.
 JSON is not proof of an authentic host. No native acceptance is claimed from
 an offline structural fixture.
 
+Evidence must contain finite JSON numbers throughout, including nested case
+metadata. File parsing rejects exponent overflow (`1e999`, `-1e999`) as well
+as literal NaN/Infinity. Direct dictionary verification applies the same
+finite-JSON boundary; finite values such as `1e308` remain valid. Retained
+synthetic manifest parsing also rejects nonfinite numbers before any publication
+write. Preserve rejected artifacts for diagnosis instead of deleting fields or
+rewriting retained evidence to obtain a pass. This correction changes two files
+in the native source manifest, so prepare a fresh manifest from the final
+approved commit before preflight or any separately approved execution.
+
 The lower-level `run_native_acceptance` remains available with its historical
 interface. It records two module source-file hashes and healthy-table Delta
 versions, but its supplied Git/runtime reference and cached-code identity still

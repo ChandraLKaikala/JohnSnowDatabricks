@@ -157,7 +157,7 @@ The adopted Jobs task verifies the same Bronze hand-off before writing quality r
 - This is an engineering consistency check, not clinical safety validation.
 
 ### Cell 4 — Append log, fail if required
-- Appends a timestamped record of each test to `quality_check_log`.
+- Appends a timestamped record of each test to `quality_check_log`, including the policy-content `quality_rule_revision` declared in Cell 1. CI checks this revision against the notebook's canonical executable AST. The additive optional field does not backfill or relabel historical rows.
 - Raises `RuntimeError` if mandatory assertions fail so the scheduled Job is marked failed.
 - Review failures before rerunning; don't bypass failures just to produce green status.
 
