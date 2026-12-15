@@ -3,6 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import json
+import math
 import re
 from uuid import uuid4
 
@@ -34,7 +35,13 @@ def strict_object(payload):
         return result
     def invalid_constant(_):
         raise ValueError("Nonfinite JSON number")
-    value = json.loads(payload, object_pairs_hook=unique_pairs, parse_constant=invalid_constant)
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite JSON number")
+        return number
+    value = json.loads(payload, object_pairs_hook=unique_pairs, parse_constant=invalid_constant,
+                       parse_float=finite_float)
     if not isinstance(value, dict):
         raise ValueError("Expected JSON object")
     return value

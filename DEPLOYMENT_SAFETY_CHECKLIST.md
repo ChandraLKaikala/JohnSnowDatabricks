@@ -59,6 +59,8 @@ At the prior PR131 checkpoint, the review branch was `audit/2026-12-14-drugsafet
 
 ## Exact-source wrapper execution prerequisite
 
+DS360-011 changes the wrapper and Delta-publisher parsing boundaries. Previously prepared manifests remain historical and must not be reused for the corrected source. The finite-number correction creates no schema or resource and does not authorize native execution. Preserve rejected evidence and prepare the exact final-commit manifest before the SQL-free preflight.
+
 Use the additive `synthetic/native_evidence.py` wrapper around the unchanged
 nine-case harness as documented in [the native evidence runbook](docs/SYNTHETIC_PUBLICATION.md).
 Prepare its manifest from the exact clean approved published checkout and keep

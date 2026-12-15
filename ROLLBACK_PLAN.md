@@ -36,6 +36,8 @@ The owner merge of earlier PR131 produced `ed8e0849da0c7c75935ce8616e65dd954e6f5
 
 ## Exact-source evidence wrapper recovery
 
+For DS360-011, preserve any rejected nonfinite input and diagnose its source; do not strip invalid fields or replace a failed receipt to manufacture acceptance. Prefer a forward parser correction, retaining duplicate-key and nonfinite-number rejection. Reverting wrapper code cannot make malformed historical evidence trustworthy and requires its own reviewed source manifest. No live data, schema, checkpoint or resource rollback is part of this correction.
+
 The new wrapper is opt-in and excluded from the deployment bundle. Disabling
 its invocation or reverting only this additive tooling requires no data or
 resource migration. Preserve its manifest, request and result; do not overwrite

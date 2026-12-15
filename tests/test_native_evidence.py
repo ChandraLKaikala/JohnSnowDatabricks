@@ -424,6 +424,59 @@ def test_json_and_output_files_do_not_accept_duplicates_or_overwrite(tmp_path):
     assert target.read_bytes() == original
 
 
+@pytest.mark.parametrize("number", ["1e999", "-1e999"])
+def test_cli_rejects_nested_exponent_overflow_before_acceptance(checkout, tmp_path, number):
+    root, manifest = checkout
+    result = complete_fixture(manifest)
+    request = request_fixture(result)
+    result["harness_report"]["cases"][0]["evidence"]["diagnostic"] = {"value": "OVERFLOW-PROBE"}
+    destination = tmp_path / "overflow-evidence"
+    destination.mkdir()
+    evidence._write_new(destination / "request.json", request)
+    (destination / "result.json").write_text(
+        json.dumps(result).replace('"OVERFLOW-PROBE"', number), encoding="utf-8")
+    manifest_file = tmp_path / "manifest.json"
+    evidence._write_new(manifest_file, manifest)
+    response = subprocess.run(
+        [sys.executable, "-m", "synthetic.native_evidence", "verify-report", "--manifest", str(manifest_file),
+         "--manifest-sha256", manifest["manifest_sha256"], "--directory", str(destination)],
+        cwd=root, capture_output=True, text=True)
+    assert response.returncode != 0 and response.stdout == ""
+    assert "Nonfinite evidence" in response.stderr
+
+
+@pytest.mark.parametrize("number", ["1e308", "-1e308"])
+def test_evidence_parser_preserves_finite_numeric_metadata(tmp_path, number):
+    target = tmp_path / "finite-evidence.json"
+    target.write_text('{"diagnostic":[{"value":' + number + '}]}', encoding="utf-8")
+    assert evidence.read_json(target) == {"diagnostic": [{"value": float(number)}]}
+
+
+@pytest.mark.parametrize("boundary", ["completed_report", "pair_result", "pair_request"])
+@pytest.mark.parametrize("number", [float("inf"), float("-inf"), float("nan")])
+def test_direct_verifiers_reject_nonfinite_nested_evidence(checkout, boundary, number):
+    _, manifest = checkout
+    result = complete_fixture(manifest)
+    request = request_fixture(result)
+    target = request if boundary == "pair_request" else result
+    target["diagnostic"] = {"nested": [number]}
+    with pytest.raises(ValueError):
+        if boundary == "completed_report":
+            evidence.verify_completed_report(result, manifest, manifest["manifest_sha256"])
+        else:
+            evidence.verify_recorded_pair(request, result, manifest, manifest["manifest_sha256"])
+
+
+@pytest.mark.parametrize("number", [1e308, -1e308])
+def test_direct_verifiers_preserve_finite_numeric_metadata(checkout, number):
+    _, manifest = checkout
+    result = complete_fixture(manifest)
+    request = request_fixture(result)
+    result["diagnostic"] = request["diagnostic"] = {"nested": [number]}
+    assert evidence.verify_recorded_pair(request, result, manifest, manifest["manifest_sha256"])[
+        "status"] == "passed_evidence_structure_and_source_binding"
+
+
 def test_cli_verifies_a_complete_recorded_pair_without_runtime(checkout, tmp_path):
     root, manifest = checkout
     result = complete_fixture(manifest)

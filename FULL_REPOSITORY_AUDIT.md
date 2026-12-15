@@ -2,13 +2,13 @@
 
 ## Completion delta after PR134
 
-The focused completion review starts from merged `main@4c3cdf370f99935de3cef03cdf9c5f1e0b39f782`; it does not repeat the historical full audit below. The ten confirmed corrections remain preserved. Shared requirement A45 now adds an explicit quality-policy revision to each new Ops check result, with canonical-AST enforcement in CI. This is completion of a requested evidence contract, not an eleventh confirmed output defect. All 33 checks keep their existing failure gates; legacy log rows and named-column readers remain compatible.
+The focused completion review starts from merged `main@4c3cdf370f99935de3cef03cdf9c5f1e0b39f782`; it does not repeat the historical full audit below. The ten previously confirmed corrections remain preserved. Shared requirement A45 adds an explicit quality-policy revision to each new Ops check result, with canonical-AST enforcement in CI. A45 is completion of a requested evidence contract, not an additional confirmed output defect. All 33 checks keep their existing failure gates; legacy log rows and named-column readers remain compatible.
 
 The affected source and behavioral selection passes **25 distinct local cases**, including five actual local Spark cases. Independent source review and a separate 20-case contract rerun passed; the repeated cases are not added to the total. [Validation](VALIDATION_REPORT.md) records exact scope and environment. Final feature-branch and post-merge CI remain separate evidence stages. No native resource, provider processing, schema change, deployment or permission change occurred. The additive log column takes effect only through a separately approved deployment and provider-authorized run. Current native access remains administrator-blocked; JSD-026 still lacks a defined historical cardinality/consumer acceptance contract, and the six opaque JSD IDs still lack original descriptions.
 
 ## Decision and scope
 
-**Repository corrections are ready for review; live deployment and provider processing are not accepted.** The register now contains ten confirmed findings: the earlier six corrections and four P2 guard/evidence corrections from the issue-112 reconciliation below. All 47 D requirements, 42 separately namespaced JSD annex rows and two additional legacy IDs are accounted for; these overlapping records are not defect counts. Six annex IDs lack original descriptions and the historical per-mart consumer cardinality contract remains partial. The new affected scope passes 184 distinct cases after an environment-only single-case retry, and the maintained release and schedule helpers pass 36 and 14 separate cases. Separate-author source review and focused reruns passed; complete new-revision CI remains a separate gate. The earlier published tree passed 419 CI cases; it does not certify the new corrections. Current Databricks/native acceptance remains blocked. No provider records, live resources, schedules, permissions, data, checkpoints or dashboard pins were changed.
+**Repository corrections are ready for review; live deployment and provider processing are not accepted.** The register now contains eleven confirmed findings: the ten preserved corrections plus DS360-011, reproduced against feature commit `6837c961e23a1dfa5e5fc19f14dd8db8a97e0aa6`. DS360-011 corrects nonfinite numeric evidence accepted by two synthetic parsers and the direct report-verification boundary; its 115-case affected suite and independent 19-case rerun pass. All 47 D requirements, 42 separately namespaced JSD annex rows and two additional legacy IDs remain accounted for; these overlapping records are not defect counts. Six annex IDs lack original descriptions and the historical per-mart consumer cardinality contract remains partial. Prior full and focused test records below retain their exact source scope; final feature/main CI for this new correction is a separate gate. Current Databricks/native acceptance remains blocked. No provider records, live resources, schedules, permissions, data, checkpoints or dashboard pins were changed.
 
 | Item | Evidence |
 | --- | --- |
@@ -21,7 +21,7 @@ The affected source and behavioral selection passes **25 distinct local cases**,
 | Baseline coverage | 94/94 tracked files, 15,208/15,208 lines, 58/58 notebook cells; 100% source-review coverage |
 | Notebook format | Eight Databricks Python source notebooks; 29 Markdown and 29 Python cells |
 | Binary inspection | No tracked binary files, PDFs, Office presentations or image assets; presentation and diagrams are Markdown |
-| Finding totals | P0: 0; P1: 3; P2: 6; P3: 1; ten repository corrections; current full CI/native status is separate |
+| Finding totals | P0: 0; P1: 3; P2: 7; P3: 1; eleven confirmed findings with repository corrections; DS360-011 is locally verified and pending final PR135 CI/merge; native status is separate |
 | Continued guard review | Reproduction base `069d73730ce99802005e31239b00670a113594ab`; tested correction `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`; same-tree correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards` |
 | Earlier owner-merge checkpoint | `ed8e0849da0c7c75935ce8616e65dd954e6f5484`, tree `18d349022656150fec2f6982dba1a9c871deccd2`; owner merged prior PR131 at 12:18:23 UTC. Push CI49284472601 was in progress at readback; deployment outcome was not yet observed. |
 | Remote equivalent correction | `882154f1ac45ecbabfccdbcf70967d2a4d56a866`; exact Git tree `3a13a97790cb9b57121e080ddb3655c9f4faa151` matches local correction; API publication changes commit metadata, not content |
@@ -228,6 +228,18 @@ counted as a defect. Source correction commit: `3e49ea4087889f7de5baf267c6c365a1
 | Deployment implications | Read-only local reporter change; no cron, timezone, job, task, deployment binding or workspace resource is modified. |
 | Rollback implications | Preserve historical run evidence and diagnose the invalid metadata. A code rollback needs no data/state rollback and must not fabricate a schedule evaluation. |
 | Final verification | Corrected, focused tests and equivalent-function independent review pass. New full-tree CI is pending; current native schedule readback remains blocked. |
+
+### DS360-011 — Nonfinite numbers bypassed synthetic evidence validation — P2
+
+| Required field | Evidence |
+| --- | --- |
+| Exact reproduction revision and locations | Feature `6837c961e23a1dfa5e5fc19f14dd8db8a97e0aa6`: `synthetic/native_evidence.py` functions `read_json`, `verify_completed_report`, `verify_recorded_pair`; `synthetic/delta_publication.py::strict_object`. No notebook cell applies. |
+| Existing behavior / root cause | `parse_constant` rejected literal NaN/Infinity but never saw valid JSON exponent tokens `1e999` and `-1e999`, which overflow Python floats. Direct dictionary verification inspected selected fields without checking finite JSON throughout the retained evidence. |
+| Reproduction | Thirteen generated negative cases failed before the correction: two CLI results were accepted despite nested overflow, nine direct verifier cases accepted nested positive/negative infinity or NaN, and two malformed retained manifests reached an attempted receipt INSERT. Six large finite-value controls passed. Root independently reproduced both parser and direct-call paths. |
+| Impact | Offline acceptance could report structurally valid source-bound evidence containing nonfinite metadata, and retained-manifest checks could proceed toward a write before rejecting it. No native execution, provider exposure or current live-data corruption is inferred. |
+| Correction | Add finite `parse_float` hooks to both existing parsers. Reuse the existing `allow_nan=False` canonical serializer at public report and request verification boundaries. Preserve duplicate-key rejection, literal-NaN denial and finite `±1e308`. |
+| Regression / status | All 115 cases in the three affected test files pass; 19 new cases include 13 negative reproductions and six finite controls. Independent diff review and a separate 19-case rerun pass. Final exact-head CI/merge remain separate gates. |
+| Deployment / rollback | Generated-only opt-in tools, with no resource or schema change. Preserve malformed receipts for diagnosis instead of stripping fields or overwriting history. Both native manifest source digests change; prepare a fresh exact-source manifest after the final commit. Native acceptance and any recovery mutation remain separately authorized. |
 
 ## Compatibility, security, performance and boundaries
 

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 import platform
 import re
@@ -87,7 +88,12 @@ def read_json(path):
         raise ValueError("Evidence exceeds the bounded metadata budget")
     def reject_constant(_):
         raise ValueError("Nonfinite evidence")
-    return json.loads(data, object_pairs_hook=_pairs, parse_constant=reject_constant)
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite evidence")
+        return number
+    return json.loads(data, object_pairs_hook=_pairs, parse_constant=reject_constant, parse_float=finite_float)
 
 
 def _write_new(path, value):
@@ -346,6 +352,7 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
 
 def verify_completed_report(report, manifest, expected_manifest_sha256):
     """Check recorded evidence completeness; JSON alone cannot prove live execution."""
+    _canonical(report)  # Direct callers must meet the same finite-JSON contract as files.
     unsigned = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if _sha(_canonical(unsigned)) != expected_manifest_sha256 or manifest["manifest_sha256"] != expected_manifest_sha256:
         raise ValueError("Recorded report uses another source manifest")
@@ -394,6 +401,7 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
 
 def verify_recorded_pair(request, result, manifest, expected_manifest_sha256):
     """Require the retained request to describe this run before imports or SQL."""
+    _canonical(request)
     verified = verify_completed_report(result, manifest, expected_manifest_sha256)
     shared = ("format_version", "repository", "run_id", "commit_sha", "git_tree", "manifest_sha256",
               "source_files", "scope", "runtime_reference", "runtime_reference_method", "approval_reference",

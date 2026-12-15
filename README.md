@@ -125,6 +125,9 @@ approval, it compiles verified source bytes in a fresh context and retains
 request/result, runtime metadata and six-table Delta identity/version evidence.
 Offline verification also requires the request to be a matching preexecution
 record with the same generated-only scope and provider exclusion.
+File and direct-call verification reject nonfinite JSON metadata, including
+numeric exponent overflow. Retained synthetic manifests use the same finite
+number boundary before publication can write; finite values remain supported.
 Native execution remains blocked; local tests and a structurally valid JSON
 report do not prove native acceptance or an authenticated host. Follow the
 [synthetic runbook](docs/SYNTHETIC_PUBLICATION.md) for approval scope, trusted
