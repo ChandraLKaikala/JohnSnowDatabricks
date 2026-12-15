@@ -187,6 +187,14 @@ def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spar
         assert [row["publication_id"] for row in read(query)] == [publication_id]
     assert [(row["generation_status"], row["reference_rows"]) for row in read(mart)] == [("VERIFIED", 0)]
     assert [row["check_name"] for row in read(quality)] == ["eligible"]
+    # Existing explicitly projected readers accept both the historical schema
+    # and the additive policy-revision field without changing result identity.
+    from pyspark.sql import functions as F
+    legacy_result = read(quality)
+    (spark.table("fixture_ops_quality_check_log")
+     .withColumn("quality_rule_revision", F.lit("a" * 64))
+     .createOrReplaceTempView("fixture_ops_quality_check_log"))
+    assert read(quality) == legacy_result
 
     later_map = dumps(dict.fromkeys(MART_NAMES, later_id))
     next_receipt = ("release", later_id, later_id, 2, later_map, "next-poll", newer_time)

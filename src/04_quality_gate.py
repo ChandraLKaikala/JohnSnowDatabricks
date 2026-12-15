@@ -14,6 +14,10 @@ from pyspark.sql.types import StructType, StructField, StringType, LongType, Boo
 
 from marketplace_authorization import require_marketplace_authorization
 
+# SHA-256 of this notebook's canonical executable AST, excluding only this
+# assignment. tests/test_contract.py enforces updates when the policy changes.
+QUALITY_RULE_REVISION = "a2e15bb8d16d862da91f52eacc6a8c2532ef3fb248f1070b13370a265ab5b467"
+
 require_marketplace_authorization(dbutils.widgets)
 handoff = scheduled_handoff(dbutils.widgets)
 
@@ -360,6 +364,7 @@ candidate_release_id = plan["gold_release_id"] if plan["gold"] else plan["gold_e
  .withColumn("run_at", F.current_timestamp())
  .withColumn("poll_id", F.lit(committed_poll_id))
  .withColumn("candidate_release_id", F.lit(candidate_release_id))
+ .withColumn("quality_rule_revision", F.lit(QUALITY_RULE_REVISION))
  .write.format("delta").mode("append").option("mergeSchema", "true")
  .saveAsTable(f"{OPS}.quality_check_log"))
 failures = [name for name, _, ok in checks if not ok]

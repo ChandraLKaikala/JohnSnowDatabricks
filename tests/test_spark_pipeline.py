@@ -699,6 +699,48 @@ def test_quality_gate_passes_on_a_healthy_poll(spark_session, monkeypatch):
 
 
 @pytest.mark.integration
+def test_quality_revision_preserves_failure_retry_and_legacy_rows(spark_session, monkeypatch):
+    """New evidence is versioned; retries cannot rewrite older or failed evidence."""
+    from gold_publication import read_head
+    from test_contract import quality_contract_revision
+
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    log_name = "workspace.drugsafety360_ops.quality_check_log"
+    legacy = ("legacy", 3, True, datetime(2026, 1, 1), "legacy-poll", "legacy-release")
+    old_columns = ["check_name", "observed", "passed", "run_at", "poll_id", "candidate_release_id"]
+    runtime.tables[log_name] = spark_session.createDataFrame(
+        [legacy], "check_name string, observed long, passed boolean, run_at timestamp,"
+                  " poll_id string, candidate_release_id string")
+    executive_table = f"{TEST_GOLD}.executive_metrics_generations"
+    valid_executive = runtime.table(executive_table)
+    runtime.tables[executive_table] = valid_executive.withColumn(
+        "latest_snapshot_at", F.lit(None).cast("timestamp"))
+    with pytest.raises(RuntimeError, match="gold_executive_metrics_content"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert read_head(runtime, TEST_GOLD) is None
+    failed_attempt = runtime.table(log_name)
+    assert "quality_rule_revision" in failed_attempt.columns
+    expected_revision = quality_contract_revision()
+    failed_rows = failed_attempt.where("check_name <> 'legacy'").collect()
+    assert len(failed_rows) == 33
+    assert {row["quality_rule_revision"] for row in failed_rows} == {expected_revision}
+    assert sum(not row["passed"] for row in failed_rows) == 1
+    assert tuple(failed_attempt.where("check_name = 'legacy'").select(*old_columns).first()) == legacy
+    assert failed_attempt.where("check_name = 'legacy'").first()["quality_rule_revision"] is None
+
+    runtime.tables[executive_table] = valid_executive
+    _execute_notebook("04_quality_gate.py", runtime)
+    complete = runtime.table(log_name)
+    assert read_head(runtime, TEST_GOLD) is not None
+    assert complete.count() == 67  # legacy + failed 33 checks + successful 33 checks
+    assert complete.exceptAll(failed_attempt).count() == 33
+    assert failed_attempt.exceptAll(complete).count() == 0
+    assert complete.where("passed = false").count() == 1
+    assert complete.where("check_name <> 'legacy'").select("quality_rule_revision").distinct().first()[0] == expected_revision
+    assert complete.where("check_name = 'legacy'").first()["quality_rule_revision"] is None
+
+
+@pytest.mark.integration
 def test_changed_snapshot_appends_new_bronze_version_and_refreshes_gold(spark_session, monkeypatch):
     runtime = _prepare(spark_session, monkeypatch, "gold")
     source_name = SOURCE + ".adverse_reaction_with_preferred_term_and_system_organ_class_codes"

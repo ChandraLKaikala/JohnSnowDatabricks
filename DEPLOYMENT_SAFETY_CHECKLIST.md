@@ -41,7 +41,7 @@ The Free Edition documentation lists SCIM/SSO administration as unsupported. The
 
 ## Migration and access implications
 
-The quality change adds a comparison and does not change stored columns or transformation fingerprints. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
+The original DS360-002 quality correction added a comparison without changing stored columns or transformation fingerprints. The later A45 completion adds only an optional `quality_rule_revision` string to newly appended Ops quality results through the existing `mergeSchema` path. It requires a separately approved deployment and provider-authorized execution before taking effect; this review performs no live schema change. Historical rows remain unmodified, and existing named-column readers accept either schema. Standalone SQL and provider dashboard templates are disabled source artifacts; restoring executable queries is a separate future reviewed change. Metadata-only inventory remains usable. No new package, service, paid compute, model or infrastructure was introduced.
 
 Offline CLI 1.30.0 JSON-schema validation of composed `dev` and `free` targets passed. Authenticated `bundle validate -t dev -o json` exited 1 for missing credentials; no deployment plan or live binding readback was obtained. See [VALIDATION_REPORT.md](VALIDATION_REPORT.md) and [ROLLBACK_PLAN.md](ROLLBACK_PLAN.md).
 

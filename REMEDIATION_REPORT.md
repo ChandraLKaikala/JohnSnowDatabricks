@@ -1,5 +1,11 @@
 # DrugSafety360 remediation report — December 14, 2026
 
+## Completion delta — A45 quality-policy evidence
+
+From merged `main@4c3cdf370f99935de3cef03cdf9c5f1e0b39f782`, branch `completion/2026-12-14-drugsafety-quality-provenance` completes the explicitly requested rule-version contract. Existing Gold receipts identify a release/poll/generation but do not distinguish repeated quality evaluations made with different quality policies. The quality notebook now appends its canonical executable-AST SHA-256 as `quality_rule_revision`, and CI requires the declared revision to match the executed policy. The 33 existing checks, fail-before-activation behavior, transformation fingerprints and provider gates are unchanged.
+
+This additive optional metadata requires no historical rewrite. The local behavioral regression preserves the legacy NULL revision, all failed-attempt rows and a subsequent successful retry; the saved pinned reader returns the same result with either schema. Two new policy-identity tests failed before the addition, then the 25-case affected selection passed. Independent source review and 20 repeated contract cases passed separately. This is requested contract completion, not another confirmed defect; DS360-001 through DS360-010 remain the finding inventory. See [validation](VALIDATION_REPORT.md) and [deployment boundary](DEPLOYMENT_SAFETY_CHECKLIST.md). No deployment or native schema mutation occurred.
+
 Baseline: `68830aa68cc8557dd8c056cb66dc3c21d608c6e1`. Correction commit: `45ed97cb262ff532f1fae04e56187812838fb103`. Branch: `audit/2026-12-14-drugsafety360`.
 
 | Finding | Root cause / before | Correction / after | Meaningful verification |

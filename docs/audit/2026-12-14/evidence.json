@@ -2530,5 +2530,129 @@
         "native_calls": 0
       }
     }
+  },
+  "completion_quality_rule_revision": {
+    "requirement": "A45",
+    "kind": "requested evidence contract completion, not an additional confirmed output defect",
+    "base_main_commit": "4c3cdf370f99935de3cef03cdf9c5f1e0b39f782",
+    "branch": "completion/2026-12-14-drugsafety-quality-provenance",
+    "local_execution_scope": "working tree at recorded source/test SHA-256 identities; final-commit CI is a separate gate",
+    "files": {
+      "src/04_quality_gate.py": "55922c332d435e16be83007e0100c63f8091e1e5c393e21a8bb52f78bc25ca06",
+      "tests/test_contract.py": "ba0aef755cb692a9bfcc2b6df436b90d6c36df9c7a0b41ecd1c4e1f49ae3fcc5",
+      "tests/test_spark_pipeline.py": "fe318436e73e4f12361303ce0057c4cbc6ddd40b8d42726f579304ece7eb956b",
+      "tests/test_post_deployment_validation.py": "2a9aeb61ddbcb59f97cad00a97261d49a768be582860c69df56438df88caff72"
+    },
+    "quality_rule_revision": "a2e15bb8d16d862da91f52eacc6a8c2532ef3fb248f1070b13370a265ab5b467",
+    "environment": {
+      "python": "3.12.16",
+      "pytest": "9.0.3",
+      "PyYAML": "6.0.3",
+      "PySpark": "3.5.8",
+      "JVM": "OpenJDK 21.0.13.1",
+      "OS": "Linux 6.18.64 x86_64 glibc 2.41",
+      "SPARK_LOCAL_IP": "127.0.0.1"
+    },
+    "baseline_contract_reproduction": {
+      "command": "/workspace/scratch/b5bdedf69166/.venv/bin/python -m pytest tests/test_contract.py -k quality_rule_revision -q",
+      "exit_code": 1,
+      "failed": 2,
+      "deselected": 18,
+      "cause": "QUALITY_RULE_REVISION absent at base; new requested contract tests fail before implementation",
+      "test_ids": [
+        "tests/test_contract.py::test_quality_rule_revision_matches_executed_policy",
+        "tests/test_contract.py::test_quality_rule_revision_tracks_policy_changes_but_not_comments_or_its_own_value"
+      ],
+      "captured_in": "tool execution output; no baseline XML was emitted"
+    },
+    "contract_after": {
+      "command": "/workspace/scratch/b5bdedf69166/.venv/bin/python -m pytest tests/test_contract.py -q",
+      "exit_code": 0,
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 0.24
+    },
+    "spark_after": {
+      "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/b5bdedf69166/.venv/bin/python -m pytest tests/test_spark_pipeline.py::test_quality_revision_preserves_failure_retry_and_legacy_rows tests/test_spark_pipeline.py::test_quality_gate_passes_on_a_healthy_poll tests/test_spark_pipeline.py::test_quality_rejects_wrong_executive_snapshot_freshness tests/test_post_deployment_validation.py::test_pinned_gold_readers_require_exact_activated_receipt_and_generation -q --junitxml=/workspace/scratch/b5bdedf69166/evidence/drugsafety-quality-spark.xml > /workspace/scratch/b5bdedf69166/evidence/drugsafety-quality-spark.log 2>&1",
+      "exit_code": 0,
+      "seconds": 101.334,
+      "xml": {
+        "file": "/workspace/scratch/b5bdedf69166/evidence/drugsafety-quality-spark.xml",
+        "sha256": "47f1c983b5fa53b552475b22c2b068251a57f3aefa0a42780f2410c02e1371b9",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "test_ids": [
+          "tests.test_spark_pipeline::test_quality_revision_preserves_failure_retry_and_legacy_rows",
+          "tests.test_spark_pipeline::test_quality_gate_passes_on_a_healthy_poll",
+          "tests.test_spark_pipeline::test_quality_rejects_wrong_executive_snapshot_freshness[None]",
+          "tests.test_spark_pipeline::test_quality_rejects_wrong_executive_snapshot_freshness[damaged_at1]",
+          "tests.test_post_deployment_validation::test_pinned_gold_readers_require_exact_activated_receipt_and_generation"
+        ]
+      },
+      "log_sha256": "e54c3d32fa0df851efeb2e9d986666a9472c0be2399626358b257f9f677e1f22"
+    },
+    "distinct_final_cases": 25,
+    "new_test_identities": 3,
+    "subtests": 0,
+    "independent_review": {
+      "reviewer": "separate root agent",
+      "source_and_test_diff_review": "passed; no additional source changes requested",
+      "contract_repeat": {
+        "file": "/workspace/scratch/b5bdedf69166/evidence/drugsafety-quality-independent.xml",
+        "sha256": "0bb0767a757f6425109f7ec9445786050609262953cff377f179227818d1f584",
+        "tests": 20,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "test_ids": [
+          "tests.test_contract::test_notebooks_parse_and_have_cells",
+          "tests.test_contract::test_asset_bundle_references",
+          "tests.test_contract::test_bundle_has_dev_and_free_targets",
+          "tests.test_contract::test_quality_schema_absence_is_by_design",
+          "tests.test_contract::test_job_has_an_authorization_gate_before_its_five_processing_tasks",
+          "tests.test_contract::test_release_guard_rejects_the_wrong_branch_and_downstream_bypass",
+          "tests.test_contract::test_source_is_real_and_privacy_is_preserved",
+          "tests.test_contract::test_notebooks_avoid_unsupported_spark_cache_ops",
+          "tests.test_contract::test_cleanup_notebook_never_modifies_workspace",
+          "tests.test_contract::test_documentation_and_no_secrets",
+          "tests.test_contract::test_post_deployment_sql_is_read_only",
+          "tests.test_contract::test_reliability_contract_is_documented_and_enabled",
+          "tests.test_contract::test_notebooks_pin_utc_timezone_and_normalize_types",
+          "tests.test_contract::test_maintenance_notebook_only_touches_owned_tables",
+          "tests.test_contract::test_transform_contract_versions_match_each_source_and_layer",
+          "tests.test_contract::test_quality_rule_revision_matches_executed_policy",
+          "tests.test_contract::test_quality_rule_revision_tracks_policy_changes_but_not_comments_or_its_own_value",
+          "tests.test_contract::test_workspace_inventory_consumes_only_bounded_items_and_rejects_other_paths",
+          "tests.test_contract::test_source_preflight_checks_all_schemas_before_counting",
+          "tests.test_contract::test_bronze_job_linkage_uses_public_dynamic_parameter"
+        ]
+      },
+      "repeat_count_not_additive": 20
+    },
+    "preserved": {
+      "all_existing_checks": 33,
+      "failure_before_activation": true,
+      "historical_rows_not_backfilled": true,
+      "existing_named_column_reader_compatible": true,
+      "provider_grant_unset": true,
+      "operator_default_false": true,
+      "native_wrapper_six_sources_unchanged": true,
+      "existing_finding_inventory": 10
+    },
+    "approval_boundary": "Optional quality_rule_revision column takes effect only through separately approved deployment and provider-authorized execution; no native schema mutation occurred.",
+    "native_acceptance": "not executed; administrator-disabled approved connection; separate isolated resource and execution approval still required",
+    "remaining_gates": [
+      "full required validation on exact feature-branch commit",
+      "merge requirements and independently verified deployment safety",
+      "post-merge main validation",
+      "fresh exact-final-commit source manifest and SQL-free preflight",
+      "separately authorized native validation"
+    ],
+    "artifact_validation_notes": [
+      "Initial generated CSV used CRLF and git diff --check rejected it; corrected to the existing LF convention. No product source or test result changed."
+    ]
   }
 }

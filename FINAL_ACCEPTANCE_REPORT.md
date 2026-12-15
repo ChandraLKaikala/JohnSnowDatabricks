@@ -1,5 +1,11 @@
 # DrugSafety360 final acceptance report — December 14, 2026
 
+## Completion delta after PR134
+
+Latest reviewed merged base: `4c3cdf370f99935de3cef03cdf9c5f1e0b39f782`. The focused A45 addition is **IMPLEMENTED — NATIVE VERIFICATION REQUIRED**. Its source contract and 25 distinct local cases pass, with separate independent review and 20 repeated contract cases. Each new quality result carries a CI-enforced policy revision; all 33 checks retain their existing failure gates. Existing log rows remain unmodified, and the named-column reader accepts the optional additive field. The finding inventory stays at ten corrected defects.
+
+No current native acceptance, deployment, provider activation or live schema change is asserted. The exact final feature/main CI must be checked separately. Administrator-disabled access, provider authorization, native execution approval and current live resource/security evidence remain blockers. Original descriptions remain unavailable for JSD-008, JSD-009, JSD-017, JSD-032, JSD-033 and JSD-036 after tracker/PR/history searches. JSD-026 remains **BLOCKED — MISSING REQUIREMENT EVIDENCE** for the complete retained-mart cardinality/consumer contract; no undocumented historical counts are imposed. The historical acceptance rows below retain their original revisions and scope.
+
 **Overall: BLOCKED for deployment and native/provider acceptance.** Repository review and safe corrections are complete for the audited baseline, subject to the exact validation results and independent review recorded below. PASS means the stated scope has evidence; it never expands a local synthetic check into native Databricks certification.
 
 Baseline `main@68830aa68cc8557dd8c056cb66dc3c21d608c6e1`; initial correction `45ed97cb262ff532f1fae04e56187812838fb103`; original branch `audit/2026-12-14-drugsafety360`. Continued guard correction: tested `0b5e03eda2ed2dcd8ad4fbeac8a6fcd7071b15f3`, same-tree prior correction `c7636e83bbbcece3b45e5a4bc03cfb3febc930b3` on `audit/2026-12-14-drugsafety-identity-guards`, with 65 targeted passing cases. Historical PASS rows below retain their original scope; current full CI/independent acceptance is recorded separately.

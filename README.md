@@ -43,7 +43,7 @@ The Gold Explorer repository template (`dashboards/gold_explorer.lvdash.json`) r
 - `src/01_bronze_ingest.py`: change-aware snapshots into owned Unity Catalog Delta tables.
 - `src/02_silver_standardize.py`: normalization, current snapshots and ADR quarantine.
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
-- `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log.
+- `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log, with a source-derived quality-rule revision for each new result.
 - `src/05_maintenance.py`: weekly authorized housekeeping for three Bronze, four Silver and seven physical Gold generation tables. Compaction uses file metadata; VACUUM additionally requires `verified_consumer_retention=true` and retains at least seven days.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and serverless Job.
 - `sql/read_only_source_validation.sql`: disabled source query examples plus a metadata-only inventory.
@@ -82,6 +82,7 @@ Once authorized, a manual alternative is to run the notebook sequence from the G
 - Source `Remarks_by_Patient`, `Form_Sentence`, unstructured comments and judgment narratives are deliberately excluded; don't put these into public dashboards.
 - A source change is detected by comparing SHA-256 hashes **and multiplicities** across snapshot versions. There is no stable source event ID, so full snapshot polling is used; do not claim exactly-once streaming.
 - Quality checks verify structural properties, not medical safety, causation, model calibration, or regulatory fitness.
+- The optional `quality_rule_revision` log column identifies the executable quality policy through a CI-checked canonical-AST SHA-256. Historical rows keep their original evidence and can have no revision; the new column takes effect only after a separately approved deployment and provider-authorized execution. See [the data dictionary](docs/DATA_DICTIONARY.md).
 - All destructive workspace cleanup must be separately reviewed. A table called LEGACY or a file with an odd location is not evidence that deletion is safe.
 - The linked provider terms restrict automated access, copying, derivative works and retention. Obtain an applicable listing-specific grant before using data. See [Marketplace usage and retention](docs/MARKETPLACE_USAGE.md).
 
