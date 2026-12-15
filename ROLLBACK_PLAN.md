@@ -58,3 +58,19 @@ The independent 42-case repeat passed; final new-tree CI remains pending at
 this checkpoint. See [validation evidence](VALIDATION_REPORT.md) for exact
 parentage, historical 377-case CI and execution limits. Audit agents did not
 merge, deploy or perform native execution.
+
+## Current guard/evidence correction recovery
+
+Source `3e49ea4087889f7de5baf267c6c365a1662e87f7` on `audit/2026-12-14-drugsafety-issue-reconciliation` requires no schema, data or checkpoint migration.
+For DS360-007, retain the mismatching environment plan/readback and correct the
+reviewed specification; do not disable verification to accept drift. For
+DS360-008, preserve the original manifest/request/result and reject a mismatched
+or already-executed request; an approved retry uses fresh context and files.
+For DS360-009, preserve any malformed historical manifest and active state for
+diagnosis. The new guard refuses it before publication writes; it does not
+rewrite history or manufacture typed facts. A verified synthetic recovery target
+is evidence for a separately approved repair, not authorization to change it.
+Any code revert must retain provider-denial controls and pass new exact-tree CI.
+No live rollback or cleanup was executed in this pass.
+
+For DS360-010, retain observed run history and report unknown schedule metadata explicitly. Reverting the local reporter has no data or schedule rollback step; do not reinterpret an unknown schedule as success. Annex reconciliation changed evidence only and does not authorize pointer repair, historical table mutation, branch deletion or a cardinality-schema migration.

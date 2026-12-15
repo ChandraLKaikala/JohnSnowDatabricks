@@ -122,6 +122,8 @@ The additive `synthetic/native_evidence.py` wrapper prepares an exact-Git,
 six-file manifest and defaults to a SQL-free preflight. After separate native
 approval, it compiles verified source bytes in a fresh context and retains
 request/result, runtime metadata and six-table Delta identity/version evidence.
+Offline verification also requires the request to be a matching preexecution
+record with the same generated-only scope and provider exclusion.
 Native execution remains blocked; local tests and a structurally valid JSON
 report do not prove native acceptance or an authenticated host. Follow the
 [synthetic runbook](docs/SYNTHETIC_PUBLICATION.md) for approval scope, trusted

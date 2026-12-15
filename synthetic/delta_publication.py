@@ -40,6 +40,30 @@ def strict_object(payload):
     return value
 
 
+def _validate_typed_changes(details):
+    """Validate the retained typed ADR display contract without rewriting it."""
+    fields = {"kind", "product", "substance", "reaction", "field", "before", "after"}
+    if type(details) is not list:
+        raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+    for row in details:
+        if (type(row) is not dict or set(row) != fields
+                or row["kind"] not in ("added", "removed", "revised")
+                or any(type(row[name]) is not str or not row[name] for name in ("product", "reaction"))
+                or row["substance"] is not None and type(row["substance"]) is not str
+                or type(row["before"]) is not list or type(row["after"]) is not list):
+            raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+        if row["kind"] != "revised":
+            if row["field"] is not None or row["before"] or row["after"]:
+                raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+        elif type(row["field"]) is not str or not row["field"] or not row["before"] or not row["after"]:
+            raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+        for value in (*row["before"], *row["after"]):
+            if (type(value) is not dict or set(value) != {"value", "count"}
+                    or value["value"] is not None and type(value["value"]) is not str
+                    or type(value["count"]) is not int or not 1 <= value["count"] <= 2**63 - 1):
+                raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+
+
 def manifest_payload(payload):
     try:
         manifest = strict_object(payload)
@@ -49,9 +73,13 @@ def manifest_payload(payload):
                        for value in generations.values())
                 or len(set(generations.values())) != len(generations)):
             raise ValueError("Invalid generation references")
-        return manifest
     except (TypeError, ValueError, KeyError):
         raise RuntimeError("Synthetic manifest has invalid generation references.") from None
+    # Absent/null details are legacy input for the existing guarded migration.
+    # An explicitly typed empty list is valid and remains unchanged.
+    if manifest.get("change_details") is not None:
+        _validate_typed_changes(manifest["change_details"])
+    return manifest
 
 
 def mutation_count(rows, allowed):

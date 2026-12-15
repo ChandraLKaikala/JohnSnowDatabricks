@@ -355,7 +355,12 @@ python -m synthetic.native_evidence verify-report \
 
 This verifies the request/result pair, pinned source identities, exact nine-case
 results, ordered verified imports, runtime metadata and six unique Delta table
-identities. Its success means `passed_evidence_structure_and_source_binding`;
+identities. Both records must agree on the fixed generated-only resource scope,
+source files, provider exclusion, execution choice and recorded references.
+The retained request must be the preexecution record: no SQL calls, imports,
+runtime/table results or harness result. Missing or mismatched scope and a
+request that already contains execution results are refused. Its success means
+`passed_evidence_structure_and_source_binding`;
 compare the authorized native run record before accepting runtime execution.
 JSON is not proof of an authentic host. No native acceptance is claimed from
 an offline structural fixture.
@@ -366,6 +371,18 @@ versions, but its supplied Git/runtime reference and cached-code identity still
 require manual verification when used without this wrapper. Its first-case
 failure boundary preserves completed file hashes and a safe partial report
 before any SQL if source-file reading fails. All nine case names are unchanged.
+
+### Retained typed change evidence
+
+Synthetic manifest reads validate every non-null `change_details` array before
+publication or rollback can write. Records must use the existing added/removed/
+revised display fields, typed string/null values and positive BIGINT counts;
+association additions/removals cannot carry revision observations. Malformed
+records are rejected rather than logged as a successful unchanged publication.
+Absent or null legacy details retain the guarded migration path, and a valid
+empty typed array remains eligible for unchanged reuse. This validation does
+not repair or overwrite a retained manifest. A failed historical record needs
+diagnosis and a separately reviewed recovery decision.
 
 ### December 14 acceptance checkpoint
 

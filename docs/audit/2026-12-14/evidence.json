@@ -18,12 +18,12 @@
     "reviewed_baseline_cells": 58,
     "coverage_percent": 100,
     "method": "Complete text read, not enumeration-only; no tracked binary assets",
-    "final_files_accounted_for": 107,
+    "final_files_accounted_for": 108,
     "new_regression_files": 2,
     "new_audit_artifacts": 9,
     "additional_native_evidence_source_files": 2,
-    "final_total_lines": 18902,
-    "final_reviewed_lines": 18902,
+    "final_total_lines": 20870,
+    "final_reviewed_lines": 20870,
     "final_notebook_cells": 58
   },
   "environment": {
@@ -1332,5 +1332,1203 @@
       }
     }
   },
-  "current_review_branch": "audit/2026-12-14-drugsafety-native-evidence"
+  "current_review_branch": "audit/2026-12-14-drugsafety-issue-reconciliation",
+  "issue_reconciliation": {
+    "primary_review": {
+      "schema_version": 1,
+      "status": "SOURCE_FIXED_TARGETED_AND_INDEPENDENT_VERIFIED_FULL_CI_PENDING",
+      "observed_at_utc": "2026-12-14T21:25:00.664734+00:00",
+      "repository": "ChandraLKaikala/JohnSnowDatabricks",
+      "base_commit": "a5714d8f3705a5320f4043178ed7fa7098d92c89",
+      "base_tree": "2246dc84968a561d8823bb70ccfd45c5bb05e52e",
+      "branch": "audit/2026-12-14-drugsafety-issue-reconciliation",
+      "historical_local_tree_equivalent_commit": "2bbb49f519cd88a89d58caedafc08990340a6d4a",
+      "scope": "Issue 112 D-row reconciliation and generated adversarial probes of authorization, publication/recovery, and native evidence; no native or provider calls.",
+      "blockers": [
+        "Databricks connector administrator-disabled/NOT_AVAILABLE, confirmed by root; no runtime execution authorization.",
+        "Provider grant remains None; no provider data permission or access."
+      ],
+      "findings": [
+        {
+          "id": "DS360-007",
+          "severity": "P2",
+          "owner": "root",
+          "evidence": "ISSUE_ENVIRONMENT_GUARD_REVIEW.json",
+          "scope": "Maintained saved-plan/readback guard; current Drug job has no explicit environment declaration and no actual runtime drift is claimed."
+        },
+        {
+          "id": "DS360-008",
+          "severity": "P2",
+          "status": "CORRECTED_GENERATED_TESTS_PASS",
+          "title": "Offline native request/result verification ignored execution scope and preexecution state",
+          "before_evidence": "ISSUE_DRUG_REQUEST_EVIDENCE_BEFORE.json",
+          "regressions": 17,
+          "root_cause": "CLI compared only six identity/reference fields and did not validate resource scope, provider exclusion, source file bindings or request execution state.",
+          "impact": "Mismatched or already executed requests could receive a passed evidence-structure verdict. This is offline evidence integrity, not runtime authorization bypass or native execution proof.",
+          "correction": "Require fixed generated scope in the result and exact matching immutable request metadata; request must be reserved before any imports, SQL, runtime/table/harness results.",
+          "deployment_implication": "No deployed resource changed; synthetic is excluded from scheduled bundle. A future reviewer must use corrected verifier and freshly selected manifest.",
+          "rollback_implication": "Preserve retained request/result files; do not weaken matching to pass invalid evidence. Diagnose and run a new approved isolated attempt if needed."
+        },
+        {
+          "id": "DS360-009",
+          "severity": "P2",
+          "status": "CORRECTED_GENERATED_TESTS_PASS",
+          "title": "Malformed typed change records could be reused as a successful unchanged publication",
+          "before_evidence": "ISSUE_DRUG_TYPED_DETAIL_BEFORE.json",
+          "after_evidence": "ISSUE_DRUG_TYPED_DETAIL_AFTER.json",
+          "regressions": 11,
+          "root_cause": "Unchanged publication checked only that change_details was a list, while manifest readers validated generation references only.",
+          "impact": "Malformed synthetic analytical display evidence could remain active with a new unchanged success receipt. Generated probes establish the guard gap; no current native corruption is asserted.",
+          "correction": "Validate non-null typed detail records during manifest parse, including known kind/fields, strings/nulls, revision-only observations and positive BIGINT counts. Preserve legacy absent/null and valid empty list semantics.",
+          "deployment_implication": "No live state or scheduled provider source changed; any malformed retained native history will fail closed until separately reviewed.",
+          "rollback_implication": "Do not overwrite history or synthesize missing change facts. Retain malformed evidence for diagnosis; approved recovery must use an independently verified historical target."
+        },
+        {
+          "id": "DS360-010",
+          "severity": "P2",
+          "owner": "root",
+          "evidence": "ISSUE_SCHEDULE_OBJECT_REVIEW.json",
+          "scope": "Read-only schedule object shape handling;14 local helper cases and equivalent-function independent review PASS; no live schedule claim."
+        }
+      ],
+      "reserved_parent_finding": "DS360-007",
+      "tests": [
+        {
+          "id": "request_scope_before",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_evidence.py -k 'mismatched_or_executed_request or fixed_generated_scope' --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-before-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-before.xml > /workspace/scratch/643f3d67d927/audit_evidence/issue-drug-before.log 2>&1",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 1,
+          "cases": 17,
+          "passed": 0,
+          "failed": 17,
+          "skipped": 0,
+          "failed_ids": [
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[provider_data]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[native_choice]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[source_files]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[scope_provider]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[scope_schema_count]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[scope_removed]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[sql_started]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[imports_started]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[metadata_started]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[harness_started]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[phase]",
+            "tests.test_native_evidence::test_cli_rejects_a_mismatched_or_executed_request[source_files_missing]",
+            "tests.test_native_evidence::test_completed_report_requires_the_fixed_generated_scope[provider]",
+            "tests.test_native_evidence::test_completed_report_requires_the_fixed_generated_scope[cleanup]",
+            "tests.test_native_evidence::test_completed_report_requires_the_fixed_generated_scope[schema_count]",
+            "tests.test_native_evidence::test_completed_report_requires_the_fixed_generated_scope[float_schema_count]",
+            "tests.test_native_evidence::test_completed_report_requires_the_fixed_generated_scope[missing]"
+          ],
+          "junit": "issue-drug-before.xml",
+          "junit_sha256": "efddacb54b2b97674cf42de28c29213295194647359a0b624f2bd702bc777539",
+          "log": "issue-drug-before.log",
+          "log_sha256": "2b5c6bb78845d91af21e783d92025624f4b505e5467653cd3d1ddfba2ae5f40f"
+        },
+        {
+          "id": "wrapper_after",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_evidence.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-after-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-after.xml > /workspace/scratch/643f3d67d927/audit_evidence/issue-drug-after.log 2>&1",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 0,
+          "cases": 59,
+          "passed": 59,
+          "failed": 0,
+          "skipped": 0,
+          "failed_ids": [],
+          "junit": "issue-drug-after.xml",
+          "junit_sha256": "e4514a2c9e61bb998792cfc090c776ecd63d490b7d7092be239f9b5f15503ec9",
+          "log": "issue-drug-after.log",
+          "log_sha256": "279aef76f1a47fb8337e6aad61e9005808b89e76268cb4c36103ae129ab31f09"
+        },
+        {
+          "id": "typed_detail_before",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_recovery_age_guards.py -k 'typed_change' --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-typed-before-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-typed-before.xml > /workspace/scratch/643f3d67d927/audit_evidence/issue-drug-typed-before.log 2>&1",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 1,
+          "cases": 11,
+          "passed": 1,
+          "failed": 10,
+          "skipped": 0,
+          "failed_ids": [
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[non_object]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[missing_field]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[unknown_kind]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[boolean_count]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[zero_count]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[negative_count]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[overflow_count]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[wrong_field]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[added_observations]",
+            "tests.test_native_recovery_age_guards::test_malformed_typed_change_details_block_publication_before_writes[null_product]"
+          ],
+          "junit": "issue-drug-typed-before.xml",
+          "junit_sha256": "6ce08acc69192f1055a0e9f5a8a24ef350320103abee3a3c55a147a4846d26a1",
+          "log": "issue-drug-typed-before.log",
+          "log_sha256": "c3441ad3b91914459d51d1819a6114a7d4b6deef86acb669467a13b3316437b1"
+        },
+        {
+          "id": "affected_first",
+          "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_native_recovery_age_guards.py tests/test_synthetic_publication.py tests/test_synthetic_rollback_evidence.py tests/test_native_activation_audit_contracts.py tests/test_synthetic_change_detail.py tests/test_native_evidence.py --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-targeted-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-targeted.xml > /workspace/scratch/643f3d67d927/audit_evidence/issue-drug-targeted.log 2>&1",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 1,
+          "cases": 184,
+          "passed": 183,
+          "failed": 1,
+          "skipped": 0,
+          "failed_ids": [
+            "tests.test_synthetic_rollback_evidence::test_rollback_rejects_damaged_receipt_and_manifest_before_attempt"
+          ],
+          "junit": "issue-drug-targeted.xml",
+          "junit_sha256": "fdb9a0224c0e1448cc2eee293604a635b7d9968aeda53a5f46400f293fb1400a",
+          "log": "issue-drug-targeted.log",
+          "log_sha256": "8c7e77894b819358d0ffa0ca7e7954c922f54ce80bf3988950d7e3ad726e80e0"
+        },
+        {
+          "id": "spark_bind_environment_rerun",
+          "command": "SPARK_LOCAL_IP=127.0.0.1 /workspace/scratch/643f3d67d927/audit-venv/bin/python -m pytest -q tests/test_synthetic_rollback_evidence.py::test_rollback_rejects_damaged_receipt_and_manifest_before_attempt --basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-spark-rerun-fixtures --junitxml=/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-spark-rerun.xml > /workspace/scratch/643f3d67d927/audit_evidence/issue-drug-spark-rerun.log 2>&1",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 0,
+          "cases": 1,
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0,
+          "junit": "issue-drug-spark-rerun.xml",
+          "junit_sha256": "87468e3e2c53ef14435096dbb2d37b66b5ce8ecd3aa65963c856554bd6be6123",
+          "log": "issue-drug-spark-rerun.log",
+          "log_sha256": "be368164ad27a1a565945bac2b8364202fa601baef355edc3a22762e113aa275"
+        }
+      ],
+      "reviewed_paths_this_pass": [
+        "AGENTS.md",
+        "FINAL_ACCEPTANCE_REPORT.md",
+        "src/marketplace_authorization.py",
+        "src/gold_publication.py",
+        "src/refresh_state.py",
+        "synthetic/native_evidence.py",
+        "synthetic/native_acceptance.py",
+        "tests/test_native_evidence.py",
+        "synthetic/delta_publication.py"
+      ],
+      "tracker_snapshot": {
+        "path": "audit_evidence/ISSUE_112_REQUIREMENTS.json",
+        "sha256": "2645b1caedba54b54814e7d12d431a402fcec8bd267a91def367dd955e6e3cba",
+        "drug_requirement_count": 47
+      },
+      "native_calls": 0,
+      "provider_reads": 0,
+      "deployment_or_merge_actions": 0,
+      "source_freeze": {
+        "synthetic/native_evidence.py": {
+          "sha256": "fe593021e3f4f5d763fccac35bb8e8d0b8d9331bec12425455d4208ab680aad6",
+          "lines": 437
+        },
+        "tests/test_native_evidence.py": {
+          "sha256": "f7b295d61c66729b0d4a585c4f20c7683ac44a8610a0a9009f40e94385476640",
+          "lines": 489
+        },
+        "synthetic/delta_publication.py": {
+          "sha256": "9e58b2c1971904e8c24ebad196664930cf35b1d497156eb54a04e51c3ed48219",
+          "lines": 629
+        },
+        "tests/test_native_recovery_age_guards.py": {
+          "sha256": "9e26d7163d4cf00b4469214d747d24b29fc5b2a6067a70d36b6947e5b48eb85b",
+          "lines": 113
+        }
+      },
+      "protected_files": {
+        "src/marketplace_authorization.py": "206166cb8827b820022b35a3ab34ef5bd50fb4370ff0809e4b0c9247e063de15",
+        "synthetic/native_acceptance.py": "f427dee7c63a7761dd08c66c323098f0ab4b4a5f486964ab66f59c2eb1075202",
+        "resources/job.yml": "f129cd79c76fafa0cb6ebf6442d37052d446428d29a64eeb47e034f0c6ea4824",
+        "databricks.yml": "d674f7a2fb36ae9f34a747f218dc5445c4a38a6706aebc5aa4f4ef23dfeae855",
+        "src/gold_publication.py": "a9209479397145fe53af626b4972a9a8f8c63df56d27f40e1ac57957a2800f1a",
+        "src/refresh_state.py": "3f9821f80adc7bd02c65bb6f274df4b10b784765879576a86ee478fac5c15aef"
+      },
+      "updated_at_utc": "2026-12-14T21:37:48.634910+00:00",
+      "reconciliation": "ISSUE_DRUG_REQUIREMENTS_RECONCILIATION.json",
+      "execution_notes": [
+        "The first D60 exploratory probe exited1 with IndexError while choosing an added row with no observation list; selecting the actual revised fixture row fixed this probe setup. No product behavior was inferred from that setup error.",
+        "A first reconciliation build rejected three stale symbol names before writing output. The names were corrected to existing AST definitions and all47 rows then validated.",
+        "Affected first run contains183 passes and one existing rollback Spark case failed before test logic with unavailable driver bind address. Rerun of that exact case with SPARK_LOCAL_IP=127.0.0.1 passed; no code or test assertion changed for it.",
+        "Annex evidence builder first rejected an incorrect test symbol (exit1), then passed using the actual named test (exit0). Artifact-only tooling; no product test rerun or defect."
+      ],
+      "final_targeted_result": {
+        "distinct_cases": 184,
+        "passed": 184,
+        "failed": 0,
+        "skipped": 0,
+        "selection": "183 passed in affected_first plus exact environment-only failed case passed in loopback rerun; wrapper_after59 overlaps and is not additive. Parent release helper36 separate."
+      },
+      "source_commit": "3e49ea4087889f7de5baf267c6c365a1662e87f7",
+      "locally_tested_source_commit": "21c9389f6f09532b2e42438f42cb1aa9bb2fa9b5",
+      "source_tree": "e0eaf9c9af786f0ed7ecfde5dc4172229c67bbd3",
+      "independent_review": {
+        "reviewer": "root",
+        "independent_of_implementation_author": true,
+        "observed_at_utc": "2026-12-14T21:43:38.448634+00:00",
+        "repository": "JohnSnowDatabricks",
+        "scope": [
+          "DS360-008 request/result scope, execution state and source identity validation",
+          "DS360-009 typed change record shape/counter validation; preserve absent/null legacy and valid empty lists"
+        ],
+        "status": "PASS_SCOPED_SOURCE_AND_GENERATED_REVIEW",
+        "source_sha256": {
+          "synthetic/native_evidence.py": "fe593021e3f4f5d763fccac35bb8e8d0b8d9331bec12425455d4208ab680aad6",
+          "synthetic/delta_publication.py": "9e58b2c1971904e8c24ebad196664930cf35b1d497156eb54a04e51c3ed48219",
+          "tests/test_native_evidence.py": "f7b295d61c66729b0d4a585c4f20c7683ac44a8610a0a9009f40e94385476640",
+          "tests/test_native_recovery_age_guards.py": "9e26d7163d4cf00b4469214d747d24b29fc5b2a6067a70d36b6947e5b48eb85b"
+        },
+        "test": {
+          "command": [
+            "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+            "-m",
+            "pytest",
+            "-q",
+            "tests/test_native_evidence.py",
+            "-k",
+            "mismatched_or_executed_request or fixed_generated_scope or cli_verifies_a_complete_recorded_pair",
+            "--basetemp=/workspace/scratch/643f3d67d927/audit_evidence/issue-root-evidence-final-fixtures",
+            "--junitxml=/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_ROOT_DRUG_EVIDENCE_REVIEW_FINAL.xml"
+          ],
+          "exit_code": 0,
+          "cases": 18,
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0,
+          "log": "ISSUE_ROOT_DRUG_EVIDENCE_REVIEW_FINAL.log",
+          "junit": "ISSUE_ROOT_DRUG_EVIDENCE_REVIEW_FINAL.xml",
+          "additional_review": "Typed-detail regressions and final affected-suite receipt reviewed; no second Spark driver started.",
+          "log_sha256": "d3fad5e914b10e2bd09f8d06952077ea51e2b26f43765129874e9dfc98143dc2",
+          "junit_sha256": "a81abde43bcf3a409e11e2a93024d03bc427b94fd40d524cef5d879aaa1594f1"
+        },
+        "findings": [],
+        "native_calls": 0,
+        "limits": [
+          "No native Databricks execution, permission or live resource state verified.",
+          "Metadata guards do not provide a workspace-wide lock or certify an independently authorized operator action.",
+          "Exact resulting review commit still requires full PR CI."
+        ]
+      },
+      "independent_review_sha256": "46ca47352895e14be5440d26b7100ea5e58eaa8c8f9b441f05a61d2fc97a8950",
+      "environment_helper_independent_review": {
+        "reviewer": "careflow_issue_reconciliation",
+        "independent_of_author": true,
+        "scope": "CF-014 helper and named regression diff; equivalent helper bytes verified in all three repositories",
+        "status": "PASS_WITH_NATIVE_SCOPE_EXCLUDED",
+        "probes": [
+          {
+            "probe": "dependency order",
+            "expected": "accept",
+            "result": "PASS"
+          },
+          {
+            "probe": "Java classpath order",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "unknown spec field change",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "legacy client alias",
+            "expected": "accept",
+            "result": "PASS"
+          },
+          {
+            "probe": "agreeing aliases",
+            "expected": "accept",
+            "result": "PASS"
+          },
+          {
+            "probe": "contradictory aliases",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "duplicate key",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "missing spec",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "unknown task reference",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "null declarations",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "invalid dependency shape",
+            "expected": "deny",
+            "result": "PASS"
+          },
+          {
+            "probe": "no job environment remains compatible",
+            "result": "PASS"
+          },
+          {
+            "probe": "omitted and empty dependencies",
+            "result": "PASS"
+          }
+        ],
+        "probe_count": 13,
+        "helper_identity": {
+          "Careflow360": {
+            "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+            "lines": [
+              313,
+              360
+            ]
+          },
+          "JohnSnowDatabricks": {
+            "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+            "lines": [
+              240,
+              287
+            ]
+          },
+          "retail-ai-free-edition": {
+            "sha256": "be52a5ef695aca88fb5869bca68b1c45deb1f03f52e4d4002a95d72a991fa039",
+            "lines": [
+              240,
+              287
+            ]
+          }
+        },
+        "source_sha256": "dd0531d2bf2a871fea95f7aa88aaeda4dc7b9081f7d042495ef02394abbe98be",
+        "test_sha256": "85cae84e9238a79f6fda1afd0b0edefeec24d398305daaff83ef790d802d3146",
+        "findings": [],
+        "limits": [
+          "Generated metadata checks do not attest installed runtime or base-environment file contents.",
+          "Dependency order equivalence is for the supported pinned pip requirement set; Java classpath order is preserved.",
+          "No workspace or connector calls were made."
+        ]
+      },
+      "environment_helper_independent_sha256": "9a107bdd224b3b9c418c6aa773dd2bc53f32ea8e3f8974b999e66851db20f2b5",
+      "requirements_reconciled": 47,
+      "requirements_current_source_binding": {
+        "canonical_source_commit": "3e49ea4087889f7de5baf267c6c365a1662e87f7",
+        "locally_tested_source_commit": "21c9389f6f09532b2e42438f42cb1aa9bb2fa9b5",
+        "same_tree": "e0eaf9c9af786f0ed7ecfde5dc4172229c67bbd3"
+      },
+      "source_review_notes": [
+        "All four own implementation/test diffs and related runbook/README changes read in full.",
+        "Parent release helper/test/doc diff read in full by this repository reviewer; separate-author helper review is independently recorded.",
+        "Unchanged baseline coverage is reused transparently; this pass did not reread every unchanged line or rerun the full suite.",
+        "Generated pytest-of-agent fixture directory moved intact outside repository; no user data deletion."
+      ],
+      "prior_source_checkpoints": [
+        {
+          "canonical_source": "241e0e74fd85d670ef349a34b547ab66d169a2c2",
+          "locally_tested_source": "21b29cfa550df6346787f6ee046cecd42b70788d",
+          "tree": "a6c49d58bbdf7aaef264b40778891c120fa66687",
+          "artifact_commit": "619be52998fae096e08be7356121a3a6e6216db4",
+          "scope": "Earlier three-correction/47-D-row checkpoint; retained unchanged as historical evidence."
+        }
+      ],
+      "schedule_guard": {
+        "id": "DS360-010",
+        "severity": "P2",
+        "status": "FIXED AND VERIFIED",
+        "root_cause": "Schedule member values were validated, but the enclosing object was assumed to be a dictionary before get().",
+        "before": "Six generated null/scalar/list schedule payloads abort the operational report with AttributeError.",
+        "after": "Unknown enclosing shapes return SCHEDULE_NOT_EVALUATED; separately observed prior failures remain visible.",
+        "scope": "Read-only reporter metadata handling; no schedule or workload is modified.",
+        "test": {
+          "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_schedule_status.py -v",
+          "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+          "exit_code": 0,
+          "passed": 14,
+          "failed": 0,
+          "skipped": 0,
+          "log": "ISSUE_SCHEDULE_TESTS_JohnSnowDatabricks.log",
+          "sha256": "644c8624157673729c1a25c7493cf99b6e28c48c93edebc01e9275e9349001f3"
+        },
+        "regressions_added": 1,
+        "files": {
+          ".github/databricks_schedule_status.py": {
+            "sha256": "50de35eca906a3989bf1333f99aa58a8c9ac1c8889f3c8a29dc1371bc92e7c2a",
+            "lines": 189
+          },
+          ".github/test_databricks_schedule_status.py": {
+            "sha256": "2b5cb3a2f5a1270269b49fc37c4340eb04162201008837cd10a7e380f3fd3dd1",
+            "lines": 167
+          },
+          "docs/DATABRICKS_CI_CD.md": {
+            "sha256": "f3c49adc3510f5d9c850d9b68a71f7d0b2c4082f5ac9248c74b9f780647dd921",
+            "lines": 212
+          }
+        },
+        "source_line_ranges": [
+          [
+            19,
+            24
+          ],
+          [
+            104,
+            107
+          ]
+        ],
+        "rollback": "Revert only the reporter commit if required; retain historical run evidence and investigate malformed metadata. No data, state or schedule rollback is involved.",
+        "native_verification": "Blocked: approved Databricks connection is administrator-disabled."
+      },
+      "schedule_independent_review": {
+        "reviewer": "careflow_issue_reconciliation",
+        "independent_of_implementation_author": true,
+        "scope": "Four-line dictionary guard and new regression method inspected; direct independent generated probes only",
+        "status": "PASS",
+        "probes": [
+          {
+            "case": "null",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "false",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "zero",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "string",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "empty_list",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "list",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "tuple",
+            "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+          },
+          {
+            "case": "valid_failure_control",
+            "result": "PASS"
+          },
+          {
+            "case": "valid_pause_control",
+            "result": "PASS"
+          }
+        ],
+        "probe_count": 9,
+        "files": {
+          ".github/databricks_schedule_status.py": "c945cdc908876c8139ed0a4efb24f35c4bf765c1fea37adb9403396c278fa3aa",
+          ".github/test_databricks_schedule_status.py": "2ffb0de107cba0b18dc73c129df3b15b15588a9cf61198791681f8bc478a745e",
+          "docs/DATABRICKS_CI_CD.md": "9ee546dc1eeeccaf68b16b84e825cdfd50e7a60569cd18427d19da84d3bfb46a"
+        },
+        "native_calls": 0,
+        "limits": "No actual schedule or runtime success is attested; historical run evidence is preserved independently of unknown schedule metadata."
+      },
+      "schedule_equivalent_functions": {
+        "scope": "Exact function/method bytes bind independently reviewed Care helper to Drug helper; complete files differ by project CLI logic and test count.",
+        "functions": {
+          "JohnSnowDatabricks": {
+            "latest_daily_tick": {
+              "lines": [
+                19,
+                41
+              ],
+              "sha256": "506dd04cef769fc6c09dcc11188f0ce6943f567788da152e23466b91e8a9e161"
+            },
+            "summarize": {
+              "lines": [
+                82,
+                138
+              ],
+              "sha256": "0ef7bf841f2d51354da29cda4af6ea8f181ce70201a63dff9b36b6b0c8e4d5bb"
+            },
+            "test_malformed_schedule_object_retains_observed_failure": {
+              "lines": [
+                146,
+                154
+              ],
+              "sha256": "8f164534a1626ead41e5fb30564e97a4921b74f2a59356f81a5f8c1fd4b046af"
+            }
+          },
+          "Careflow360": {
+            "latest_daily_tick": {
+              "lines": [
+                19,
+                41
+              ],
+              "sha256": "506dd04cef769fc6c09dcc11188f0ce6943f567788da152e23466b91e8a9e161"
+            },
+            "summarize": {
+              "lines": [
+                82,
+                138
+              ],
+              "sha256": "0ef7bf841f2d51354da29cda4af6ea8f181ce70201a63dff9b36b6b0c8e4d5bb"
+            },
+            "test_malformed_schedule_object_retains_observed_failure": {
+              "lines": [
+                168,
+                176
+              ],
+              "sha256": "8f164534a1626ead41e5fb30564e97a4921b74f2a59356f81a5f8c1fd4b046af"
+            }
+          }
+        },
+        "equivalent": true,
+        "independent_receipt": "ISSUE_CARE_SCHEDULE_INDEPENDENT_REVIEW.json",
+        "native_calls": 0,
+        "status": "PASS",
+        "independent_receipt_sha256": "ac71e1992dff5fdeb73cbe15be9441999e925875fa0ac8655e9083f2611ba2d0"
+      },
+      "annex_reconciliation": {
+        "path": "ISSUE_DRUG_320_ANNEX_RECONCILIATION.json",
+        "sha256": "00276814b5bb62f904839fc1ad92b7074943f53852687284cc0d4256b37ff7e4",
+        "counts": {
+          "rows": 42,
+          "historically_pending": 8,
+          "missing_original_description": 6,
+          "classifications": {
+            "SOURCE_IDENTITY_GUARDS_PRESENT_NATIVE_BLOCKED": 2,
+            "SOURCE_SCHEDULE_PRESERVED_RUNTIME_UNVERIFIED": 2,
+            "SOURCE_ENTRYPOINT_HOLD_AND_DOCUMENTATION_PRESENT": 2,
+            "SOURCE_ADOPTED_TARGET_GUARDS_PRESENT_NATIVE_BLOCKED": 1,
+            "BLOCKED_MISSING_ORIGINAL_DESCRIPTION": 6,
+            "SOURCE_METADATA_REPAIR_AND_FULL_QUALITY_PRESENT": 2,
+            "CONSERVATIVE_RECOVERY_PRESENT_SELECTIVE_CONTENT_RECOVERY_UNPROVEN": 1,
+            "SOURCE_SCHEDULED_HANDOFF_GUARDS_PRESENT_NATIVE_BLOCKED": 4,
+            "SOURCE_MULTIPLICITY_PRESERVED": 1,
+            "SOURCE_SOURCE_SCOPED_ORPHAN_DIAGNOSTICS_PRESENT": 5,
+            "SOURCE_PINNED_RECEIPT_GUARDS_PRESENT": 2,
+            "PARTIAL_HISTORICAL_CONSUMER_CARDINALITY_CONTRACT_OPEN": 1,
+            "SOURCE_RELEASE_BACKED_QUALITY_READBACK_PRESENT": 2,
+            "SOURCE_GENERATED_RECOVERY_PRESENT_NATIVE_UNVERIFIED": 3,
+            "BLOCKED_PROVIDER_DASHBOARD_RETENTION_SCOPE": 2,
+            "SOURCE_ISOLATED_HARNESS_PRESERVATION_PRESENT": 1,
+            "SOURCE_CATALOG_MULTIPLICITY_AND_FINGERPRINT_GUARDS_PRESENT": 3,
+            "CURRENT_GITHUB_SETTING_READBACK_CONFIRMED": 1,
+            "CURRENT_GITHUB_PREPUBLICATION_REFS_CONFIRMED": 1
+          },
+          "new_defects": 0
+        }
+      },
+      "legacy_reconciliation": {
+        "path": "ISSUE_DRUG_LEGACY_RECONCILIATION.json",
+        "sha256": "217542edc049b88ac527810371e3d0fd2508381fd6c9ca0490faf7ce16fbba2e",
+        "counts": {
+          "additional_drug_rows": 2,
+          "overlapping_d_rows_already_reconciled": 47,
+          "new_defects": 0
+        }
+      },
+      "final_focused_result": {
+        "distinct_passed": 234,
+        "failed": 0,
+        "skipped": 0,
+        "components": {
+          "affected_product_cases": 184,
+          "release_helper_cases": 36,
+          "schedule_helper_cases": 14
+        },
+        "independent_repeats_not_added": true,
+        "full_current_ci": "PENDING"
+      }
+    },
+    "environment_guard": {
+      "finding_id": "DS360-007",
+      "severity": "P2",
+      "root_cause": "Release entrypoint comparison checked the task environment key but omitted its declared specification.",
+      "before": "Generated changed dependency/runtime and missing/duplicate environment declarations passed all tested saved-plan/skip/readback paths.",
+      "after": "Complete environment specs and references must match; changed or ambiguous metadata denies verification.",
+      "current_configuration_scope": "Retail has an explicit active ML job environment; the other maintained guard copies have the same confirmed API defect, but their current jobs use notebook environments.",
+      "files": {
+        ".github/databricks_release_check.py": {
+          "sha256": "6b95235e5fa9f028ac57c89412f7ec36d999ac9ddf87e943bfc771f909850c1c",
+          "lines": 512
+        },
+        ".github/test_databricks_release_check.py": {
+          "sha256": "7ea1b0e1efc2012bff90fe385742f61a4b645dca50f1e850580004a42280e474",
+          "lines": 556
+        },
+        "docs/DATABRICKS_CI_CD.md": {
+          "sha256": "278e4d166cefc9b2aaedabb499804909d85e27b64908ba15a109262f32105408",
+          "lines": 210
+        }
+      },
+      "line_range": [
+        240,
+        289
+      ],
+      "regression_test_methods_added": 3,
+      "targeted_tests": {
+        "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_release_check.py -v",
+        "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+        "exit_code": 0,
+        "passed": 36,
+        "failed": 0,
+        "skipped": 0,
+        "log": "/workspace/scratch/643f3d67d927/audit_evidence/ISSUE_ENVIRONMENT_GUARD_TESTS_JohnSnowDatabricks.log",
+        "log_sha256": "174c506cc91b6fbf12de0ca4b8c0a8b16ef2f207fcc376a67f7ccb3df2a444bd"
+      },
+      "native_status": "BLOCKED_DISABLED_BY_ADMIN",
+      "runtime_or_schedule_changes": false
+    },
+    "requirements": {
+      "path": "docs/audit/2026-12-14/issue-requirements.json",
+      "sha256": "d1a95c148fbc19f67503b83c8b255fb8d8c79123d0f4195d9a329facb65a9a87",
+      "rows": 47,
+      "active_tracker_rows": 32,
+      "historically_moved_rows": 15,
+      "scope": "47 D requirements,42 JSD historical annex IDs and two extra legacy IDs overlap and are not defect counts. Six undefined descriptions and partial JSD026 source/native contract remain explicit.",
+      "annex_rows": 42,
+      "additional_legacy_rows": 2
+    },
+    "current_finding_counts": {
+      "P0": 0,
+      "P1": 3,
+      "P2": 6,
+      "P3": 1,
+      "total": 10
+    },
+    "full_ci_status": "PENDING_FOR_FINAL_PUBLISHED_TREE",
+    "native_execution": "BLOCKED_DISABLED_BY_ADMIN_AND_SEPARATE_APPROVAL_REQUIRED",
+    "prior_exact_tree_ci": {
+      "run_id": 49299624539,
+      "passed_cases": 419,
+      "reviewed_tree": "2246dc84968a561d8823bb70ccfd45c5bb05e52e",
+      "scope": "Historical published predecessor; not proof for current changes."
+    },
+    "request_scope_before": {
+      "file": "ISSUE_DRUG_REQUEST_EVIDENCE_BEFORE.json",
+      "sha256": "ed74ef636d341acda23afa857fb9cd7337f97bb7c11ed788dd68485636948b1a",
+      "evidence": {
+        "status": "confirmed_request_result_contract_gap",
+        "generated_inputs_only": true,
+        "native_execution": false,
+        "product_test_execution": false,
+        "source_commit": "a5714d8f3705a5320f4043178ed7fa7098d92c89",
+        "source_sha256": "15e974f34df066a01ffb0a3a5aae82bd55f61cb7e88a84acdf0cd0dc7dbf2b02",
+        "observed_at_utc": "2026-12-14T21:25:12.675682+00:00",
+        "probes": [
+          {
+            "name": "provider_requested",
+            "changed_request_fields": {
+              "provider_data_used": true
+            },
+            "expected": "reject mismatched or non-preexecution request",
+            "actual_exit_code": 0,
+            "stdout": "{\"status\": \"passed_evidence_structure_and_source_binding\", \"commit_sha\": \"a5714d8f3705a5320f4043178ed7fa7098d92c89\", \"manifest_sha256\": \"bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2\", \"cases\": 9, \"delta_tables\": 6, \"limit\": \"Verify the authorized runtime/run record separately; metadata is not a signed host attestation.\"}\n",
+            "stderr": "",
+            "command": [
+              "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+              "-m",
+              "synthetic.native_evidence",
+              "verify-report",
+              "--manifest",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/manifest.json",
+              "--manifest-sha256",
+              "bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2",
+              "--directory",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/provider_requested"
+            ]
+          },
+          {
+            "name": "native_not_requested",
+            "changed_request_fields": {
+              "native_execution_requested": false
+            },
+            "expected": "reject mismatched or non-preexecution request",
+            "actual_exit_code": 0,
+            "stdout": "{\"status\": \"passed_evidence_structure_and_source_binding\", \"commit_sha\": \"a5714d8f3705a5320f4043178ed7fa7098d92c89\", \"manifest_sha256\": \"bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2\", \"cases\": 9, \"delta_tables\": 6, \"limit\": \"Verify the authorized runtime/run record separately; metadata is not a signed host attestation.\"}\n",
+            "stderr": "",
+            "command": [
+              "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+              "-m",
+              "synthetic.native_evidence",
+              "verify-report",
+              "--manifest",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/manifest.json",
+              "--manifest-sha256",
+              "bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2",
+              "--directory",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/native_not_requested"
+            ]
+          },
+          {
+            "name": "source_manifest_files_changed",
+            "changed_request_fields": {
+              "source_files": {}
+            },
+            "expected": "reject mismatched or non-preexecution request",
+            "actual_exit_code": 0,
+            "stdout": "{\"status\": \"passed_evidence_structure_and_source_binding\", \"commit_sha\": \"a5714d8f3705a5320f4043178ed7fa7098d92c89\", \"manifest_sha256\": \"bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2\", \"cases\": 9, \"delta_tables\": 6, \"limit\": \"Verify the authorized runtime/run record separately; metadata is not a signed host attestation.\"}\n",
+            "stderr": "",
+            "command": [
+              "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+              "-m",
+              "synthetic.native_evidence",
+              "verify-report",
+              "--manifest",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/manifest.json",
+              "--manifest-sha256",
+              "bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2",
+              "--directory",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/source_manifest_files_changed"
+            ]
+          },
+          {
+            "name": "execution_scope_changed",
+            "changed_request_fields": {
+              "scope": {
+                "provider_processing": true,
+                "new_schemas": 4,
+                "cleanup": true
+              }
+            },
+            "expected": "reject mismatched or non-preexecution request",
+            "actual_exit_code": 0,
+            "stdout": "{\"status\": \"passed_evidence_structure_and_source_binding\", \"commit_sha\": \"a5714d8f3705a5320f4043178ed7fa7098d92c89\", \"manifest_sha256\": \"bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2\", \"cases\": 9, \"delta_tables\": 6, \"limit\": \"Verify the authorized runtime/run record separately; metadata is not a signed host attestation.\"}\n",
+            "stderr": "",
+            "command": [
+              "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+              "-m",
+              "synthetic.native_evidence",
+              "verify-report",
+              "--manifest",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/manifest.json",
+              "--manifest-sha256",
+              "bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2",
+              "--directory",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/execution_scope_changed"
+            ]
+          },
+          {
+            "name": "request_already_executed",
+            "changed_request_fields": [
+              "sql_calls",
+              "harness_report"
+            ],
+            "expected": "reject mismatched or non-preexecution request",
+            "actual_exit_code": 0,
+            "stdout": "{\"status\": \"passed_evidence_structure_and_source_binding\", \"commit_sha\": \"a5714d8f3705a5320f4043178ed7fa7098d92c89\", \"manifest_sha256\": \"bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2\", \"cases\": 9, \"delta_tables\": 6, \"limit\": \"Verify the authorized runtime/run record separately; metadata is not a signed host attestation.\"}\n",
+            "stderr": "",
+            "command": [
+              "/workspace/scratch/643f3d67d927/audit-venv/bin/python",
+              "-m",
+              "synthetic.native_evidence",
+              "verify-report",
+              "--manifest",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/manifest.json",
+              "--manifest-sha256",
+              "bbdfe5ee04a5ea6365a77a00746df741573bf92dec6d491fab0ce6d1e8ac30f2",
+              "--directory",
+              "/workspace/scratch/643f3d67d927/audit_evidence/issue-drug-request-probes/request_already_executed"
+            ]
+          }
+        ]
+      }
+    },
+    "typed_details_before": {
+      "file": "ISSUE_DRUG_TYPED_DETAIL_BEFORE.json",
+      "sha256": "8163f88db65c4c373d2ccd53f8889dedbde94045035ceacdfba40bfb5413ff12",
+      "evidence": {
+        "schema_version": 1,
+        "generated_sql_callback_only": true,
+        "source_commit": "a5714d8f3705a5320f4043178ed7fa7098d92c89",
+        "delta_publication_sha256": "31ef9578163a9febc439d7cb25ed5119c511cde14e6de394bfdce885eddd1710",
+        "cases": [
+          {
+            "case": "non_object",
+            "expected": "rejected",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          },
+          {
+            "case": "missing_fields",
+            "expected": "rejected",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          },
+          {
+            "case": "unknown_kind",
+            "expected": "rejected",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          },
+          {
+            "case": "malformed_count",
+            "expected": "rejected",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          },
+          {
+            "case": "valid_empty",
+            "expected": "accepted",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          }
+        ],
+        "observed_at_utc": "2026-12-14T21:29:05.811424+00:00",
+        "probe_setup_note": "Initial exploratory probe exited 1 with IndexError when selecting an added row with an empty after list. Corrected fixture selects the revised row; that tooling error is not a product failure."
+      }
+    },
+    "typed_details_after": {
+      "file": "ISSUE_DRUG_TYPED_DETAIL_AFTER.json",
+      "sha256": "f4b370ba924e0d232ce74212e114ddf87aa09dc4848036002ca88bca21611366",
+      "evidence": {
+        "schema_version": 1,
+        "generated_sql_callback_only": true,
+        "source_commit": "a5714d8f3705a5320f4043178ed7fa7098d92c89",
+        "delta_publication_sha256": "9e58b2c1971904e8c24ebad196664930cf35b1d497156eb54a04e51c3ed48219",
+        "cases": [
+          {
+            "case": "non_object",
+            "expected": "rejected",
+            "actual": "rejected",
+            "return": {
+              "error_type": "RuntimeError",
+              "message": "Synthetic manifest has invalid typed change evidence."
+            },
+            "sql_callbacks": 1,
+            "native_sql_executed": false
+          },
+          {
+            "case": "missing_fields",
+            "expected": "rejected",
+            "actual": "rejected",
+            "return": {
+              "error_type": "RuntimeError",
+              "message": "Synthetic manifest has invalid typed change evidence."
+            },
+            "sql_callbacks": 1,
+            "native_sql_executed": false
+          },
+          {
+            "case": "unknown_kind",
+            "expected": "rejected",
+            "actual": "rejected",
+            "return": {
+              "error_type": "RuntimeError",
+              "message": "Synthetic manifest has invalid typed change evidence."
+            },
+            "sql_callbacks": 1,
+            "native_sql_executed": false
+          },
+          {
+            "case": "malformed_count",
+            "expected": "rejected",
+            "actual": "rejected",
+            "return": {
+              "error_type": "RuntimeError",
+              "message": "Synthetic manifest has invalid typed change evidence."
+            },
+            "sql_callbacks": 1,
+            "native_sql_executed": false
+          },
+          {
+            "case": "valid_empty",
+            "expected": "accepted",
+            "actual": "accepted",
+            "return": [
+              "unchanged",
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "sql_callbacks": 7,
+            "native_sql_executed": false
+          }
+        ],
+        "observed_at_utc": "2026-12-14T21:30:40.347601+00:00",
+        "probe_setup_note": "Initial exploratory probe exited 1 with IndexError when selecting an added row with an empty after list. Corrected fixture selects the revised row; that tooling error is not a product failure."
+      }
+    },
+    "artifact_checks": {
+      "status": "PASS",
+      "command": "/workspace/scratch/643f3d67d927/audit-venv/bin/python /workspace/scratch/643f3d67d927/audit_evidence/seal_drug_annex_artifacts.py",
+      "exit_code": 0,
+      "counts": {
+        "python": 57,
+        "json": 7,
+        "yaml": 3,
+        "shell": 3,
+        "markdown": 29,
+        "local_links": 92
+      },
+      "scope": "All current tracked/explicit new audit Python grammar/compile (no execution), strict JSON, YAML, bash syntax, relative Markdown targets, final Git diff whitespace, exact file ledger/hash/line/cell reconciliation; no new product suite/native calls."
+    },
+    "schedule_guard": {
+      "id": "DS360-010",
+      "severity": "P2",
+      "status": "FIXED AND VERIFIED",
+      "root_cause": "Schedule member values were validated, but the enclosing object was assumed to be a dictionary before get().",
+      "before": "Six generated null/scalar/list schedule payloads abort the operational report with AttributeError.",
+      "after": "Unknown enclosing shapes return SCHEDULE_NOT_EVALUATED; separately observed prior failures remain visible.",
+      "scope": "Read-only reporter metadata handling; no schedule or workload is modified.",
+      "test": {
+        "command": "PYTHONPATH=.github /workspace/scratch/643f3d67d927/audit-venv/bin/python -m unittest discover -s .github -p test_databricks_schedule_status.py -v",
+        "cwd": "/workspace/scratch/643f3d67d927/JohnSnowDatabricks",
+        "exit_code": 0,
+        "passed": 14,
+        "failed": 0,
+        "skipped": 0,
+        "log": "ISSUE_SCHEDULE_TESTS_JohnSnowDatabricks.log",
+        "sha256": "644c8624157673729c1a25c7493cf99b6e28c48c93edebc01e9275e9349001f3"
+      },
+      "regressions_added": 1,
+      "files": {
+        ".github/databricks_schedule_status.py": {
+          "sha256": "50de35eca906a3989bf1333f99aa58a8c9ac1c8889f3c8a29dc1371bc92e7c2a",
+          "lines": 189
+        },
+        ".github/test_databricks_schedule_status.py": {
+          "sha256": "2b5cb3a2f5a1270269b49fc37c4340eb04162201008837cd10a7e380f3fd3dd1",
+          "lines": 167
+        },
+        "docs/DATABRICKS_CI_CD.md": {
+          "sha256": "f3c49adc3510f5d9c850d9b68a71f7d0b2c4082f5ac9248c74b9f780647dd921",
+          "lines": 212
+        }
+      },
+      "source_line_ranges": [
+        [
+          19,
+          24
+        ],
+        [
+          104,
+          107
+        ]
+      ],
+      "rollback": "Revert only the reporter commit if required; retain historical run evidence and investigate malformed metadata. No data, state or schedule rollback is involved.",
+      "native_verification": "Blocked: approved Databricks connection is administrator-disabled."
+    },
+    "schedule_independent_review": {
+      "reviewer": "careflow_issue_reconciliation",
+      "independent_of_implementation_author": true,
+      "scope": "Four-line dictionary guard and new regression method inspected; direct independent generated probes only",
+      "status": "PASS",
+      "probes": [
+        {
+          "case": "null",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "false",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "zero",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "string",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "empty_list",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "list",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "tuple",
+          "result": "PASS_unknown_schedule_preserves_failure_and_manual_success"
+        },
+        {
+          "case": "valid_failure_control",
+          "result": "PASS"
+        },
+        {
+          "case": "valid_pause_control",
+          "result": "PASS"
+        }
+      ],
+      "probe_count": 9,
+      "files": {
+        ".github/databricks_schedule_status.py": "c945cdc908876c8139ed0a4efb24f35c4bf765c1fea37adb9403396c278fa3aa",
+        ".github/test_databricks_schedule_status.py": "2ffb0de107cba0b18dc73c129df3b15b15588a9cf61198791681f8bc478a745e",
+        "docs/DATABRICKS_CI_CD.md": "9ee546dc1eeeccaf68b16b84e825cdfd50e7a60569cd18427d19da84d3bfb46a"
+      },
+      "native_calls": 0,
+      "limits": "No actual schedule or runtime success is attested; historical run evidence is preserved independently of unknown schedule metadata."
+    },
+    "schedule_equivalent_functions": {
+      "scope": "Exact function/method bytes bind independently reviewed Care helper to Drug helper; complete files differ by project CLI logic and test count.",
+      "functions": {
+        "JohnSnowDatabricks": {
+          "latest_daily_tick": {
+            "lines": [
+              19,
+              41
+            ],
+            "sha256": "506dd04cef769fc6c09dcc11188f0ce6943f567788da152e23466b91e8a9e161"
+          },
+          "summarize": {
+            "lines": [
+              82,
+              138
+            ],
+            "sha256": "0ef7bf841f2d51354da29cda4af6ea8f181ce70201a63dff9b36b6b0c8e4d5bb"
+          },
+          "test_malformed_schedule_object_retains_observed_failure": {
+            "lines": [
+              146,
+              154
+            ],
+            "sha256": "8f164534a1626ead41e5fb30564e97a4921b74f2a59356f81a5f8c1fd4b046af"
+          }
+        },
+        "Careflow360": {
+          "latest_daily_tick": {
+            "lines": [
+              19,
+              41
+            ],
+            "sha256": "506dd04cef769fc6c09dcc11188f0ce6943f567788da152e23466b91e8a9e161"
+          },
+          "summarize": {
+            "lines": [
+              82,
+              138
+            ],
+            "sha256": "0ef7bf841f2d51354da29cda4af6ea8f181ce70201a63dff9b36b6b0c8e4d5bb"
+          },
+          "test_malformed_schedule_object_retains_observed_failure": {
+            "lines": [
+              168,
+              176
+            ],
+            "sha256": "8f164534a1626ead41e5fb30564e97a4921b74f2a59356f81a5f8c1fd4b046af"
+          }
+        }
+      },
+      "equivalent": true,
+      "independent_receipt": "ISSUE_CARE_SCHEDULE_INDEPENDENT_REVIEW.json",
+      "native_calls": 0,
+      "status": "PASS",
+      "independent_receipt_sha256": "ac71e1992dff5fdeb73cbe15be9441999e925875fa0ac8655e9083f2611ba2d0"
+    },
+    "annex_reconciliation": {
+      "path": "ISSUE_DRUG_320_ANNEX_RECONCILIATION.json",
+      "sha256": "00276814b5bb62f904839fc1ad92b7074943f53852687284cc0d4256b37ff7e4",
+      "counts": {
+        "rows": 42,
+        "historically_pending": 8,
+        "missing_original_description": 6,
+        "classifications": {
+          "SOURCE_IDENTITY_GUARDS_PRESENT_NATIVE_BLOCKED": 2,
+          "SOURCE_SCHEDULE_PRESERVED_RUNTIME_UNVERIFIED": 2,
+          "SOURCE_ENTRYPOINT_HOLD_AND_DOCUMENTATION_PRESENT": 2,
+          "SOURCE_ADOPTED_TARGET_GUARDS_PRESENT_NATIVE_BLOCKED": 1,
+          "BLOCKED_MISSING_ORIGINAL_DESCRIPTION": 6,
+          "SOURCE_METADATA_REPAIR_AND_FULL_QUALITY_PRESENT": 2,
+          "CONSERVATIVE_RECOVERY_PRESENT_SELECTIVE_CONTENT_RECOVERY_UNPROVEN": 1,
+          "SOURCE_SCHEDULED_HANDOFF_GUARDS_PRESENT_NATIVE_BLOCKED": 4,
+          "SOURCE_MULTIPLICITY_PRESERVED": 1,
+          "SOURCE_SOURCE_SCOPED_ORPHAN_DIAGNOSTICS_PRESENT": 5,
+          "SOURCE_PINNED_RECEIPT_GUARDS_PRESENT": 2,
+          "PARTIAL_HISTORICAL_CONSUMER_CARDINALITY_CONTRACT_OPEN": 1,
+          "SOURCE_RELEASE_BACKED_QUALITY_READBACK_PRESENT": 2,
+          "SOURCE_GENERATED_RECOVERY_PRESENT_NATIVE_UNVERIFIED": 3,
+          "BLOCKED_PROVIDER_DASHBOARD_RETENTION_SCOPE": 2,
+          "SOURCE_ISOLATED_HARNESS_PRESERVATION_PRESENT": 1,
+          "SOURCE_CATALOG_MULTIPLICITY_AND_FINGERPRINT_GUARDS_PRESENT": 3,
+          "CURRENT_GITHUB_SETTING_READBACK_CONFIRMED": 1,
+          "CURRENT_GITHUB_PREPUBLICATION_REFS_CONFIRMED": 1
+        },
+        "new_defects": 0
+      }
+    },
+    "legacy_reconciliation": {
+      "path": "ISSUE_DRUG_LEGACY_RECONCILIATION.json",
+      "sha256": "217542edc049b88ac527810371e3d0fd2508381fd6c9ca0490faf7ce16fbba2e",
+      "counts": {
+        "additional_drug_rows": 2,
+        "overlapping_d_rows_already_reconciled": 47,
+        "new_defects": 0
+      }
+    },
+    "final_focused_result": {
+      "distinct_passed": 234,
+      "failed": 0,
+      "skipped": 0,
+      "components": {
+        "affected_product_cases": 184,
+        "release_helper_cases": 36,
+        "schedule_helper_cases": 14
+      },
+      "independent_repeats_not_added": true,
+      "full_current_ci": "PENDING"
+    },
+    "prior_artifact_checkpoint": {
+      "local_commit": "619be52998fae096e08be7356121a3a6e6216db4",
+      "tree": "df01bfc7b7487e68c0e5242cc8ab96950791b1b7",
+      "scope": "Historical three-correction/D47 report checkpoint; superseded by schedule/annex artifact."
+    },
+    "annex_tooling": {
+      "file": "ISSUE_DRUG_ANNEX_TOOLING_EXECUTION.json",
+      "sha256": "d7dd817471291bdc218a5712c45341fea1326870e07c81a4174bd40bd1ee94e7",
+      "evidence": {
+        "scope": "Audit evidence assembly only; no product tests or native calls.",
+        "executions": [
+          {
+            "command": "audit-venv/bin/python audit_evidence/reconcile_drug_annex.py",
+            "exit_code": 1,
+            "reason": "Strict source anchor rejected an incorrect test symbol; no completed row ledger emitted."
+          },
+          {
+            "command": "audit-venv/bin/python audit_evidence/reconcile_drug_annex.py",
+            "exit_code": 0,
+            "correction": "Used actual test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_later_checks symbol; all anchors verified."
+          },
+          {
+            "command": "audit-venv/bin/python audit_evidence/update_drug_annex_artifacts.py",
+            "exit_code": 2,
+            "reason": "New external tool initially written one directory above the invoked path; no execution occurred."
+          },
+          {
+            "command": "audit-venv/bin/python audit_evidence/update_drug_annex_artifacts.py",
+            "exit_code": 0,
+            "correction": "Moved the external script into audit_evidence and executed successfully."
+          }
+        ],
+        "product_cases": 0,
+        "native_calls": 0
+      }
+    }
+  }
 }
