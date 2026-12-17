@@ -125,7 +125,16 @@ def published_mart(spark, gold, mart, release_id):
     manifest = read_head(spark, gold, release_id)
     if not manifest:
         raise RuntimeError("The requested DrugSafety360 Gold release does not exist.")
-    return read_generation(spark, gold, mart, manifest["generations"][mart])
+    frame = read_generation(spark, gold, mart, manifest["generations"][mart])
+    # Activation requires nonempty Silver inputs. Each grouped mart therefore
+    # has at least one unfiltered row, and the executive mart has exactly one.
+    executive = mart == "executive_metrics"
+    observed = frame.limit(2 if executive else 1).count()
+    if observed == 0:
+        raise RuntimeError("The published Gold generation is missing.")
+    if executive and observed != 1:
+        raise RuntimeError("The published executive generation is ambiguous.")
+    return frame
 
 
 def sql_text(value):

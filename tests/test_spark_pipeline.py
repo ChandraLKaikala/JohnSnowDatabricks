@@ -1369,3 +1369,65 @@ def test_suppressed_competing_refresh_append_cannot_claim_success(spark_session,
     with pytest.raises(RuntimeError, match="suppressed"):
         refresh_state.record_state(runtime, "workspace.drugsafety360_ops", "started", {"poll_id": "loser"})
     assert runtime.table("workspace.drugsafety360_ops.refresh_state").select("poll_id").collect() == [("winner",)]
+
+
+@pytest.mark.integration
+def test_pinned_gold_read_requires_published_generation_before_user_filters(spark_session):
+    import gold_publication as gp
+
+    runtime = _Runtime(spark_session)
+    release = "a" * 32
+    manifest = json.dumps({mart: release for mart in gp.MART_NAMES})
+    runtime.tables[f"{TEST_GOLD}.{gp.MANIFEST}"] = spark_session.createDataFrame(
+        [("release", release, release, 1, manifest, "poll")],
+        "kind string, id string, release_id string, sequence long, generations string, poll_id string")
+    schema = f"{gp.GENERATION_FIELD} string, reference_rows long"
+    for mart in ("executive_metrics", "product_reference_summary"):
+        table = gp.generation_table(TEST_GOLD, mart)
+        runtime.tables[table] = spark_session.createDataFrame([("b" * 32, 10)], schema)
+        with pytest.raises(RuntimeError, match="missing"):
+            gp.published_mart(runtime, TEST_GOLD, mart, release)
+        runtime.tables[table] = spark_session.createDataFrame([(release, 0)], schema)
+        published = gp.published_mart(runtime, TEST_GOLD, mart, release)
+        assert published.first()["reference_rows"] == 0
+        assert published.where("reference_rows > 0").count() == 0
+    runtime.tables[gp.generation_table(TEST_GOLD, "executive_metrics")] = spark_session.createDataFrame(
+        [(release, 1), (release, 2)], schema)
+    with pytest.raises(RuntimeError, match="ambiguous"):
+        gp.published_mart(runtime, TEST_GOLD, "executive_metrics", release)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("committed_before_error", [False, True])
+def test_bronze_audit_failure_and_lost_ack_retry(spark_session, monkeypatch, committed_before_error):
+    runtime = _fresh_runtime(spark_session, monkeypatch)
+    log = "workspace.drugsafety360_ops.ingestion_log"
+    adr = "workspace.drugsafety360_bronze.adr_reference_snapshots"
+    save = DataFrameWriter.saveAsTable
+
+    def interrupt(writer, name, **kwargs):
+        if name != log:
+            return save(writer, name, **kwargs)
+        if committed_before_error:
+            save(writer, name, **kwargs)
+        raise RuntimeError("private generated diagnostic")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(DataFrameWriter, "saveAsTable", interrupt)
+        with pytest.raises(RuntimeError, match="committed poll audit write failed") as caught:
+            _execute_notebook("01_bronze_ingest.py", runtime)
+    assert "private generated diagnostic" not in "".join(traceback.format_exception(caught.value))
+    assert (log in runtime.tables) is committed_before_error
+    original_ids = {r[0] for r in runtime.table(adr).select("_snapshot_id").collect()}
+    assert len(original_ids) == 1
+
+    _execute_notebook("01_bronze_ingest.py", runtime)
+    receipts = runtime.table(log)
+    assert receipts.count() == (6 if committed_before_error else 3)
+    assert receipts.where("poll_complete IS NOT TRUE OR status <> 'succeeded'").count() == 0
+    accepted = {r[0] for r in receipts.where("source_name = 'adr_reference'").select("snapshot_id").collect()}
+    assert len(accepted) == 1
+    assert (accepted == original_ids) is committed_before_error
+    assert runtime.table(adr).count() == (4 if committed_before_error else 8)
+    _execute_notebook("02_silver_standardize.py", runtime)
+    assert runtime.table("workspace.drugsafety360_silver.adr_reference_current").count() == 3

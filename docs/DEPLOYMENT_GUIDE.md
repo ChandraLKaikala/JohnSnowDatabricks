@@ -119,8 +119,17 @@ release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics
 example reports missing or ambiguous generation rows without returning
 metrics. A verified executive row can legitimately report zero reference
-records. Other marts need their own row-level acceptance criteria before
-consumer cutover.
+records. The Python `published_mart` reader also requires an unfiltered row
+in each requested grouped mart, because activation requires all three input
+populations to be nonempty. Missing rows or multiple executive rows raise an
+error before returning a DataFrame. A caller filter may legitimately return
+no rows. This bounded check does not prove every grouped row is intact or
+serialize changes made outside the immutable generation contract.
+
+If a Bronze completion log write fails, retry the source poll after checking
+the audit history. A committed poll whose acknowledgement was lost can reuse
+its snapshots. Snapshots without a committed log remain unreferenced, and
+the next poll may append replacements. Do not delete the earlier evidence.
 
 The Bronze orphan inventory labels every result by source and snapshot ID.
 A matching log entry is eligible only when all three expected sources form
