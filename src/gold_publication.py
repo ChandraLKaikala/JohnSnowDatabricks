@@ -51,6 +51,14 @@ def parse_manifest(row):
             "generations": generations, "poll_id": row["poll_id"]}
 
 
+def _receipt_for(release_id):
+    # Count claims by either identity before requiring both to match. Otherwise
+    # a second row under a different key can hide a contradictory receipt.
+    return (F.col("kind") == "release") & (
+        (F.col("id") == release_id) | (F.col("release_id") == release_id)
+    )
+
+
 def read_head(spark, gold, release_id=None):
     table = f"{gold}.{MANIFEST}"
     if not spark.catalog.tableExists(table):
@@ -60,10 +68,7 @@ def read_head(spark, gold, release_id=None):
         raise RuntimeError("Gold publication timestamp column is missing or invalid.")
     # Compare absolute instants, even during a repeated local clock hour on the driver.
     state = state.withColumn("published_at", F.unix_micros("published_at"))
-    selection = (
-        (F.col("kind") == "active") & (F.col("id") == "slot") if release_id is None
-        else (F.col("kind") == "release") & (F.col("id") == release_id)
-    )
+    selection = (F.col("kind") == "active") if release_id is None else _receipt_for(release_id)
     rows = state.where(selection).limit(2).collect()
     if len(rows) > 1:
         raise RuntimeError("Gold publication control has conflicting records.")
@@ -71,16 +76,20 @@ def read_head(spark, gold, release_id=None):
         if release_id is None and state.where(F.col("kind") == "release").limit(1).count():
             raise RuntimeError("Gold publication history exists but the active pointer is missing.")
         return None
+    # Reject stray active records before selecting a slot. Historical reads
+    # resolve their immutable receipt independently of the current pointer.
+    if release_id is None and rows[0]["id"] != "slot":
+        raise RuntimeError("Gold publication control has an invalid active pointer.")
     if rows[0]["published_at"] is None:
         raise RuntimeError("Gold publication timestamp is missing.")
     manifest = parse_manifest(rows[0])
     if release_id is not None:
-        if manifest["release_id"] != release_id:
+        if rows[0]["id"] != release_id or manifest["release_id"] != release_id:
             raise RuntimeError("Gold publication history has conflicting release identities.")
     else:
-        receipts = state.where((F.col("kind") == "release") &
-                               (F.col("id") == manifest["release_id"])).limit(2).collect()
-        if (len(receipts) != 1 or parse_manifest(receipts[0]) != manifest
+        receipts = state.where(_receipt_for(manifest["release_id"])).limit(2).collect()
+        if (len(receipts) != 1 or receipts[0]["id"] != manifest["release_id"]
+                or parse_manifest(receipts[0]) != manifest
                 or receipts[0]["published_at"] != rows[0]["published_at"]):
             raise RuntimeError("Gold active pointer has no unique matching immutable release receipt.")
     return manifest
@@ -179,7 +188,7 @@ def atomic_merge(spark, gold, plan):
             ) AS candidate
             WHERE (
                 SELECT count(*) FROM {table}
-                WHERE kind='active' AND id='slot'
+                WHERE kind='active'
             ) = {int(plan["gold_expected_head"] is not None)}
             AND (
                 {latest} IS NULL OR EXISTS (
@@ -188,7 +197,8 @@ def atomic_merge(spark, gold, plan):
                 )
             )
             AND NOT EXISTS (
-                SELECT 1 FROM {table} WHERE kind='release' AND id={sql_text(target)}
+                SELECT 1 FROM {table} WHERE kind='release'
+                  AND (id={sql_text(target)} OR release_id={sql_text(target)})
             )
         ) AS entry
         ON target.kind=entry.kind AND target.id=entry.id

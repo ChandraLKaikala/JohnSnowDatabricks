@@ -27,7 +27,7 @@ def test_mutation_acknowledgement_is_exact(rows):
 
 def test_empty_pointer_cannot_have_receipt():
     with pytest.raises(RuntimeError,match="Malformed empty"):
-        DeltaPublication(lambda _: [[None,None,"receipt"]]).active_manifest()
+        DeltaPublication(lambda _: [["slot", None, None, None, None, "receipt", None]]).active_manifest()
 
 @pytest.mark.parametrize("row",[["unknown","x"],["published",None],["failed",""],["failed"]])
 def test_receipt_status_identity_and_shape(row):
@@ -39,7 +39,8 @@ def test_activation_fences_exact_pointer_receipt_prior_and_new_release():
     publisher=DeltaPublication(sql)
     publisher.activate("attempt","old","new",{}, {})
     statement=sql.call_args.args[0]
-    assert "kind='active' AND id='slot') = 1" in statement
+    assert "kind='active') = 1" in statement
+    assert "kind='active' AND id='slot' AND payload IS NULL" in statement
     assert "kind='attempt' AND id=" in statement and "AND NOT EXISTS" in statement
     assert statement.count("manifest_id <=>") == 2
     with pytest.raises(ValueError):

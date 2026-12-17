@@ -31,7 +31,8 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
                       NOT IN ('published', 'failed', 'abandoned', 'repaired', 'unchanged') LIMIT 1)
         UNION ALL
         SELECT 'manifest', id, manifest_id, payload
-          FROM (SELECT id, manifest_id, payload FROM {state_table} WHERE kind='manifest' AND id={release} LIMIT 2)
+          FROM (SELECT id, manifest_id, payload FROM {state_table} WHERE kind='manifest'
+                AND (id={release} OR manifest_id={release}) LIMIT 2)
         UNION ALL
         SELECT 'receipt', id, manifest_id, payload
           FROM (SELECT id, manifest_id, payload FROM {state_table}

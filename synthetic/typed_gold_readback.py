@@ -39,19 +39,22 @@ def mart_query(mart):
     return f"""WITH release AS (
     SELECT first(payload) AS payload
     FROM workspace.drugsafety360_synthetic.publication_state
-    WHERE kind = 'manifest' AND id = :publication_id
+    WHERE kind = 'manifest' AND (id = :publication_id OR manifest_id = :publication_id)
       AND length(:publication_id) = 32 AND :publication_id RLIKE '^[0-9a-f]{{32}}$'
-    HAVING count(*) = 1
+    HAVING count(*) = 1 AND count_if(id = :publication_id AND manifest_id = id) = 1
 ), receipt AS (
-    SELECT count(*) AS successful
+    SELECT first(get_json_object(payload, '$.scenario')) AS scenario
     FROM workspace.drugsafety360_synthetic.publication_state
     WHERE kind = 'attempt' AND manifest_id = :publication_id
       AND get_json_object(payload, '$.status') = 'published'
+    HAVING count(*) = 1 AND count_if(recorded_at IS NOT NULL AND length(id) = 32
+        AND id RLIKE '^[0-9a-f]{{32}}$') = 1
 ), manifest AS (
     SELECT from_json(get_json_object(release.payload, '$.generations'),
                      'MAP<STRING,STRING>', map('mode','FAILFAST')) AS generations
     FROM release CROSS JOIN receipt
-    WHERE receipt.successful = 1
+    WHERE receipt.scenario = get_json_object(release.payload, '$.scenario')
+      AND length(trim(receipt.scenario)) > 0
 ), projected AS (
     SELECT first(generation.source) AS source, first(generation.gold_rows) AS gold_rows
     FROM manifest

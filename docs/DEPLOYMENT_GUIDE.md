@@ -113,8 +113,11 @@ separately. For versioned Gold, pass the selected publication ID as
 checks for the receipt's own Bronze poll at the time of publication. Missing,
 duplicated or failing checks appear as failed evidence for the affected mart.
 An unknown or ambiguous release produces no rows. Both queries resolve the
-active pointer only when there is one pointer and one matching immutable
-release receipt. The Python reader applies the same publication-time check.
+active pointer only when a single `active` record has ID `slot` and matches
+one immutable release receipt. An extra active row under any other key also
+blocks activation. Match historical receipts by both their key and stored
+release ID. A second row claiming either identity invalidates the selection.
+The Python reader applies the same publication-time check.
 It compares the pointer and receipt at microsecond precision before using
 the active release. A historical read pinned to a release ID checks the
 receipt's own timestamp independently of the current pointer. If the

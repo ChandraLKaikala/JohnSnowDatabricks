@@ -11,15 +11,16 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     SELECT min(release_id) AS release_id, min(sequence) AS sequence,
 --            min(generations) AS generations, min(poll_id) AS poll_id, min(published_at) AS published_at
 --     FROM workspace.drugsafety360_gold.publication_manifest
---     WHERE kind = 'active' AND id = 'slot'
---     HAVING count(*) = 1
+--     WHERE kind = 'active'
+--     HAVING count(*) = 1 AND count_if(id = 'slot') = 1
 -- ), matched AS (
 --     SELECT min(receipt.release_id) AS release_id, min(receipt.sequence) AS sequence,
 --            min(receipt.generations) AS generations, min(receipt.poll_id) AS poll_id,
 --            min(receipt.published_at) AS published_at
 --     FROM active JOIN workspace.drugsafety360_gold.publication_manifest AS receipt
---       ON receipt.kind = 'release' AND receipt.id = active.release_id
---     HAVING count(*) = 1 AND count_if(receipt.release_id = active.release_id
+--       ON receipt.kind = 'release'
+--      AND (receipt.id = active.release_id OR receipt.release_id = active.release_id)
+--     HAVING count(*) = 1 AND count_if(receipt.id = active.release_id AND receipt.release_id = active.release_id
 --         AND receipt.sequence = active.sequence AND receipt.generations = active.generations
 --         AND receipt.poll_id = active.poll_id AND receipt.published_at = active.published_at) = 1
 -- )
@@ -42,8 +43,8 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     SELECT min(release_id) AS release_id, min(sequence) AS sequence,
 --            min(generations) AS generations, min(poll_id) AS poll_id, min(published_at) AS published_at
 --     FROM workspace.drugsafety360_gold.publication_manifest
---     WHERE kind = 'release' AND id = :publication_id
---     HAVING count(*) = 1
+--     WHERE kind = 'release' AND (id = :publication_id OR release_id = :publication_id)
+--     HAVING count(*) = 1 AND count_if(id = :publication_id) = 1
 -- ), release AS (
 --     SELECT release_id, generations, poll_id, published_at
 --     FROM candidate
@@ -82,8 +83,8 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     SELECT min(release_id) AS release_id, min(sequence) AS sequence,
 --            min(generations) AS generations, min(poll_id) AS poll_id, min(published_at) AS published_at
 --     FROM workspace.drugsafety360_gold.publication_manifest
---     WHERE kind = 'release' AND id = :publication_id
---     HAVING count(*) = 1
+--     WHERE kind = 'release' AND (id = :publication_id OR release_id = :publication_id)
+--     HAVING count(*) = 1 AND count_if(id = :publication_id) = 1
 -- ), release AS (
 --     SELECT release_id, generations, poll_id, published_at
 --     FROM candidate

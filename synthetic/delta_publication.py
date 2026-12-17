@@ -89,6 +89,21 @@ def manifest_payload(payload):
     return manifest
 
 
+def verified_manifest_receipt(payload, receipt_id, receipt_json, context):
+    """The current release needs the same receipt evidence as a rollback target."""
+    if not isinstance(receipt_id, str) or not re.fullmatch(r"[0-9a-f]{32}", receipt_id):
+        raise RuntimeError(f"{context} receipt identity is incomplete.")
+    target = manifest_payload(payload)
+    try:
+        receipt = strict_object(receipt_json)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"{context} has invalid receipt evidence.") from None
+    scenario = target.get("scenario")
+    if scenario not in SCENARIOS or receipt.get("status") != "published" or receipt.get("scenario") != scenario:
+        raise RuntimeError(f"{context} receipt does not match the recorded scenario.")
+    return target
+
+
 def mutation_count(rows, allowed):
     if len(rows) != 1 or len(rows[0]) < 1:
         raise RuntimeError("Missing or ambiguous Delta mutation acknowledgement")
@@ -155,33 +170,39 @@ class DeltaPublication:
 
     def active_manifest(self):
         rows = self.run_sql(f"""
-            SELECT active.manifest_id, manifest.payload, receipt.id
+            SELECT active.id, active.payload, active.manifest_id,
+                   CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+                   manifest.payload, receipt.id, receipt.payload
             FROM {self.state_table} AS active
-            LEFT JOIN {self.state_table} AS manifest ON manifest.kind = 'manifest' AND manifest.id = active.manifest_id
+            LEFT JOIN {self.state_table} AS manifest ON manifest.kind = 'manifest'
+                AND (manifest.id = active.manifest_id OR manifest.manifest_id = active.manifest_id)
             LEFT JOIN {self.state_table} AS receipt ON receipt.kind = 'attempt' AND receipt.manifest_id = active.manifest_id
                 AND get_json_object(receipt.payload, '$.status') = 'published'
-            WHERE active.kind = 'active' AND active.id = 'slot'
+            WHERE active.kind = 'active'
             LIMIT 2
         """)
         if len(rows) > 1:
             raise RuntimeError("Conflicting synthetic publication pointers, manifests or receipts; activation blocked.")
         if not rows:
             raise RuntimeError("The initialized synthetic publication has no active pointer.")
-        if len(rows[0]) != 3:
+        if len(rows[0]) != 7 or rows[0][0] != "slot" or rows[0][1] is not None:
             raise RuntimeError("Malformed synthetic active pointer")
-        if rows[0][0] is None:
-            if any(value is not None for value in rows[0][1:]):
+        _, _, manifest_id, recorded_id, payload, receipt_id, receipt_json = rows[0]
+        if manifest_id is None:
+            if any(value is not None for value in rows[0][3:]):
                 raise RuntimeError("Malformed empty synthetic active pointer")
             history = self.run_sql(f"SELECT id FROM {self.state_table} WHERE kind='manifest' LIMIT 1")
             if history:
                 raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
             return None, {}
-        manifest_id, payload, receipt_id = rows[0]
         if payload is None:
             raise RuntimeError("The active synthetic pointer references a missing manifest.")
         if receipt_id is None:
             raise RuntimeError("The active synthetic manifest has no successful publication receipt.")
-        return manifest_id, manifest_payload(payload)
+        if (not isinstance(manifest_id, str) or not re.fullmatch(r"[0-9a-f]{32}", manifest_id)
+                or recorded_id != manifest_id):
+            raise RuntimeError("Malformed synthetic active manifest identity.")
+        return manifest_id, verified_manifest_receipt(payload, receipt_id, receipt_json, "Active release")
 
     def abandon_stale_attempts(self, *, age_minutes=60, limit=25):
         if type(age_minutes) is not int or not 15 <= age_minutes <= 1440:
@@ -332,10 +353,10 @@ class DeltaPublication:
                 SELECT candidate.*
                 FROM ({source}) AS candidate
                 WHERE (SELECT count(*) FROM {self.state_table}
-                       WHERE kind='active' AND id='slot') = 1
+                       WHERE kind='active') = 1
                   AND EXISTS (
                     SELECT 1 FROM {self.state_table}
-                    WHERE kind='active' AND id='slot'
+                    WHERE kind='active' AND id='slot' AND payload IS NULL
                       AND manifest_id <=> {literal(previous_id)}
                 ) AND (SELECT count(*) FROM {self.state_table}
                        WHERE kind='attempt' AND id={literal(attempt)}) = 1
@@ -346,7 +367,7 @@ class DeltaPublication:
                       AND get_json_object(payload, '$.status')='started'
                 ) AND NOT EXISTS (
                     SELECT 1 FROM {self.state_table}
-                    WHERE kind='manifest' AND id={literal(manifest_id)}
+                    WHERE kind='manifest' AND (id={literal(manifest_id)} OR manifest_id={literal(manifest_id)})
                 )
             ) AS entry
             ON target.kind=entry.kind AND target.id=entry.id
@@ -367,12 +388,14 @@ class DeltaPublication:
 
     def verify_recovered_publication(self, attempt, manifest_id, manifest, report):
         rows = self.run_sql(f"""
-            SELECT manifest.manifest_id, manifest.payload, receipt.id, receipt.payload
+            SELECT CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+                   manifest.payload, receipt.id, receipt.payload
             FROM {self.state_table} AS manifest
             JOIN {self.state_table} AS receipt ON receipt.kind='attempt'
-                AND receipt.manifest_id=manifest.id
+                AND receipt.manifest_id={literal(manifest_id)}
                 AND get_json_object(receipt.payload, '$.status')='published'
-            WHERE manifest.kind='manifest' AND manifest.id={literal(manifest_id)}
+            WHERE manifest.kind='manifest'
+              AND (manifest.id={literal(manifest_id)} OR manifest.manifest_id={literal(manifest_id)})
             LIMIT 2
         """)
         expected = (manifest_id, encode(manifest), attempt, encode({**report, "status": "published"}))
@@ -408,13 +431,15 @@ class DeltaPublication:
     def rollback(self, target_id):
         previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT manifest.manifest_id, manifest.payload, attempt.id, attempt.manifest_id,
+            SELECT CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+                   manifest.payload, attempt.id, attempt.manifest_id,
                    attempt.payload, attempt.recorded_at
             FROM {self.state_table} AS manifest
             JOIN {self.state_table} AS attempt ON attempt.kind='attempt'
-                AND attempt.manifest_id=manifest.id
+                AND attempt.manifest_id={literal(target_id)}
                 AND get_json_object(attempt.payload, '$.status')='published'
-            WHERE manifest.kind='manifest' AND manifest.id={literal(target_id)}
+            WHERE manifest.kind='manifest'
+              AND (manifest.id={literal(target_id)} OR manifest.manifest_id={literal(target_id)})
             LIMIT 2
         """)
         if len(rows) != 1:
@@ -422,18 +447,10 @@ class DeltaPublication:
         if len(rows[0]) != 6:
             raise RuntimeError("Rollback target evidence has an unexpected shape.")
         manifest_id, payload, receipt_id, receipt_release, receipt_json, recorded_at = rows[0]
-        if (manifest_id != target_id or receipt_release != target_id
-                or not isinstance(receipt_id, str) or not re.fullmatch(r"[0-9a-f]{32}", receipt_id)
-                or recorded_at is None):
+        if manifest_id != target_id or receipt_release != target_id or recorded_at is None:
             raise RuntimeError("Rollback target manifest or receipt identity is incomplete.")
-        target = manifest_payload(payload)
-        try:
-            receipt = strict_object(receipt_json)
-        except (TypeError, ValueError):
-            raise RuntimeError("Rollback target has invalid receipt evidence.") from None
-        scenario = target.get("scenario")
-        if scenario not in SCENARIOS or receipt.get("status") != "published" or receipt.get("scenario") != scenario:
-            raise RuntimeError("Rollback target receipt does not match the recorded scenario.")
+        target = verified_manifest_receipt(payload, receipt_id, receipt_json, "Rollback target")
+        scenario = target["scenario"]
         sources = fixture(scenario)
         checks, current = {}, {}
         for source, records in sources.items():

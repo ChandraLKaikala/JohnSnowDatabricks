@@ -57,6 +57,12 @@ generations are staged immutably and validated by content identifier; all
 seven marts are checked before activation, including reused generations. If
 a commit acknowledgement is lost, the attempt receipt determines whether
 publication succeeded. An unconfirmed receipt remains visible for diagnosis.
+Active reads and activation require exactly one `active` row with ID
+`slot` and a null payload. For a populated slot, the reader checks the
+manifest's own release ID and requires one published attempt with a valid
+ID and matching scenario. If these checks fail, inspect the control table
+using the read-only diagnosis below before attempting repair.
+
 A repeat validates and reuses the existing manifest. An ADR-only change
 reuses the chemical and narrative generations.
 
@@ -87,8 +93,14 @@ read-only SQL query on that existing warehouse to verify one matching
 manifest and exactly one successful publication receipt before replacing the local
 definition. Missing, failed, ambiguous or inaccessible releases leave the
 file unchanged. Review all three updated predicates in the same Git change.
-The three dataset reads require one matching manifest and one successful receipt.
-Duplicate or mismatched publication evidence produces no dashboard dataset rows.
+Each dataset and the pin utility require one manifest whose row key and stored
+manifest ID both match the selected release. A second row claiming either
+identity blocks the read. They require one timestamped published attempt with
+a 32-character lowercase hexadecimal ID and the same nonempty scenario as
+the manifest. Duplicate or mismatched publication evidence produces no
+dashboard dataset rows. The CLI only rewrites the local file. Check the
+existing workspace draft and its warehouse separately before deploying
+reviewed query changes. Preserve its release pin, sharing and publication state.
 
 The version-controlled definition includes **Product** and **Active substance**
 filters bound only to the pinned change-detail dataset. Clearing both filters
@@ -143,8 +155,8 @@ to list the seven synthetic Gold marts. For example, run
 `python -m synthetic.typed_gold_readback executive_metrics` to print an
 analytical SQL query for the metrics mart. On an existing SQL warehouse, bind
 the `publication_id` string parameter to the reviewed release ID. The query
-requires one manifest, one successful receipt, and one matching generation
-for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
+requires the same unique manifest and timestamped receipt evidence as the
+dashboard, plus one matching generation for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
 text dimensions stay `NULL`. Missing or ambiguous release evidence yields no
 rows. Malformed typed data can fail the query. Use the receipt verifier or
 native recovery runbook when diagnosing empty results or invalid data.

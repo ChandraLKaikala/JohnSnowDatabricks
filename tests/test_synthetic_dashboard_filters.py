@@ -72,7 +72,7 @@ def test_saved_datasets_require_unique_manifest_and_published_receipt(spark):
         "scenario": "label-change",
         "change_details": [{"kind": "added", "product": "Example", "substance": "Substance"}],
     }), stamp)
-    receipt = ("attempt", "a" * 32, release, '{"status":"published"}', stamp)
+    receipt = ("attempt", "a" * 32, release, '{"status":"published","scenario":"label-change"}', stamp)
     sql_statements = [
         "".join(dataset["queryLines"]).replace("workspace.drugsafety360_synthetic.publication_state", "fixture_publication")
         for dataset in definition["datasets"]
@@ -84,10 +84,15 @@ def test_saved_datasets_require_unique_manifest_and_published_receipt(spark):
         return [spark.sql(statement).count() for statement in sql_statements]
 
     assert result_counts([record, receipt]) == [1, 1, 1]
+    alias = ("manifest", "d" * 32, *record[2:])
+    assert result_counts([record, alias, receipt]) == [0, 0, 0]
     assert result_counts([record, record, receipt]) == [0, 0, 0]
     competing_manifest = (*record[:3], '{"scenario":"different"}', record[-1])
     assert result_counts([record, competing_manifest, receipt]) == [0, 0, 0]
     assert result_counts([record, (record[0], record[1], None, *record[3:]), receipt]) == [0, 0, 0]
+    for invalid in ((*receipt[:3], '{"status":"published","scenario":"baseline"}', stamp),
+                    ("attempt", "", *receipt[2:]), (*receipt[:-1], None)):
+        assert result_counts([record, invalid]) == [0, 0, 0]
     competing_receipt = (receipt[0], "b" * 32, *receipt[2:])
     assert result_counts([record, receipt, competing_receipt]) == [0, 0, 0]
 
@@ -106,7 +111,9 @@ def test_freshness_distinguishes_source_change_from_migration_and_rollback(spark
         return "manifest", release, release, json.dumps({"scenario": scenario, "contracts": contracts}), time(hour)
 
     def attempt(release, hour, status="published", **metadata):
-        return "attempt", str(hour), release, json.dumps({"status": status, **metadata}), time(hour)
+        scenario = "baseline" if release in (baseline_id, pinned_id) else "label-change"
+        return ("attempt", f"{hour:032x}", release,
+                json.dumps({"status": status, "scenario": scenario, **metadata}), time(hour))
 
     rows = [
         manifest(baseline_id, "baseline", 1), attempt(baseline_id, 1),

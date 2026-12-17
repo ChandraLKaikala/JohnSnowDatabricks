@@ -15,9 +15,9 @@ def test_age_preview_rejects_changed_or_ambiguous_immutable_evidence():
     spark.sparkContext.setLogLevel("ERROR")
     identities = {source: str(index + 1) * 64 for index, source in enumerate(VERSIONS)}
     release_id = "1" * 32
-    manifest = ("manifest", release_id, release_id, json.dumps({"generations": identities}))
+    manifest = ("manifest", release_id, release_id, json.dumps({"scenario": "baseline", "generations": identities}))
     active = ("active", "slot", release_id, None)
-    receipt = ("attempt", "receipt", release_id, '{"status":"published"}')
+    receipt = ("attempt", "2" * 32, release_id, '{"status":"published","scenario":"baseline"}')
 
     def set_state(*rows):
         schema = "kind string, id string, manifest_id string, payload string"

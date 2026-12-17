@@ -11,16 +11,17 @@ def test_missing_slot_is_never_bootstrap():
         DeltaPublication(lambda _: []).active_manifest()
 
 def test_empty_slot_requires_empty_history():
-    responses = iter([[[None, None, None]], [["old"]]])
+    responses = iter([[["slot", None, None, None, None, None, None]], [["old"]]])
     with pytest.raises(RuntimeError, match="history exists"):
         DeltaPublication(lambda _: next(responses)).active_manifest()
-    responses = iter([[[None, None, None]], []])
+    responses = iter([[["slot", None, None, None, None, None, None]], []])
     assert DeltaPublication(lambda _: next(responses)).active_manifest() == (None, {})
 
 @pytest.mark.parametrize("refs", [{}, {"unknown": "a" * 64}, {**VALID, next(iter(VALID)): None}])
 def test_bad_generation_map_blocks_publication(refs):
     with pytest.raises(RuntimeError, match="invalid generation"):
-        DeltaPublication(lambda _: [["id", json.dumps({"generations": refs}), "receipt"]]).active_manifest()
+        state = ["slot", None, "a" * 32, "a" * 32, json.dumps({"generations": refs}), "b" * 32, None]
+        DeltaPublication(lambda _: [state]).active_manifest()
 
 def test_preview_blocks_invalid_history_and_keeps_valid_candidates(monkeypatch):
     publisher = DeltaPublication(lambda _: [[1, "unused"]])
@@ -41,10 +42,12 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
     spark = (SparkSession.builder.master("local[1]").appName("Synthetic manifest guard")
              .config("spark.sql.shuffle.partitions", "1").getOrCreate())
     state_schema = "kind string, id string, manifest_id string, payload string"
-    manifest = ("manifest", "release", None, json.dumps({"generations": VALID}))
-    pointer = ("active", "slot", "release", None)
-    failed = ("attempt", "failed", "release", '{"status":"failed"}')
-    published = ("attempt", "success", "release", '{"status":"published"}')
+    release = "a" * 32
+    payload = {"scenario": "baseline", "generations": VALID}
+    manifest = ("manifest", release, release, json.dumps(payload))
+    pointer = ("active", "slot", release, None)
+    failed = ("attempt", "failed", release, '{"status":"failed"}')
+    published = ("attempt", "b" * 32, release, '{"status":"published","scenario":"baseline"}')
 
     def set_state(*rows):
         spark.createDataFrame(rows, state_schema).createOrReplaceTempView("manifest_state")
@@ -89,6 +92,31 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
 
         set_state(pointer, manifest, failed, published)
         publisher.initialize()
-        assert publisher.active_manifest() == ("release", {"generations": VALID})
+        assert publisher.active_manifest() == (release, payload)
+
+        alias = ("manifest", "e" * 32, *manifest[2:])
+        set_state(pointer, manifest, alias, published)
+        with pytest.raises(RuntimeError, match="Conflicting"):
+            publisher.active_manifest()
+        set_state(pointer, alias, published)
+        with pytest.raises(RuntimeError, match="manifest"):
+            publisher.active_manifest()
+
+        for malformed in (("active", "other", release, None), ("active", "slot", release, "unexpected")):
+            set_state(pointer, malformed, manifest, published)
+            with pytest.raises(RuntimeError, match="Conflicting"):
+                publisher.active_manifest()
+            set_state(malformed, manifest, published)
+            with pytest.raises(RuntimeError, match="Malformed"):
+                publisher.active_manifest()
+        for damaged in (
+            (pointer, ("manifest", release, None, manifest[3]), published),
+            (pointer, manifest, ("attempt", "", release, published[3])),
+            (pointer, manifest, (*published[:3], '{"status":"published","scenario":"label-change"}')),
+            (pointer, manifest, (*published[:3], '{"status":"published","scenario":"baseline","scenario":"baseline"}')),
+        ):
+            set_state(*damaged)
+            with pytest.raises(RuntimeError, match="manifest identity|receipt"):
+                publisher.active_manifest()
     finally:
         spark.stop()

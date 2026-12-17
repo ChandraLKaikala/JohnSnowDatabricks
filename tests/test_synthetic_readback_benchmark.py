@@ -1,5 +1,6 @@
 """Measure the exact read-only SQL against generated Spark relations."""
 
+from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
@@ -27,9 +28,10 @@ def test_generated_readback_benchmark_measures_all_seven_typed_marts():
         spark.createDataFrame(candidates, "id string, source string, gold_rows string"
                               ).createOrReplaceTempView("benchmark_generations")
         spark.createDataFrame([
-            ("manifest", RELEASE, RELEASE, encode({"generations": generations})),
-            ("attempt", "receipt", RELEASE, '{"status":"published"}'),
-        ], "kind string, id string, manifest_id string, payload string").createOrReplaceTempView("benchmark_state")
+            ("manifest", RELEASE, RELEASE, encode({"scenario": "baseline", "generations": generations}),
+             datetime(2026, 12, 10)),
+            ("attempt", "b" * 32, RELEASE, '{"status":"published","scenario":"baseline"}', datetime(2026, 12, 10)),
+        ], "kind string, id string, manifest_id string, payload string, recorded_at timestamp").createOrReplaceTempView("benchmark_state")
         requests = []
 
         def run(sql, parameters):

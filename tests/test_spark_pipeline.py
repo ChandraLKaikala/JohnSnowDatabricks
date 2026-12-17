@@ -1139,6 +1139,21 @@ def test_native_gold_active_pointer_requires_matching_receipt(spark_session):
     runtime.tables[table] = spark_session.createDataFrame(
         [active, ("release", identifier, identifier, 1, payload, "poll", published)], fields)
     assert gp.read_head(runtime, TEST_GOLD)["release_id"] == identifier
+    receipt = ("release", identifier, *active[2:])
+    foreign = ("active", "other", *active[2:])
+    for rows in ([active, foreign, receipt], [foreign, receipt], [foreign]):
+        runtime.tables[table] = spark_session.createDataFrame(rows, fields)
+        with pytest.raises(RuntimeError, match="conflicting|invalid active pointer"):
+            gp.read_head(runtime, TEST_GOLD)
+        if receipt in rows:
+            assert gp.read_head(runtime, TEST_GOLD, identifier)["release_id"] == identifier
+    alias = ("release", "b" * 32, *active[2:])
+    for rows in ([active, receipt, alias], [active, alias]):
+        runtime.tables[table] = spark_session.createDataFrame(rows, fields)
+        with pytest.raises(RuntimeError, match="matching immutable release receipt"):
+            gp.read_head(runtime, TEST_GOLD)
+        with pytest.raises(RuntimeError, match="conflicting"):
+            gp.read_head(runtime, TEST_GOLD, identifier)
 
 
 def test_refresh_state_rejects_inconsistent_identity_and_status():
@@ -1201,6 +1216,22 @@ def test_quality_rejects_normalized_payload_tampering_without_hash_change(spark_
     log = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert log.where("check_name = 'bronze_silver_adr_reference_normalized_payload_mismatch' AND passed = false").count() == 1
     assert log.where("check_name = 'bronze_silver_adr_reference_hash_mismatch' AND passed = true").count() == 1
+
+    # A completed, failed gate provides per-source Silver evidence. Unlike
+    # an interrupted gate, it should not rewrite healthy reference tables.
+    from refresh_state import latest_state
+    others = {key: frame for key, frame in runtime.tables.items()
+              if key.endswith((".chemical_evidence_current", ".narrative_labels_current"))}
+    assert len(others) == 2
+    _execute_notebook("02_silver_standardize.py", runtime)
+    status, plan = latest_state(runtime, "workspace.drugsafety360_ops")
+    assert status == "started" and plan["silver"] == ["adr_reference"]
+    assert set(plan["gold"]) == set(plan["snapshots"])
+    assert all(runtime.tables[key] is frame for key, frame in others.items())
+    assert runtime.table(table).where("frequency_category = 'tampered'").count() == 0
+    _execute_notebook("03_gold_analytics.py", runtime)
+    _execute_notebook("04_quality_gate.py", runtime)
+    assert latest_state(runtime, "workspace.drugsafety360_ops")[0] == "succeeded"
 
 
 @pytest.mark.integration

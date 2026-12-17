@@ -17,15 +17,20 @@ PINNED_DATASETS = {"publication", "attempts", "change_details"}
 STATEMENTS = "/api/2.0/sql/statements"
 RELEASE_CHECK = """
 SELECT
-  count_if(kind = 'manifest' AND id = :publication_id) AS manifest_count,
+  count_if(kind = 'manifest') AS manifest_count,
   count_if(kind = 'attempt' AND manifest_id = :publication_id
            AND get_json_object(payload, '$.status') = 'published') AS published_receipts,
   count_if(kind = 'manifest' AND id = :publication_id AND manifest_id = id
            AND payload IS NOT NULL) AS complete_manifests,
-  count_if(kind = 'attempt' AND manifest_id = :publication_id AND recorded_at IS NOT NULL
-           AND get_json_object(payload, '$.status') = 'published') AS timestamped_receipts
+  CASE WHEN max(CASE WHEN kind = 'manifest' THEN get_json_object(payload, '$.scenario') END)
+              = max(CASE WHEN kind = 'attempt' AND get_json_object(payload, '$.status') = 'published'
+                         THEN get_json_object(payload, '$.scenario') END)
+       THEN count_if(kind = 'attempt' AND recorded_at IS NOT NULL AND length(id) = 32
+                    AND id RLIKE '^[0-9a-f]{32}$' AND get_json_object(payload, '$.status') = 'published'
+                    AND length(trim(get_json_object(payload, '$.scenario'))) > 0)
+       ELSE 0 END AS timestamped_receipts
 FROM workspace.drugsafety360_synthetic.publication_state
-WHERE (kind = 'manifest' AND id = :publication_id)
+WHERE (kind = 'manifest' AND (id = :publication_id OR manifest_id = :publication_id))
    OR (kind = 'attempt' AND manifest_id = :publication_id)
 """
 
