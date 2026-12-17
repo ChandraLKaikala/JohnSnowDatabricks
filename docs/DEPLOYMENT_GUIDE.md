@@ -119,8 +119,17 @@ release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics
 example reports missing or ambiguous generation rows without returning
 metrics. A verified executive row can legitimately report zero reference
-records. Other marts need their own row-level acceptance criteria before
-consumer cutover.
+records. The Python `published_mart` reader also requires an unfiltered row
+in each requested grouped mart, because activation requires all three input
+populations to be nonempty. Missing rows or multiple executive rows raise an
+error before returning a DataFrame. A caller filter may legitimately return
+no rows. This bounded check does not prove every grouped row is intact or
+serialize changes made outside the immutable generation contract.
+
+If a Bronze completion log write fails, retry the source poll after checking
+the audit history. A committed poll whose acknowledgement was lost can reuse
+its snapshots. Snapshots without a committed log remain unreferenced, and
+the next poll may append replacements. Do not delete the earlier evidence.
 
 The Bronze orphan inventory labels every result by source and snapshot ID.
 A matching log entry is eligible only when all three expected sources form
@@ -160,6 +169,9 @@ identity into the refresh intent, and Gold and Quality verify it before
 staging marts or appending evidence. Run an authorized
 interactive repair with both widgets empty when you want the notebook to
 resolve the current committed poll and plan, including legacy rows without a
-recorded run ID. Inspect the existing receipt and
+recorded run ID. With both widgets empty, only the outside-Jobs
+`debugValue` response from [taskValues.get](https://docs.databricks.com/aws/en/dev-tools/databricks-utils#get-command-dbutilsjobstaskvaluesget)
+enables this fallback. A Jobs task value, a missing Jobs value or a lookup
+error stops the task before Spark access. Inspect the existing receipt and
 repair Bronze first if the original run could not publish its task value. The
 Marketplace authorization check remains a prerequisite for both paths.

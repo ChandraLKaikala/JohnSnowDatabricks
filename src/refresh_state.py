@@ -2,6 +2,7 @@
 
 import json
 import re
+from uuid import uuid4
 
 from pyspark.sql import functions as F
 from pyspark.sql.types import LongType, StringType
@@ -50,13 +51,26 @@ def eligible_bronze_polls(log):
                    & F.col("transactionally_complete")))
 
 
-def scheduled_handoff(widgets):
+def scheduled_handoff(dbutils):
     """Return the scheduled run and exact Bronze poll, or blanks for interactive repair."""
+    widgets = dbutils.widgets
     widgets.text("job_run_id", "")
     widgets.text("bronze_poll_id", "")
     run_id = widgets.get("job_run_id").strip()
     poll_id = widgets.get("bronze_poll_id").strip()
     if not run_id and not poll_id:
+        # taskValues.get returns debugValue only outside Jobs. A missing
+        # value in a job returns default or raises, never enabling repair.
+        interactive = "interactive-" + uuid4().hex
+        try:
+            observed = dbutils.jobs.taskValues.get(
+                taskKey="bronze_ingest", key="committed_poll_id",
+                default="missing", debugValue=interactive,
+            )
+        except Exception:
+            raise RuntimeError("Cannot verify interactive repair context.") from None
+        if observed != interactive:
+            raise RuntimeError("Jobs require a committed Bronze hand-off. Blank parameters are for interactive repair.")
         return "", ""
     if (not re.fullmatch(r"[0-9]{1,32}", run_id)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", poll_id)):
