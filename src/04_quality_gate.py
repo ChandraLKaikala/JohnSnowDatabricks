@@ -16,10 +16,10 @@ from marketplace_authorization import require_marketplace_authorization
 
 # Hash this notebook's executable AST (apart from this ID) together with
 # the shared eligible_bronze_polls function. CI checks both policy inputs.
-QUALITY_RULE_REVISION = "ed9fd05396fe752b321b68c5513e1696bfaa33e97704c6875a29fba143b978f5"
+QUALITY_RULE_REVISION = "823e65dbf9e66fc5e7c958d1af4eb676da9414b0887f0548d10a3e5b3f4772f6"
 
 require_marketplace_authorization(dbutils.widgets)
-handoff = scheduled_handoff(dbutils.widgets)
+handoff = scheduled_handoff(dbutils)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()

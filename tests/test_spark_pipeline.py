@@ -166,17 +166,20 @@ def test_incomplete_grant_cannot_enable_provider_job(monkeypatch, missing_field)
         _execute_notebook("01_bronze_ingest.py", None)
 
 
-def _execute_notebook(filename, runtime, marketplace_use_authorized="true", *, parameters=None):
+def _execute_notebook(filename, runtime, marketplace_use_authorized="true", *, parameters=None, task_values=None):
     # Databricks source notebook markers are all Python comments, so
     # executing the saved Python source exercises the same code cells.
     path = ROOT / "src" / filename
     code = compile(path.read_text(encoding="utf-8"), str(path), "exec")
     widgets = _Widgets(marketplace_use_authorized)
     widgets.values.update(parameters or {})
+    if task_values is None:
+        # Databricks returns debugValue only outside a Jobs run.
+        task_values = SimpleNamespace(get=lambda **kwargs: kwargs["debugValue"])
     ns = {
         "__name__": "__notebook_test__",
         "spark": runtime,
-        "dbutils": SimpleNamespace(widgets=widgets),
+        "dbutils": SimpleNamespace(widgets=widgets, jobs=SimpleNamespace(taskValues=task_values)),
     }
     exec(code, ns)
     return ns
@@ -1431,3 +1434,34 @@ def test_bronze_audit_failure_and_lost_ack_retry(spark_session, monkeypatch, com
     assert runtime.table(adr).count() == (4 if committed_before_error else 8)
     _execute_notebook("02_silver_standardize.py", runtime)
     assert runtime.table("workspace.drugsafety360_silver.adr_reference_current").count() == 3
+
+
+@pytest.mark.parametrize("notebook", [
+    "02_silver_standardize.py", "03_gold_analytics.py", "04_quality_gate.py",
+])
+@pytest.mark.parametrize("context", ["job", "missing-value", "service-error"])
+def test_missing_both_parameters_must_not_enable_interactive_repair(notebook, context):
+    lookups = []
+
+    def get(*, taskKey, key, default, debugValue):
+        lookups.append((taskKey, key))
+        if context == "service-error":
+            raise RuntimeError("private service diagnostic")
+        return default if context == "missing-value" else "aee26e90-1eea-4a51-948b-30fa23e4a89c"
+
+    with pytest.raises(RuntimeError, match="interactive repair") as caught:
+        _execute_notebook(notebook, None, task_values=SimpleNamespace(get=get))
+    assert lookups == [("bronze_ingest", "committed_poll_id")]
+    assert "private service diagnostic" not in "".join(traceback.format_exception(caught.value))
+
+
+def test_interactive_repair_requires_debug_value_and_explicit_handoff_needs_no_lookup():
+    from refresh_state import scheduled_handoff
+
+    widgets = _Widgets("true")
+    interactive = SimpleNamespace(widgets=widgets, jobs=SimpleNamespace(
+        taskValues=SimpleNamespace(get=lambda **kwargs: kwargs["debugValue"])))
+    assert scheduled_handoff(interactive) == ("", "")
+    poll = "aee26e90-1eea-4a51-948b-30fa23e4a89c"
+    widgets.values.update(job_run_id="123", bronze_poll_id=poll)
+    assert scheduled_handoff(SimpleNamespace(widgets=widgets)) == ("123", poll)

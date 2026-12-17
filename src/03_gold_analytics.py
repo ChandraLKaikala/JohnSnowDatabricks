@@ -14,7 +14,7 @@ from gold_publication import stage_mart
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
-handoff = scheduled_handoff(dbutils.widgets)
+handoff = scheduled_handoff(dbutils)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()

@@ -169,6 +169,9 @@ identity into the refresh intent, and Gold and Quality verify it before
 staging marts or appending evidence. Run an authorized
 interactive repair with both widgets empty when you want the notebook to
 resolve the current committed poll and plan, including legacy rows without a
-recorded run ID. Inspect the existing receipt and
+recorded run ID. With both widgets empty, only the outside-Jobs
+`debugValue` response from [taskValues.get](https://docs.databricks.com/aws/en/dev-tools/databricks-utils#get-command-dbutilsjobstaskvaluesget)
+enables this fallback. A Jobs task value, a missing Jobs value or a lookup
+error stops the task before Spark access. Inspect the existing receipt and
 repair Bronze first if the original run could not publish its task value. The
 Marketplace authorization check remains a prerequisite for both paths.

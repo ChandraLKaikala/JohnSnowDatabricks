@@ -13,7 +13,7 @@ from refresh_state import eligible_bronze_polls, check_bronze_handoff, latest_st
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
-handoff = scheduled_handoff(dbutils.widgets)
+handoff = scheduled_handoff(dbutils)
 
 dbutils.widgets.text("target_catalog", "workspace")
 catalog = dbutils.widgets.get("target_catalog").strip()
