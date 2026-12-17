@@ -5,6 +5,7 @@ import re
 from uuid import uuid4
 
 from pyspark.sql import functions as F
+from pyspark.sql.types import TimestampType
 
 GOLD_MARTS = {
     "adr_reference": (
@@ -55,6 +56,10 @@ def read_head(spark, gold, release_id=None):
     if not spark.catalog.tableExists(table):
         return None
     state = spark.table(table)
+    if "published_at" not in state.columns or not isinstance(state.schema["published_at"].dataType, TimestampType):
+        raise RuntimeError("Gold publication timestamp column is missing or invalid.")
+    # Compare absolute instants, even during a repeated local clock hour on the driver.
+    state = state.withColumn("published_at", F.unix_micros("published_at"))
     selection = (
         (F.col("kind") == "active") & (F.col("id") == "slot") if release_id is None
         else (F.col("kind") == "release") & (F.col("id") == release_id)
@@ -66,6 +71,8 @@ def read_head(spark, gold, release_id=None):
         if release_id is None and state.where(F.col("kind") == "release").limit(1).count():
             raise RuntimeError("Gold publication history exists but the active pointer is missing.")
         return None
+    if rows[0]["published_at"] is None:
+        raise RuntimeError("Gold publication timestamp is missing.")
     manifest = parse_manifest(rows[0])
     if release_id is not None:
         if manifest["release_id"] != release_id:
@@ -73,7 +80,8 @@ def read_head(spark, gold, release_id=None):
     else:
         receipts = state.where((F.col("kind") == "release") &
                                (F.col("id") == manifest["release_id"])).limit(2).collect()
-        if len(receipts) != 1 or parse_manifest(receipts[0]) != manifest:
+        if (len(receipts) != 1 or parse_manifest(receipts[0]) != manifest
+                or receipts[0]["published_at"] != rows[0]["published_at"]):
             raise RuntimeError("Gold active pointer has no unique matching immutable release receipt.")
     return manifest
 

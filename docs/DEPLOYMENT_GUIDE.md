@@ -114,7 +114,15 @@ checks for the receipt's own Bronze poll at the time of publication. Missing,
 duplicated or failing checks appear as failed evidence for the affected mart.
 An unknown or ambiguous release produces no rows. Both queries resolve the
 active pointer only when there is one pointer and one matching immutable
-release receipt. A recorded candidate check alone cannot establish that a
+release receipt. The Python reader applies the same publication-time check.
+It compares the pointer and receipt at microsecond precision before using
+the active release. A historical read pinned to a release ID checks the
+receipt's own timestamp independently of the current pointer. If the
+timestamp is absent, has the wrong column type, or disagrees with the
+pointer, stop and inspect the original publication transaction. Never
+substitute the current time or a quality-log timestamp.
+
+A recorded candidate check alone cannot establish that a
 release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics
 example reports missing or ambiguous generation rows without returning
