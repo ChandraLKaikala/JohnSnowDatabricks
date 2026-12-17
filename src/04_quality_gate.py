@@ -16,7 +16,7 @@ from marketplace_authorization import require_marketplace_authorization
 
 # Hash this notebook's executable AST (apart from this ID) together with
 # the shared eligible_bronze_polls function. CI checks both policy inputs.
-QUALITY_RULE_REVISION = "9cd853d92fc731dab28c6a79c16034260cdd4ad7cc4b3a9b028cea7b9595f951"
+QUALITY_RULE_REVISION = "1e60aa1305e5ede97115524602bee24f05620bd954920917f845bef7da27ec8a"
 
 require_marketplace_authorization(dbutils.widgets)
 handoff = scheduled_handoff(dbutils)
@@ -35,7 +35,7 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 checks = []
 
 def record(name, observed, passed):
-    checks.append((name, int(observed), bool(passed)))
+    checks.append((name, None if observed is None else int(observed), observed is not None and bool(passed)))
 
 SOURCE_NAMES = ("adr_reference", "chemical_annotations", "narrative_labels")
 # All three layers share the same legacy and modern receipt policy.
@@ -142,8 +142,12 @@ def normalized_payload_mismatches(name, snapshot, current, quarantined=None):
             F.when(F.col("product_name").isNull() | (F.length("product_name") == 0), "missing_product"),
             F.when(F.col("reaction_term").isNull() | (F.length("reaction_term") == 0), "missing_reaction_term")
         ))
-        actual = current.withColumn("quality_error", F.lit("")).select(*expected.columns).unionByName(
-            quarantined.select(*expected.columns))
+        # Include the physical destination. Comparing only the combined
+        # payload would let an accepted row disappear into quarantine.
+        expected = expected.withColumn("_quarantined", F.col("quality_error") != "")
+        accepted = current.withColumn("quality_error", F.lit("")).withColumn("_quarantined", F.lit(False))
+        rejected = quarantined.withColumn("_quarantined", F.lit(True))
+        actual = accepted.select(*expected.columns).unionByName(rejected.select(*expected.columns))
     else:
         actual = current.select(*expected.columns)
     return expected.exceptAll(actual).unionByName(actual.exceptAll(expected)).count()
@@ -261,9 +265,6 @@ record("single_executive_metrics_row", metric_count, metric_count == 1)
 if metric_count == 1:
     # adr_count was materialized once in Cell 2; reuse it for the row-count
     # reconciliation so all checks observe one consistent state.
-    executive_count = int(metrics.select("reference_rows").first()["reference_rows"])
-    record("gold_executive_matches_silver", abs(executive_count - adr_count),
-           executive_count == adr_count)
     # Full-content check of the executive row too (distinct metrics included);
     # computed_at is excluded because it is a publication timestamp.
     recomputed_exec = adr_silver.agg(
@@ -278,6 +279,10 @@ if metric_count == 1:
         F.max("snapshot_at").alias("latest_snapshot_at")
     )
     stored_exec = metrics.select(*recomputed_exec.columns).first()
+    executive_count = stored_exec["reference_rows"]
+    # A missing or malformed count cannot establish a numerical difference.
+    difference = abs(executive_count - adr_count) if type(executive_count) is int and executive_count >= 0 else None
+    record("gold_executive_matches_silver", difference, difference == 0)
     computed_exec = recomputed_exec.first()
     exec_mismatches = [c for c in recomputed_exec.columns if stored_exec[c] != computed_exec[c]]
     record("gold_executive_metrics_content", len(exec_mismatches), not exec_mismatches)

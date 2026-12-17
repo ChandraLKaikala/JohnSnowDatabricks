@@ -1529,3 +1529,40 @@ def test_publication_reader_rejects_inconsistent_publication_time(spark_session)
         runtime.tables[table] = damaged
         with pytest.raises(RuntimeError, match="publication timestamp"):
             gp.read_head(runtime, TEST_GOLD)
+
+
+@pytest.mark.integration
+def test_valid_adr_hidden_in_quarantine_blocks_consistent_but_incomplete_gold(spark_session, monkeypatch):
+    from gold_publication import read_head
+    from refresh_state import latest_state
+
+    runtime = _prepare(spark_session, monkeypatch, "silver")
+    current = "workspace.drugsafety360_silver.adr_reference_current"
+    quarantine = "workspace.drugsafety360_silver.adr_reference_quarantine"
+    valid = runtime.table(current)
+    # Move both legitimate duplicate records without changing the combined
+    # payload, row count, hashes or snapshot IDs. Gold now agrees with Silver.
+    hidden = valid.where("product_name = 'Drug A'").withColumn("quality_error", F.lit(""))
+    runtime.tables[current] = valid.where("product_name <> 'Drug A'")
+    runtime.tables[quarantine] = runtime.table(quarantine).unionByName(hidden)
+    _execute_notebook("03_gold_analytics.py", runtime)
+    assert _candidate(runtime, "executive_metrics").first()["reference_rows"] == 1
+    with pytest.raises(RuntimeError, match="bronze_silver_adr_reference_normalized_payload_mismatch"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert read_head(runtime, TEST_GOLD) is None
+    status, plan = latest_state(runtime, "workspace.drugsafety360_ops")
+    assert status == "quality_failed"
+    assert set(plan["verified_silver"]) == {"chemical_annotations", "narrative_labels"}
+
+
+@pytest.mark.integration
+def test_null_executive_count_preserves_failed_gate_receipt(spark_session, monkeypatch):
+    from gold_publication import read_head
+    runtime = _prepare(spark_session, monkeypatch, "gold")
+    table = f"{TEST_GOLD}.executive_metrics_generations"
+    runtime.tables[table] = runtime.table(table).withColumn("reference_rows", F.lit(None).cast("long"))
+    with pytest.raises(RuntimeError, match="gold_executive_matches_silver"):
+        _execute_notebook("04_quality_gate.py", runtime)
+    assert read_head(runtime, TEST_GOLD) is None
+    log = runtime.table("workspace.drugsafety360_ops.quality_check_log")
+    assert log.where("check_name = 'gold_executive_matches_silver' AND passed = false AND observed IS NULL").count() == 1
