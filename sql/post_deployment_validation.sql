@@ -35,25 +35,31 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --
 -- -- One inventory across all three Bronze snapshot histories. A snapshot is
 -- -- committed only for the source named in an eligible three-source poll.
--- -- A legacy row can lack poll_complete because its original schema predated
--- -- the column. Spark resolves the JSON property to NULL in either case.
--- WITH poll_rows AS (
---     SELECT log.poll_run_id, log.source_name, log.snapshot_id,
---            COALESCE(GET_JSON_OBJECT(TO_JSON(STRUCT(log.*)), '$.poll_complete') = 'true', TRUE)
---            AND COALESCE(
---                log.status = 'succeeded'
---                AND log.source_name IN ('adr_reference', 'chemical_annotations', 'narrative_labels')
---                AND log.snapshot_id IS NOT NULL AND LENGTH(TRIM(log.snapshot_id)) > 0
---                AND log.source_rows > 0 AND log.checked_at IS NOT NULL,
---                FALSE
---            ) AS eligible_row
+-- -- Modern source receipts require an explicit flag, even for interactive
+-- -- writers whose job_run_id is an empty string. Support old log schemas.
+-- WITH receipts AS (
+--     SELECT log.poll_run_id, log.source_name, log.snapshot_id, log.source_rows, log.checked_at,
+--            TO_JSON(STRUCT(log.*)) AS receipt
 --     FROM workspace.drugsafety360_ops.ingestion_log AS log
---     WHERE log.poll_run_id IS NOT NULL
+--     WHERE LENGTH(TRIM(log.poll_run_id)) > 0
+-- ), poll_rows AS (
+--     SELECT *, GET_JSON_OBJECT(receipt, '$.poll_complete') AS flag,
+--            GET_JSON_OBJECT(receipt, '$.status') AS status,
+--            GET_JSON_OBJECT(receipt, '$.job_run_id') IS NULL
+--                AND GET_JSON_OBJECT(receipt, '$.source_schema_fingerprint') IS NULL AS legacy
+--     FROM receipts
 -- ), completed_polls AS (
 --     SELECT poll_run_id
 --     FROM poll_rows
 --     GROUP BY poll_run_id
---     HAVING COUNT(*) = 3 AND COUNT(DISTINCT source_name) = 3 AND EVERY(eligible_row)
+--     HAVING COUNT(*) = 3 AND COUNT(DISTINCT source_name) = 3
+--        AND COUNT(flag) IN (0, 3)
+--        AND EVERY(COALESCE(
+--            (flag = 'true' OR (flag IS NULL AND legacy))
+--            AND (status = 'succeeded' OR (status IS NULL AND legacy))
+--            AND source_name IN ('adr_reference', 'chemical_annotations', 'narrative_labels')
+--            AND LENGTH(TRIM(snapshot_id)) > 0
+--            AND source_rows > 0 AND checked_at IS NOT NULL, FALSE))
 -- ), committed AS (
 --     SELECT log.source_name, log.snapshot_id
 --     FROM poll_rows AS log

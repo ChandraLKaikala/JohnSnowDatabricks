@@ -8,7 +8,7 @@
 # DBTITLE 1,Enforce poll_complete before Silver writes + poll hand-off
 import re
 from pyspark.sql import functions as F
-from refresh_state import check_bronze_handoff, latest_state, record_state, refresh_plan, scheduled_handoff
+from refresh_state import eligible_bronze_polls, check_bronze_handoff, latest_state, record_state, refresh_plan, scheduled_handoff
 
 from marketplace_authorization import require_marketplace_authorization
 
@@ -27,31 +27,10 @@ SOURCES = ("adr_reference", "chemical_annotations", "narrative_labels")
 # Bronze/quality layers exactly across environments.
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 
-# A Delta append of three records constitutes one finished ingestion poll.
-# A poll is eligible ONLY if EVERY log row in it is transactionally complete
-# (review round 2: poll_complete is enforced HERE, before any Silver write,
-# not merely reported by the quality gate afterwards). Migration rule for
-# rows written before the poll_complete column existed: NULL means "legacy
-# poll, validated by the three-entry structural rule", so NULL counts as
-# complete; an explicit false always disqualifies the poll. A poll that
-# failed mid-loop carries explicit false rows (early-failure reporting in
-# Bronze) and can never be selected.
-log = spark.table(f"{OPS}.ingestion_log").where(F.col("poll_run_id").isNotNull())
-complete_flag = (F.lit(True) if "poll_complete" not in set(log.columns)
-                 else F.coalesce(F.col("poll_complete"), F.lit(True)))
-complete_flag = complete_flag & F.coalesce(
-        (F.col("status") == "succeeded") & F.col("source_name").isin(*SOURCES)
-        & F.col("snapshot_id").isNotNull() & (F.length(F.trim("snapshot_id")) > 0)
-        & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull(), F.lit(False))
-polls = (log.groupBy("poll_run_id")
-         .agg(F.count("*").alias("entries"),
-              F.countDistinct("source_name").alias("unique_sources"),
-              F.max("checked_at").alias("at"),
-              F.min(complete_flag).alias("transactionally_complete"))
-         .where((F.col("entries") == len(SOURCES)) &
-                (F.col("unique_sources") == len(SOURCES)) &
-                F.col("transactionally_complete"))
-         .orderBy(F.desc("at"), F.desc("poll_run_id")).limit(1).collect())
+# All three layers share the same legacy and modern receipt policy.
+log = spark.table(f"{OPS}.ingestion_log")
+eligible_polls = eligible_bronze_polls(log)
+polls = eligible_polls.orderBy(F.desc("at"), F.desc("poll_run_id")).limit(1).collect()
 if not polls:
     raise RuntimeError("No completed three-source Bronze ingestion poll. Run 01_bronze_ingest first.")
 committed_poll_id = polls[0]["poll_run_id"]

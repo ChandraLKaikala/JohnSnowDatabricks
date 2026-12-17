@@ -394,6 +394,8 @@ def _fresh_runtime(spark, monkeypatch):
     def _record_option(self, key, value):
         if key == "txnAppId":
             self._synthetic_generation = value
+        if key == "txnVersion":
+            self._synthetic_version = value
         return original_option(self, key, value)
 
     def _merge(spark_runtime, gold, plan):
@@ -420,6 +422,8 @@ def _fresh_runtime(spark, monkeypatch):
         assert name.startswith("workspace.drugsafety360_"), f"Unexpected write: {name}"
         mode = getattr(self, "_synthetic_save_mode", "error")
         transaction = getattr(self, "_synthetic_generation", None)
+        if transaction:
+            transaction = (transaction, self._synthetic_version)
         if transaction in generation_transactions:
             return
         # Collect to remove lazy lineage. This is the only mock: actual Spark
@@ -1301,3 +1305,67 @@ def test_quality_rejects_wrong_executive_snapshot_freshness(spark_session, monke
     assert checks.where(
         "check_name = 'gold_executive_metrics_content' AND passed = false AND observed = 1"
     ).count() == 1
+
+
+@pytest.mark.integration
+def test_modern_poll_with_missing_completion_cannot_certify_any_layer(spark_session, monkeypatch):
+    runtime = _fresh_runtime(spark_session, monkeypatch)
+    log = "workspace.drugsafety360_ops.ingestion_log"
+    rows = [("poll", source, "snapshot", 1, "succeeded", datetime(2026, 1, 1),
+             None if source == "adr_reference" else True, "", "digest")
+            for source in ("adr_reference", "chemical_annotations", "narrative_labels")]
+    runtime.tables[log] = spark_session.createDataFrame(
+        rows, "poll_run_id string, source_name string, snapshot_id string, source_rows long, "
+        "status string, checked_at timestamp, poll_complete boolean, job_run_id string, source_schema_fingerprint string")
+    for notebook in ("02_silver_standardize.py", "04_quality_gate.py"):
+        with pytest.raises(RuntimeError, match="No completed three-source"):
+            _execute_notebook(notebook, runtime)
+    assert "workspace.drugsafety360_ops.refresh_state" not in runtime.tables
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("seq", [[1, 1, 2], [0, 1, 2], [-1, 1, 2]])
+def test_corrupt_older_refresh_sequence_cannot_hide_under_newer_head(spark_session, seq):
+    from refresh_state import latest_state
+
+    runtime = _Runtime(spark_session)
+    runtime.tables["ops.refresh_state"] = spark_session.createDataFrame(
+        [("poll", "started", '{"poll_id":"poll"}', i, datetime(2026, 1, 1)) for i in seq],
+        "poll_id string, status string, plan string, event_sequence long, observed_at timestamp")
+    with pytest.raises(RuntimeError, match="Conflicting|Invalid"):
+        latest_state(runtime, "ops")
+
+
+@pytest.mark.integration
+def test_legacy_and_modern_poll_eligibility(spark_session):
+    from refresh_state import eligible_bronze_polls
+
+    sources = ("adr_reference", "chemical_annotations", "narrative_labels")
+    rows = [(poll, source, "id", 1, datetime(2026, 1, 1), flag, owner, fingerprint, status)
+            for poll, flag, owner, fingerprint, status in (
+                ("legacy", None, None, None, None), ("modern", True, "123", "hash", "succeeded"),
+                ("job", None, "123", None, "succeeded"), ("manual", None, "", "hash", "succeeded"),
+                ("missing-status", True, "123", "hash", None), ("invalid", False, None, None, None),
+                (" ", True, "123", "hash", "succeeded"))
+            for source in sources]
+    log = spark_session.createDataFrame(rows, "poll_run_id string, source_name string, snapshot_id string, "
+        "source_rows long, checked_at timestamp, poll_complete boolean, job_run_id string, "
+        "source_schema_fingerprint string, status string")
+    assert {r.poll_run_id for r in eligible_bronze_polls(log).collect()} == {"legacy", "modern"}
+    pre_flag = log.where("poll_run_id = 'legacy'").drop(
+        "status", "poll_complete", "job_run_id", "source_schema_fingerprint")
+    assert eligible_bronze_polls(pre_flag).first().poll_run_id == "legacy"
+
+
+@pytest.mark.integration
+def test_suppressed_competing_refresh_append_cannot_claim_success(spark_session, monkeypatch):
+    import refresh_state
+
+    runtime = _fresh_runtime(spark_session, monkeypatch)
+    refresh_state.record_state(runtime, "workspace.drugsafety360_ops", "started", {"poll_id": "winner"})
+    # Two writers observed the same prior high water mark. Simulate the
+    # loser's stale read, with Delta transaction suppression in the adapter.
+    monkeypatch.setattr(refresh_state, "checked_sequence", lambda _: 0)
+    with pytest.raises(RuntimeError, match="suppressed"):
+        refresh_state.record_state(runtime, "workspace.drugsafety360_ops", "started", {"poll_id": "loser"})
+    assert runtime.table("workspace.drugsafety360_ops.refresh_state").select("poll_id").collect() == [("winner",)]

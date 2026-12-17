@@ -285,7 +285,7 @@ def test_transform_contract_versions_match_each_source_and_layer():
     assert recorded == expected, f"Refresh TRANSFORM_VERSIONS with {expected!r}"
 
 
-def quality_contract_revision(source=None):
+def quality_contract_revision(source=None, *, receipt_source=None):
     """Bind quality evidence to executable policy, excluding only its own ID."""
     import hashlib
     import json
@@ -298,6 +298,12 @@ def quality_contract_revision(source=None):
     assert len(assignments) == 1, "Exactly one quality-rule revision is required."
     assert len(assignments[0].targets) == 1
     tree.body.remove(assignments[0])
+    shared = ast.parse(receipt_source if receipt_source is not None else
+                       (ROOT / "src/refresh_state.py").read_text(encoding="utf-8"))
+    receipt_policy = [node for node in shared.body if isinstance(node, ast.FunctionDef)
+                      and node.name == "eligible_bronze_polls"]
+    assert len(receipt_policy) == 1
+    tree.body.extend(receipt_policy)
     canonical = json.dumps(fingerprint_ast(tree), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -324,6 +330,9 @@ def test_quality_rule_revision_tracks_policy_changes_but_not_comments_or_its_own
     relaxed_gate = source.replace("if failures:", "if failures and False:")
     assert relaxed_gate != source
     assert quality_contract_revision(relaxed_gate) != expected
+    shared = (ROOT / "src/refresh_state.py").read_text(encoding="utf-8")
+    relaxed_receipts = shared.replace('F.col("source_rows") > 0', 'F.col("source_rows") >= 0')
+    assert quality_contract_revision(source, receipt_source=relaxed_receipts) != expected
 
 
 def test_workspace_inventory_consumes_only_bounded_items_and_rejects_other_paths():

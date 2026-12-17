@@ -132,6 +132,25 @@ read-only and does not remove retained snapshots.
 
 ### Scheduled poll identity and interactive repair
 
+Require all three entries to carry explicit success and completion on current
+polls. The older three-source writer predates status and completion fields.
+A structurally valid poll with no flags can qualify only if all entries lack
+both Jobs identity and schema fingerprint. An empty interactive job ID is a
+modern identity. Mixed NULL and populated flags always disqualify the poll.
+The same policy applies to snapshot reuse, Silver selection, quality and
+the disabled orphan diagnostic template.
+
+Keep manual writers out of the scheduled run window. Before repair, confirm
+the job is idle and coordinate exclusive access with other operators.
+Refresh state checks all populated sequence values for positivity and
+uniqueness. Each append uses a stable Delta transaction application ID and
+the proposed sequence as its transaction version. The writer reads back
+the exact event before proceeding. On conflict or ambiguous acknowledgement,
+inspect the committed head and rerun Silver only under the single-writer
+contract. Never reset sequence numbers or erase history to resolve a conflict.
+Transaction fencing applies only to the state append. It cannot lock other
+tables or serialize independent notebook sessions across the full workflow.
+
 The adopted Jobs workflow passes its run ID and the committed Bronze poll ID
 to Silver, Gold, and Quality through Databricks dynamic values. These tasks
 stop before writes if the scheduled identity is missing, unresolved, or

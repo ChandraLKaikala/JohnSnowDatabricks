@@ -13,6 +13,7 @@ import uuid
 from pyspark.sql import functions as F
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
+from refresh_state import eligible_bronze_polls
 from marketplace_authorization import require_marketplace_authorization
 
 require_marketplace_authorization(dbutils.widgets)
@@ -70,22 +71,7 @@ def committed_sources():
     if not spark.catalog.tableExists(log_name):
         return {}
     log = spark.table(log_name)
-    complete = (
-        F.coalesce(F.col("poll_complete"), F.lit(True))
-        if "poll_complete" in log.columns else F.lit(True)
-    )
-    complete = complete & F.coalesce(
-        (F.col("status") == "succeeded") & F.col("source_name").isin(*SOURCES)
-        & F.col("snapshot_id").isNotNull() & (F.length(F.trim("snapshot_id")) > 0)
-        & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull(), F.lit(False))
-    eligible = (log.where(F.col("poll_run_id").isNotNull()).groupBy("poll_run_id")
-                .agg(F.count("*").alias("entries"),
-                     F.countDistinct("source_name").alias("sources"),
-                     F.min(complete).alias("complete"),
-                     F.max("checked_at").alias("checked_at"))
-                .where((F.col("entries") == len(SOURCES)) & (F.col("sources") == len(SOURCES))
-                       & F.col("complete"))
-                .orderBy(F.desc("checked_at"), F.desc("poll_run_id")).first())
+    eligible = eligible_bronze_polls(log).orderBy(F.desc("at"), F.desc("poll_run_id")).first()
     if eligible is None:
         return {}
     selected = log.where(F.col("poll_run_id") == eligible["poll_run_id"])
