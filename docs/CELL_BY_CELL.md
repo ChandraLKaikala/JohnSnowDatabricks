@@ -159,7 +159,8 @@ The adopted Jobs task verifies the same Bronze hand-off before writing quality r
 ### Cell 4 — Append log, fail if required
 - Appends a timestamped record of each test to `quality_check_log`, including the policy-content `quality_rule_revision` declared in Cell 1. CI checks this revision against the notebook's canonical executable AST and the shared receipt policy. The additive optional field does not backfill or relabel historical rows.
 - Raises `RuntimeError` if mandatory assertions fail so the scheduled Job is marked failed.
-- Review failures before rerunning; don't bypass failures just to produce green status.
+- A failed gate with fully checked sources appends a `quality_failed` intent listing only those Silver sources with complete passing evidence. For regeneration, review failures and restart at Silver. A direct quality retry after a verified repair first invalidates all previous reuse evidence and runs every check on the same candidate. The job still requires the correct committed Bronze poll. Changes to snapshots, schemas or transformation versions override any reuse decision.
+- The retry rebuilds all candidate Gold marts and repeats every quality check. An interruption without a completed gate keeps conservative full recovery. Never treat the negative receipt as approval or activation. Before reverting to code that predates this status, complete the repair with the compatible reader. Older code rejects the new status and must not be made to skip it.
 
 The source preflight, Bronze, Silver, Gold and quality notebooks all require `marketplace_use_authorized=true` before accessing data. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 

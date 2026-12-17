@@ -16,7 +16,7 @@ from marketplace_authorization import require_marketplace_authorization
 
 # Hash this notebook's executable AST (apart from this ID) together with
 # the shared eligible_bronze_polls function. CI checks both policy inputs.
-QUALITY_RULE_REVISION = "823e65dbf9e66fc5e7c958d1af4eb676da9414b0887f0548d10a3e5b3f4772f6"
+QUALITY_RULE_REVISION = "9cd853d92fc731dab28c6a79c16034260cdd4ad7cc4b3a9b028cea7b9595f951"
 
 require_marketplace_authorization(dbutils.widgets)
 handoff = scheduled_handoff(dbutils)
@@ -149,6 +149,14 @@ def normalized_payload_mismatches(name, snapshot, current, quarantined=None):
     return expected.exceptAll(actual).unionByName(actual.exceptAll(expected)).count()
 
 
+# Build a repair receipt only from this completed gate. A partial run never
+# attests to any source. The next Silver attempt still checks schema, snapshot
+# and transform version; all candidate Gold marts remain unpublished.
+silver_checks = {name: [f"bronze_silver_{name}_{suffix}" for suffix in
+                        ("rows", "hash_mismatch", "normalized_payload_mismatch")]
+                 + [f"poll_source_count_{name}", f"silver_snapshot_{name}_0"]
+                 for name in SOURCE_NAMES}
+silver_checks["adr_reference"].extend(["silver_snapshot_adr_reference_1", "required_product_and_reaction"])
 latest_ids = {}
 for name in ("adr_reference", "chemical_annotations", "narrative_labels"):
     snapshot_id, snapshot = committed_bronze_snapshot(name)
@@ -186,12 +194,13 @@ for source_name, frames in (
         good = (not ids and source_name == "adr_reference" and index == 1) or ids == [expected_id]
         record(f"silver_snapshot_{source_name}_{index}", int(good), good)
 
-for label, current_count in (
-    ("adr_reference_current", adr_count),
-    ("chemical_evidence_current", chemical_count),
-    ("narrative_labels_current", narrative_count)
+for source, label, current_count in (
+    ("adr_reference", "adr_reference_current", adr_count),
+    ("chemical_annotations", "chemical_evidence_current", chemical_count),
+    ("narrative_labels", "narrative_labels_current", narrative_count)
 ):
     record(f"nonempty_{label}", current_count, current_count > 0)
+    silver_checks[source].append(f"nonempty_{label}")
 
 invalid = adr.where(
     F.col("product_name").isNull() | (F.length("product_name") == 0) |
@@ -343,6 +352,11 @@ candidate_release_id = plan["gold_release_id"] if plan["gold"] else plan["gold_e
  .saveAsTable(f"{OPS}.quality_check_log"))
 failures = [name for name, _, ok in checks if not ok]
 if failures:
+    # An absent, repeated or failed check cannot certify a reusable source.
+    reusable = [name for name, required in silver_checks.items()
+                if all([ok for label, _, ok in checks if label == key] == [True] for key in required)]
+    if reusable:
+        record_state(spark, OPS, "quality_failed", {**plan, "verified_silver": reusable})
     raise RuntimeError(f"DrugSafety360 quality gate FAILED: {failures}")
 activate_validated(spark, GOLD, plan)
 record_state(spark, OPS, "succeeded", plan)

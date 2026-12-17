@@ -63,6 +63,10 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
         with pytest.raises(RuntimeError, match="one successful receipt"):
             recovery_evidence(read, target)
 
+        state(manifest, ("manifest", other, target, manifest[3]), receipt)
+        with pytest.raises(RuntimeError, match="one manifest"):
+            recovery_evidence(read, target)
+
         state(("manifest", target, other, manifest[3]), receipt)
         with pytest.raises(RuntimeError, match="identity is invalid"):
             recovery_evidence(read, target)

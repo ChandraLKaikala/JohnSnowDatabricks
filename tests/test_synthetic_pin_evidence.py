@@ -16,7 +16,7 @@ def test_repin_requires_exact_manifest_and_timestamped_receipt(tmp_path, monkeyp
     release = "c" * 32
     stamp = datetime(2026, 12, 10)
     manifest = ("manifest", release, release, '{"scenario":"baseline"}', stamp)
-    receipt = ("attempt", "a" * 32, release, '{"status":"published"}', stamp)
+    receipt = ("attempt", "a" * 32, release, '{"status":"published","scenario":"baseline"}', stamp)
     schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
     target = tmp_path / "synthetic.json"
     original = dashboard_pin.DASHBOARD.read_bytes()
@@ -33,10 +33,13 @@ def test_repin_requires_exact_manifest_and_timestamped_receipt(tmp_path, monkeyp
     try:
         monkeypatch.setattr(dashboard_pin, "cli_api", execute)
         for invalid_rows in (
+            [manifest, ("manifest", "d" * 32, *manifest[2:]), receipt],
             [("manifest", release, None, manifest[3], stamp), receipt],
             [("manifest", release, "d" * 32, manifest[3], stamp), receipt],
             [("manifest", release, release, None, stamp), receipt],
             [manifest, (*receipt[:-1], None)],
+            [manifest, ("attempt", "", *receipt[2:])],
+            [manifest, (*receipt[:3], '{"status":"published","scenario":"label-change"}', stamp)],
             [manifest, ("manifest", release, None, None, stamp), receipt],
             [manifest, receipt, (receipt[0], "b" * 32, *receipt[2:-1], None)],
         ):

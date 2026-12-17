@@ -7,12 +7,16 @@ from synthetic.publication import VERSIONS, SCENARIOS, fixture, normalize, chang
 
 IDS = {source: str(i + 1) * 64 for i, source in enumerate(VERSIONS)}
 
+def active_row(payload):
+    return [["slot", None, "a" * 32, "a" * 32, payload, "b" * 32, '{"status":"published","scenario":"baseline"}']]
+
+
 def duplicate_manifest():
     key = next(iter(IDS))
     return '{"generations":' + json.dumps(IDS)[:-1] + ',' + json.dumps(key) + ':"' + 'a'*64 + '"}}'
 
 def test_active_manifest_rejects_duplicate_json_keys():
-    publisher = DeltaPublication(lambda _: [["release", duplicate_manifest(), "receipt"]])
+    publisher = DeltaPublication(lambda _: active_row(duplicate_manifest()))
     with pytest.raises(RuntimeError, match="invalid generation"):
         publisher.active_manifest()
 
@@ -94,7 +98,7 @@ def test_malformed_typed_change_details_block_publication_before_writes(damage):
     def read_only(statement):
         calls.append(statement)
         assert statement.strip().startswith("SELECT "), "Malformed manifest attempted a write"
-        return [["a" * 32, manifest, "b" * 32]]
+        return active_row(manifest)
     with pytest.raises(RuntimeError, match="typed change evidence"):
         DeltaPublication(read_only).publish("label-change")
     assert len(calls) == 1
@@ -109,7 +113,8 @@ def test_typed_change_validation_preserves_generated_and_legacy_manifests():
         details = typed_changes(change_summary(baseline, current))
         examples.append({"generations": IDS, "change_details": details})
     for manifest in examples:
-        publisher = DeltaPublication(lambda _, value=json.dumps(manifest): [["a" * 32, value, "b" * 32]])
+        manifest["scenario"] = "baseline"
+        publisher = DeltaPublication(lambda _, value=json.dumps(manifest): active_row(value))
         assert publisher.active_manifest() == ("a" * 32, manifest)
 
 
@@ -122,7 +127,7 @@ def test_exponent_overflow_in_retained_manifest_blocks_before_writes(number):
     def read_only(statement):
         calls.append(statement)
         assert statement.strip().startswith("SELECT "), "Invalid retained evidence attempted a write"
-        return [["a" * 32, payload, "b" * 32]]
+        return active_row(payload)
 
     with pytest.raises(RuntimeError, match="invalid generation references"):
         DeltaPublication(read_only).publish("baseline")
@@ -131,8 +136,8 @@ def test_exponent_overflow_in_retained_manifest_blocks_before_writes(number):
 
 @pytest.mark.parametrize("number", ["1e308", "-1e308"])
 def test_retained_manifest_preserves_finite_numeric_metadata(number):
-    payload = json.dumps({"generations": IDS, "diagnostic": {"value": "FINITE-PROBE"}}).replace(
+    payload = json.dumps({"scenario": "baseline", "generations": IDS, "diagnostic": {"value": "FINITE-PROBE"}}).replace(
         '"FINITE-PROBE"', number)
-    publisher = DeltaPublication(lambda _: [["a" * 32, payload, "b" * 32]])
+    publisher = DeltaPublication(lambda _: active_row(payload))
     _, manifest = publisher.active_manifest()
     assert manifest["diagnostic"]["value"] == float(number)

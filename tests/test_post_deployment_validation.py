@@ -144,8 +144,9 @@ def test_gold_reconciliation_uses_exact_published_poll_and_ignores_legacy_and_la
     assert failures == {"frequency_mix": 0, "narrative_label_summary": 0, "source_flags_mix": 1}
     assert spark.sql(query, args={"publication_id": next_id}).collect() == []
 
-    spark.createDataFrame([*control, result], manifest_schema).createOrReplaceTempView("fixture_gold_publication_manifest")
-    assert spark.sql(query, args={"publication_id": release_id}).collect() == []
+    for duplicate in (result, ("release", next_id, *result[2:])):
+        spark.createDataFrame([*control, duplicate], manifest_schema).createOrReplaceTempView("fixture_gold_publication_manifest")
+        assert spark.sql(query, args={"publication_id": release_id}).collect() == []
 
 
 def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spark):
@@ -218,6 +219,8 @@ def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spar
 
     for damaged in (
         (pointer, pointer, receipt),
+        (pointer, ("active", "other", *pointer[2:]), receipt),
+        (("active", "other", *pointer[2:]), receipt),
         (pointer,),
         (pointer, receipt, receipt),
         (pointer, (*receipt[:3], 2, *receipt[4:])),
@@ -226,9 +229,11 @@ def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spar
         control(*damaged)
         for query in [active, *other_active]:
             assert read(query) == []
-    control(pointer, receipt, receipt)
-    assert read(mart) == []
-    assert read(quality) == []
+    alias = ("release", later_id, *receipt[2:])
+    for damaged in ((pointer, receipt, receipt), (pointer, receipt, alias), (pointer, alias)):
+        control(*damaged)
+        for query in [active, *other_active, mart, quality]:
+            assert read(query) == []
 
     for invalid_generation_map in (dumps({"executive_metrics": publication_id}),
                                    dumps({**dict.fromkeys(MART_NAMES, publication_id), "extra": publication_id}),

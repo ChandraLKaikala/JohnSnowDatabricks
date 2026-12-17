@@ -102,7 +102,7 @@ def _unique_json_object(pairs):
 
 
 def parse_state(row):
-    if row["status"] not in {"started", "succeeded"}:
+    if row["status"] not in {"started", "succeeded", "quality_failed"}:
         raise RuntimeError("Invalid refresh state status.")
     try:
         plan = json.loads(row["plan"], object_pairs_hook=_unique_json_object)
@@ -216,15 +216,26 @@ def silver_needs_repair(spark, catalog, source):
 def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id=""):
     validate_snapshot_set(snapshot_ids)
     previous = prior[1] if prior and prior[0] == "succeeded" else {}
+    reusable = set(SILVER_MARTS)
+    if prior and prior[0] == "quality_failed":
+        # Reuse only the exact subset checked before the failed activation.
+        # Never reuse a candidate Gold generation from this attempt.
+        previous = validate_plan_membership(prior[1])
+        verified = previous.get("verified_silver")
+        if (not isinstance(verified, list) or not verified
+                or any(not isinstance(key, str) or key not in SILVER_MARTS for key in verified)
+                or len(set(verified)) != len(verified)):
+            raise RuntimeError("Invalid Silver recovery evidence.")
+        reusable = set(verified)
     plan = {"poll_id": poll_id, "job_run_id": job_run_id, "snapshots": snapshot_ids, "versions": TRANSFORM_VERSIONS,
             "silver": [], "gold": []}
     for source, snapshot in snapshot_ids.items():
         versions = previous.get("versions", {}).get(source, {})
         source_changed = previous.get("snapshots", {}).get(source) != snapshot
-        if (source_changed or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]
+        if (source not in reusable or source_changed or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]
                 or silver_needs_repair(spark, catalog, source)):
             plan["silver"].append(source)
-        if source in plan["silver"] or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
+        if (prior and prior[0] == "quality_failed") or source in plan["silver"] or versions.get("gold") != TRANSFORM_VERSIONS[source]["gold"]:
             plan["gold"].append(source)
     plan.update(build_gold_plan(spark, f"{catalog}.drugsafety360_gold", plan["gold"]))
     return validate_plan_membership(plan)
@@ -275,7 +286,9 @@ def plan_for_quality(spark, ops, poll_id, *, handoff=("", "")):
         raise RuntimeError("No Silver refresh recorded for this committed poll.")
     plan = verify_transform_versions(state[1])
     check_poll_handoff(handoff, poll_id, plan.get("job_run_id"))
-    if state[0] == "succeeded":
-        # A manually repeated quality check can invalidate its earlier success.
+    if state[0] in {"succeeded", "quality_failed"}:
+        # A direct recheck of the same candidate must still run the full gate.
+        # Invalidate prior evidence first, including on an interrupted retry.
+        plan = {key: value for key, value in plan.items() if key != "verified_silver"}
         record_state(spark, ops, "started", plan)
     return plan

@@ -50,6 +50,8 @@ def test_lost_acknowledgement_requires_exact_historical_commit(monkeypatch):
         for rows in (
             (receipt_row,),
             (manifest_row, manifest_row, receipt_row),
+            (manifest_row, ("manifest", "c" * 32, release, encode(manifest)), receipt_row),
+            (("manifest", "c" * 32, release, encode(manifest)), receipt_row),
             (("manifest", release, release, "{}"), receipt_row),
             (("manifest", release, "b" * 32, encode(manifest)), receipt_row),
             (manifest_row, receipt_row, ("attempt", "another_receipt", release, receipt_row[3])),

@@ -39,6 +39,8 @@ def test_rollback_rejects_damaged_receipt_and_manifest_before_attempt(monkeypatc
 
     try:
         for damaged in (
+            [manifest, ("manifest", prior, release, manifest[3], stamp), receipt],
+            [("manifest", prior, release, manifest[3], stamp), receipt],
             [("manifest", release, None, manifest[3], stamp), receipt],
             [("manifest", release, prior, manifest[3], stamp), receipt],
             [manifest, ("attempt", receipt_id, release, '{"status":"published","scenario":"label-change"}', stamp)],
