@@ -148,11 +148,12 @@ The adopted Jobs task verifies the same Bronze hand-off before writing quality r
 
 ### Cell 2 — Null and non-empty checks
 - Reconciles latest Bronze snapshot counts to all three corresponding Silver tables, including quarantined ADR records.
-- Requires current Silver tables to be nonempty; rejected ADR rows are retained in quarantine.
+- Requires nonempty current Silver tables. Compares the expected ADR destination from Bronze with the actual Silver table in the same two-way multiset comparison. A valid row hidden in quarantine fails the gate even when the combined counts and hashes agree.
 - Checks that all three latest Bronze snapshot IDs equal the IDs logged for the last completed ingestion poll.
 
 ### Cell 3 — Cross-layer reconciliation
 - Requires exactly one executive metrics row; its business content, including all distinct metrics and `latest_snapshot_at = max(snapshot_at)`, is recomputed from Silver and compared column by column. Only the publication timestamp `computed_at` is excluded.
+- Reads the executive count from the same row as the other metrics. A missing or invalid count fails the comparison and leaves its observed difference NULL.
 - Each of the six remaining Gold summaries is RECOMPUTED from Silver with exactly the publish aggregation and compared to Gold as a full row multiset in both directions (`exceptAll`), so wrong grouping labels or incorrect per-group distinct metrics fail the gate — not just wrong totals.
 - This is an engineering consistency check, not clinical safety validation.
 
