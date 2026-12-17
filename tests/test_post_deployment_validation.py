@@ -63,7 +63,14 @@ def test_all_orphans_require_a_committed_poll_for_the_same_source(spark, flag_co
             *unknown_source, *blanks, (None, SOURCES[0], None, 4, "succeeded", stamp, True)]
     schema = "poll_run_id string, source_name string, snapshot_id string, source_rows long, status string, checked_at timestamp"
     if flag_column:
-        schema += ", poll_complete boolean"
+        schema += ", poll_complete boolean, job_run_id string, source_schema_fingerprint string"
+        rows = [(*row, None, None) for row in rows]
+        for name, owner in (("job", "123"), ("interactive", "")):
+            rows.extend((*row, owner, "schema-hash") for row in
+                        poll(name, lambda source: f"{name}-{source}", flag=None))
+        mixed = poll("mixed", lambda source: f"mixed-{source}")
+        mixed[0] = (*mixed[0][:-1], None)
+        rows.extend((*row, None, None) for row in mixed)
     else:
         rows = [row[:-1] for row in rows]
     spark.createDataFrame(rows, schema).createOrReplaceTempView("fixture_ops_ingestion_log")
@@ -74,7 +81,7 @@ def test_all_orphans_require_a_committed_poll_for_the_same_source(spark, flag_co
         bad_ids = [wrong_source, f"failed-{source}", f"partial-{source}", f"duplicate-{source}",
                    f"null-time-{source}", f"zero-count-{source}", f"unknown-{source}", f"blank-snapshot-{source}", None]
         if flag_column:
-            bad_ids.append(f"false-{source}")
+            bad_ids.extend(f"{name}-{source}" for name in ("false", "job", "interactive", "mixed"))
         all_ids = [*bad_ids, f"valid-{source}", f"legacy-{source}", bad_ids[0]]
         if not flag_column:
             all_ids.append(f"false-{source}")

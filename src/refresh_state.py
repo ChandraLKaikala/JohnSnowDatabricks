@@ -4,7 +4,7 @@ import json
 import re
 
 from pyspark.sql import functions as F
-from pyspark.sql.types import StringType
+from pyspark.sql.types import LongType, StringType
 
 from gold_publication import GOLD_MARTS, MART_NAMES, build_gold_plan
 
@@ -20,6 +20,34 @@ TRANSFORM_VERSIONS = {'adr_reference': {'silver': '81802c302dbfc3c41b4898e601749
                           'gold': '7cbcee3fdd0a0cda4beb9d0196b5c7f3233961f91e4513c1043ea421b2d4b010'},
  'narrative_labels': {'silver': '2dfb3a85ab3c113be168d77b25a71963f10659351a188f77440a28fe7ddaddaa',
                       'gold': '3c238b3a3800bfa1535913e57365babdd848190587a5e4713c8704e6fe2faa53'}}
+
+
+def eligible_bronze_polls(log):
+    """Every source must have a complete receipt from the same writer era."""
+    def optional(name, dtype):
+        return F.col(name) if name in log.columns else F.lit(None).cast(dtype)
+
+    flag = optional("poll_complete", "boolean")
+    status = optional("status", "string")
+    # Both fields were introduced after the explicit completion flag. The
+    # interactive writer uses an empty (non-NULL) job ID, which is modern too.
+    legacy = (optional("job_run_id", "string").isNull()
+              & optional("source_schema_fingerprint", "string").isNull())
+    complete = ((flag | (flag.isNull() & legacy))
+                & ((status == "succeeded") | (status.isNull() & legacy))
+                & F.col("source_name").isin(*SILVER_MARTS)
+                & (F.length(F.trim("snapshot_id")) > 0)
+                & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull())
+    return (log.where(F.length(F.trim("poll_run_id")) > 0).groupBy("poll_run_id")
+            .agg(F.count("*").alias("entries"),
+                 F.countDistinct("source_name").alias("unique_sources"),
+                 F.max("checked_at").alias("at"),
+                 F.count(flag).alias("flags"),
+                 F.min(F.coalesce(complete, F.lit(False))).alias("transactionally_complete"))
+            .where((F.col("entries") == len(SILVER_MARTS))
+                   & (F.col("unique_sources") == len(SILVER_MARTS))
+                   & F.col("flags").isin(0, len(SILVER_MARTS))
+                   & F.col("transactionally_complete")))
 
 
 def scheduled_handoff(widgets):
@@ -85,13 +113,29 @@ def legacy_head(rows):
     return parse_state(head)
 
 
+def checked_sequence(state):
+    """Check the entire sequence column, including collisions below the head."""
+    if "event_sequence" not in state.columns:
+        return 0
+    if not isinstance(state.schema["event_sequence"].dataType, LongType):
+        raise RuntimeError("Invalid refresh state sequence type.")
+    seq = F.col("event_sequence")
+    low, high, entries, distinct = state.agg(
+        F.min(seq), F.max(seq), F.count(seq), F.countDistinct(seq)).first()
+    if entries != distinct:
+        raise RuntimeError("Conflicting DrugSafety360 refresh-state sequences.")
+    if entries and low < 1:
+        raise RuntimeError("Invalid refresh state sequence.")
+    return high or 0
+
+
 def latest_state(spark, ops):
     name = f"{ops}.refresh_state"
     if not spark.catalog.tableExists(name):
         return None
     state = spark.table(name)
     legacy_order = [F.desc("observed_at"), F.desc("status"), F.desc("poll_id")]
-    if "event_sequence" not in state.columns:
+    if not checked_sequence(state):
         return legacy_head(state.orderBy(*legacy_order).limit(2).collect())
 
     latest = state.orderBy(F.desc_nulls_last("event_sequence"), *legacy_order).limit(2).collect()
@@ -177,15 +221,23 @@ def record_state(spark, ops, status, plan):
     sequence = 1
     if spark.catalog.tableExists(table):
         history = spark.table(table)
-        if "event_sequence" in history.columns:
-            sequence += history.agg(F.max("event_sequence")).first()[0] or 0
+        sequence += checked_sequence(history)
+    if sequence > 2 ** 63 - 1:
+        raise RuntimeError("Invalid refresh state sequence overflow.")
+    encoded = json.dumps(plan, sort_keys=True)
     event = spark.createDataFrame(
-        [(plan["poll_id"], status, json.dumps(plan, sort_keys=True), sequence)],
+        [(plan["poll_id"], status, encoded, sequence)],
         "poll_id string, status string, plan string, event_sequence long",
     ).withColumn("observed_at", F.current_timestamp())
-    # Databricks Jobs serializes the project writer; existing records can
-    # migrate in place, keeping timestamps only as a legacy fallback.
-    (event.write.format("delta").mode("append").option("mergeSchema", "true").saveAsTable(table))
+    # One Delta application ID per state table. Competing allocations of
+    # the same version conflict or become a no-op. A no-op isn't proof we won.
+    (event.write.format("delta").mode("append").option("mergeSchema", "true")
+     .option("txnAppId", "drugsafety360:refresh_state").option("txnVersion", sequence)
+     .saveAsTable(table))
+    observed = (spark.table(table).where(F.col("event_sequence") >= sequence)
+                .select("poll_id", "status", "plan", "event_sequence").limit(2).collect())
+    if len(observed) != 1 or tuple(observed[0]) != (plan["poll_id"], status, encoded, sequence):
+        raise RuntimeError("Refresh state append was suppressed, duplicated or superseded.")
 
 
 def started_plan(spark, ops):

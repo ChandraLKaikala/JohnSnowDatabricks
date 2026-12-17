@@ -8,15 +8,15 @@
 # DBTITLE 1,Drop sum-only helper (replaced by grouped-content validation)
 import re
 from pyspark.sql import functions as F
-from refresh_state import check_bronze_handoff, plan_for_quality, record_state, scheduled_handoff
+from refresh_state import eligible_bronze_polls, check_bronze_handoff, plan_for_quality, record_state, scheduled_handoff
 from gold_publication import activate_validated, candidate_mart
 from pyspark.sql.types import StructType, StructField, StringType, LongType, BooleanType
 
 from marketplace_authorization import require_marketplace_authorization
 
-# SHA-256 of this notebook's canonical executable AST, excluding only this
-# assignment. tests/test_contract.py enforces updates when the policy changes.
-QUALITY_RULE_REVISION = "a2e15bb8d16d862da91f52eacc6a8c2532ef3fb248f1070b13370a265ab5b467"
+# Hash this notebook's executable AST (apart from this ID) together with
+# the shared eligible_bronze_polls function. CI checks both policy inputs.
+QUALITY_RULE_REVISION = "ed9fd05396fe752b321b68c5513e1696bfaa33e97704c6875a29fba143b978f5"
 
 require_marketplace_authorization(dbutils.widgets)
 handoff = scheduled_handoff(dbutils.widgets)
@@ -38,25 +38,9 @@ def record(name, observed, passed):
     checks.append((name, int(observed), bool(passed)))
 
 SOURCE_NAMES = ("adr_reference", "chemical_annotations", "narrative_labels")
-log = spark.table(f"{OPS}.ingestion_log").where(F.col("poll_run_id").isNotNull())
-# Same eligibility rule as Silver (review round 2): every log row must be
-# transactionally complete. Legacy NULL flags count as complete (structural
-# three-entry rule governed completion before the column existed); an
-# explicit false always disqualifies the poll.
-complete_flag = (F.lit(True) if "poll_complete" not in set(log.columns)
-                 else F.coalesce(F.col("poll_complete"), F.lit(True)))
-complete_flag = complete_flag & F.coalesce(
-        (F.col("status") == "succeeded") & F.col("source_name").isin(*SOURCE_NAMES)
-        & F.col("snapshot_id").isNotNull() & (F.length(F.trim("snapshot_id")) > 0)
-        & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull(), F.lit(False))
-eligible_polls = (log.groupBy("poll_run_id")
-         .agg(F.count("*").alias("entries"),
-              F.countDistinct("source_name").alias("unique_sources"),
-              F.max("checked_at").alias("at"),
-              F.min(complete_flag).alias("transactionally_complete"))
-         .where((F.col("entries") == len(SOURCE_NAMES)) &
-                (F.col("unique_sources") == len(SOURCE_NAMES)) &
-                F.col("transactionally_complete")))
+# All three layers share the same legacy and modern receipt policy.
+log = spark.table(f"{OPS}.ingestion_log")
+eligible_polls = eligible_bronze_polls(log)
 polls = eligible_polls.orderBy(F.desc("at"), F.desc("poll_run_id")).limit(1).collect()
 if not polls:
     raise RuntimeError("No completed three-source ingestion poll; cannot validate Silver")
@@ -233,19 +217,9 @@ for source_history in histories[1:]:
 orphan_rows = history.join(committed, ["source_name", "_snapshot_id"], "left_anti").count()
 record("uncommitted_bronze_snapshot_rows_ignored", orphan_rows, True)
 
-# The committed poll must carry the explicit poll_complete transaction flag
-# when the log table provides the column.
-# Migration rule (review round 2 — the previous code contradicted its own
-# comment): legacy rows carry NULL because the column did not exist when they
-# were written. NULL passes; ONLY an explicit false fails. bool(None) is
-# falsy, so testing bool(row[...]) would fail every legacy poll.
-if "poll_complete" in set(log.columns):
-    explicit_incomplete = [r for r in poll_rows if r["poll_complete"] is False]
-    poll_flags_good = not explicit_incomplete
-    observed_flag_rows = len(explicit_incomplete)
-else:
-    poll_flags_good = True
-    observed_flag_rows = 0
+# An absent flag is eligible only on a wholly legacy poll as checked above.
+observed_flag_rows = sum(r.asDict().get("poll_complete") is False for r in poll_rows)
+poll_flags_good = observed_flag_rows == 0
 record("committed_poll_complete_flag", observed_flag_rows, poll_flags_good)
 
 # COMMAND ----------

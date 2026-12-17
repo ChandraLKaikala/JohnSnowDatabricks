@@ -100,7 +100,7 @@ Earlier reliability work added all-source preflight before any Bronze writes, a 
 
 ### Committed-snapshot protection
 
-Silver reads the last completed three-source Bronze ingestion **manifest**, not an unlogged newer Bronze snapshot from an interrupted run. Before a completed Bronze poll can reuse or commit a snapshot, the retained or newly written payload must match its stored record hash and expected source lineage. Each Silver table carries its source snapshot ID, and the quality gate checks these IDs and row counts. See [CODE_REVIEW](docs/CODE_REVIEW.md). This does **not** turn cross-table overwrites into a single atomic transaction.
+Silver reads the last completed three-source Bronze ingestion **manifest**, not an unlogged newer Bronze snapshot from an interrupted run. Bronze, Silver and Quality use [one receipt policy](docs/DEPLOYMENT_GUIDE.md#scheduled-poll-identity-and-interactive-repair) to reject missing completion evidence on modern polls. Delta transaction versions protect refresh sequence allocation. Keep a single writer across all layers. Before a completed Bronze poll can reuse or commit a snapshot, the retained or newly written payload must match its stored record hash and expected source lineage. Each Silver table carries its source snapshot ID, and the quality gate checks these IDs and row counts. See [CODE_REVIEW](docs/CODE_REVIEW.md). This does **not** turn cross-table overwrites into a single atomic transaction.
 
 
 ## Full code and workspace audit (2026-11-04)
