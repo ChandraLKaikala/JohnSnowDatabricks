@@ -407,10 +407,10 @@ def _fresh_runtime(spark, monkeypatch):
         if (active["release_id"] if active else None) != plan["gold_expected_head"]:
             raise RuntimeError("Gold publication was superseded.")
         values = (plan["gold_release_id"], plan["gold_expected_sequence"] + 1,
-                  json.dumps(plan["gold_generations"]), plan["poll_id"])
+                  json.dumps(plan["gold_generations"]), plan["poll_id"], datetime.now(timezone.utc))
         frame = spark.createDataFrame([("active", "slot", *values), ("release", values[0], *values)],
                                       "kind string, id string, release_id string, sequence long,"
-                                      "generations string, poll_id string")
+                                      "generations string, poll_id string, published_at timestamp")
         if table in runtime.tables:
             frame = frame.unionByName(runtime.tables[table].where("kind = 'release'"))
         runtime.tables[table] = frame
@@ -1080,8 +1080,8 @@ def test_native_gold_rejects_missing_pointer_with_retained_history(spark_session
 
     runtime = _Runtime(spark_session)
     runtime.tables[f"{TEST_GOLD}.{gold_publication.MANIFEST}"] = spark_session.createDataFrame(
-        [("release", "a" * 32, "a" * 32, 1, "{}", "poll")],
-        "kind string, id string, release_id string, sequence long, generations string, poll_id string",
+        [("release", "a" * 32, "a" * 32, 1, "{}", "poll", datetime(2026, 12, 17))],
+        "kind string, id string, release_id string, sequence long, generations string, poll_id string, published_at timestamp",
     )
     with pytest.raises(RuntimeError, match="active pointer is missing"):
         gold_publication.read_head(runtime, TEST_GOLD)
@@ -1129,14 +1129,15 @@ def test_native_gold_active_pointer_requires_matching_receipt(spark_session):
     table = f"{TEST_GOLD}.{gp.MANIFEST}"
     identifier = "a"*32
     payload = json.dumps({mart: identifier for mart in gp.MART_NAMES})
-    fields = "kind string, id string, release_id string, sequence long, generations string, poll_id string"
-    active = ("active", "slot", identifier, 1, payload, "poll")
-    for rows in ([active], [active, ("release", identifier, identifier, 1, payload, "different")]):
+    fields = "kind string, id string, release_id string, sequence long, generations string, poll_id string, published_at timestamp"
+    published = datetime(2026, 12, 17)
+    active = ("active", "slot", identifier, 1, payload, "poll", published)
+    for rows in ([active], [active, ("release", identifier, identifier, 1, payload, "different", published)]):
         runtime.tables[table] = spark_session.createDataFrame(rows, fields)
         with pytest.raises(RuntimeError, match="matching immutable release receipt"):
             gp.read_head(runtime, TEST_GOLD)
     runtime.tables[table] = spark_session.createDataFrame(
-        [active, ("release", identifier, identifier, 1, payload, "poll")], fields)
+        [active, ("release", identifier, identifier, 1, payload, "poll", published)], fields)
     assert gp.read_head(runtime, TEST_GOLD)["release_id"] == identifier
 
 
@@ -1382,8 +1383,8 @@ def test_pinned_gold_read_requires_published_generation_before_user_filters(spar
     release = "a" * 32
     manifest = json.dumps({mart: release for mart in gp.MART_NAMES})
     runtime.tables[f"{TEST_GOLD}.{gp.MANIFEST}"] = spark_session.createDataFrame(
-        [("release", release, release, 1, manifest, "poll")],
-        "kind string, id string, release_id string, sequence long, generations string, poll_id string")
+        [("release", release, release, 1, manifest, "poll", datetime(2026, 12, 17))],
+        "kind string, id string, release_id string, sequence long, generations string, poll_id string, published_at timestamp")
     schema = f"{gp.GENERATION_FIELD} string, reference_rows long"
     for mart in ("executive_metrics", "product_reference_summary"):
         table = gp.generation_table(TEST_GOLD, mart)
@@ -1465,3 +1466,35 @@ def test_interactive_repair_requires_debug_value_and_explicit_handoff_needs_no_l
     poll = "aee26e90-1eea-4a51-948b-30fa23e4a89c"
     widgets.values.update(job_run_id="123", bronze_poll_id=poll)
     assert scheduled_handoff(SimpleNamespace(widgets=widgets)) == ("123", poll)
+
+
+@pytest.mark.integration
+def test_publication_reader_rejects_inconsistent_publication_time(spark_session):
+    import gold_publication as gp
+
+    runtime = _Runtime(spark_session)
+    table = f"{TEST_GOLD}.{gp.MANIFEST}"
+    release = "d" * 32
+    manifest = json.dumps(dict.fromkeys(gp.MART_NAMES, release))
+    published = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
+    fields = ("kind string, id string, release_id string, sequence long, generations string,"
+              " poll_id string, published_at timestamp")
+    identity = (release, 1, manifest, "poll")
+    pointer = ("active", "slot", *identity, published)
+    receipt = ("release", release, *identity, published)
+    runtime.tables[table] = spark_session.createDataFrame(
+        [pointer, (*receipt[:-1], published.replace(microsecond=1))], fields)
+    with pytest.raises(RuntimeError, match="matching immutable release receipt"):
+        gp.read_head(runtime, TEST_GOLD)
+    # Explicitly pinned historical consumers may read a valid receipt independently.
+    assert gp.read_head(runtime, TEST_GOLD, release)["release_id"] == release
+
+    for rows, pin in (([(*pointer[:-1], None), receipt], None), ([(*receipt[:-1], None)], release)):
+        runtime.tables[table] = spark_session.createDataFrame(rows, fields)
+        with pytest.raises(RuntimeError, match="publication timestamp"):
+            gp.read_head(runtime, TEST_GOLD, pin)
+    valid = spark_session.createDataFrame([pointer, receipt], fields)
+    for damaged in (valid.drop("published_at"), valid.withColumn("published_at", F.lit("2026-12-17"))):
+        runtime.tables[table] = damaged
+        with pytest.raises(RuntimeError, match="publication timestamp"):
+            gp.read_head(runtime, TEST_GOLD)
