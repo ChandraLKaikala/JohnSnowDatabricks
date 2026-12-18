@@ -1,5 +1,11 @@
 # Deploy to Databricks Free Edition from GitHub
 
+## Credential scan
+
+CI retries the pinned Gitleaks download up to twice for transient HTTP failures,
+timeouts or refused connections. A failed download or checksum mismatch blocks
+validation. Both Git history and the current checkout must pass the scan.
+
 ## Current release entry point — December 10, 2026
 
 Repository pushes and pull requests validate source. On `main`, manually
