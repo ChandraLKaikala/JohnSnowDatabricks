@@ -171,7 +171,7 @@ The source preflight, Bronze, Silver, Gold and quality notebooks all require `ma
 - Validates the writable catalog and lists the 14 physical owned tables: three Bronze snapshots, four Silver current/quarantine tables, and seven Gold generation tables.
 
 ### Cell 2 — Maintain each table
-- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It inspects `DESCRIBE DETAIL`, optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` only with separate explicit `verified_consumer_retention=true` approval after every pinned consumer and recovery window is reviewed. The ops logs and refresh-state table are outside this list.
+- After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It checks `DESCRIBE DETAIL` for every target and stops before any mutations if names share a physical Delta ID. It optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` only with separate explicit `verified_consumer_retention=true` approval after every pinned consumer and recovery window is reviewed. The ops logs and refresh-state table are outside this list.
 - Reports exact row counts only when the `report_row_counts` widget is enabled.
 
 ### Cell 3 — Report the outcome

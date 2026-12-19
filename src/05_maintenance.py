@@ -95,6 +95,8 @@ def maintain_tables(tables, report_row_counts, consumer_retention_verified=False
     if missing:
         raise RuntimeError(f"Maintenance incomplete: missing tables: {missing}")
     metadata = {table: owned_delta_detail(table) for table in tables}
+    if len({identity for identity, _, _ in metadata.values()}) != len(metadata):
+        raise RuntimeError("Multiple maintenance targets refer to the same physical Delta table.")
 
     def recheck(table, identity):
         current = owned_delta_detail(table)

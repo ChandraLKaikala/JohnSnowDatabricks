@@ -65,6 +65,36 @@ def test_changed_physical_identity_prevents_vacuum():
         maintenance(spark)["maintain_tables"]([TABLE],False,True)
     assert all(call.args[0].startswith("DESCRIBE DETAIL") for call in spark.sql.call_args_list)
 
+
+def test_aliases_of_one_delta_table_block_the_entire_inventory_before_writes():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    names = [TABLE, "workspace.drugsafety360_gold.frequency_mix_generations",
+             "workspace.drugsafety360_gold.source_flags_mix_generations"]
+    identities = dict(zip(names, ["first", "shared", "shared"]))
+    spark.sql.side_effect = lambda query: NS(first=lambda: detail(id=identities[query.split()[2]]))
+    scope = maintenance(spark)
+    scope["TABLES"] = names
+    with pytest.raises(RuntimeError, match="same physical Delta table"):
+        scope["maintain_tables"](names, False, True)
+    assert [call.args[0] for call in spark.sql.call_args_list] == [
+        f"DESCRIBE DETAIL {name}" for name in names
+    ]
+
+
+def test_after_compaction_an_identity_swap_blocks_vacuum():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    observations = iter([detail(), detail(), detail(id="replacement")])
+    spark.sql.side_effect = lambda query: NS(first=lambda: next(observations))
+    with pytest.raises(RuntimeError, match="identity changed"):
+        maintenance(spark)["maintain_tables"]([TABLE], False, True)
+    describe = f"DESCRIBE DETAIL {TABLE}"
+    assert [call.args[0] for call in spark.sql.call_args_list] == [
+        describe, describe, f"OPTIMIZE {TABLE}", describe
+    ]
+
+
 def test_preflight_validates_all_contracts_before_access():
     verify=functions("00_source_preflight.py",{"verify_sources"}, {})["verify_sources"]
     spark=Mock()
