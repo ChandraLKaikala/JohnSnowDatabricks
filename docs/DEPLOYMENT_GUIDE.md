@@ -125,6 +125,16 @@ timestamp is absent, has the wrong column type, or disagrees with the
 pointer, stop and inspect the original publication transaction. Never
 substitute the current time or a quality-log timestamp.
 
+The Gold writer rechecks the previous release in the source query of its
+[Delta MERGE](https://docs.databricks.com/aws/en/sql/language-manual/delta-merge-into).
+The first activation requires an empty control table. A later activation
+requires the expected slot and sequence and exactly one receipt with matching
+release ID, sequence, generation map, poll ID and publication timestamp.
+If control evidence disappears or conflicts after staging, inspect the
+original transaction before replanning. Retain every staged generation and
+historical receipt. These checks do not replace exclusive writer coordination
+for the Bronze and Silver tables.
+
 A recorded candidate check alone cannot establish that a
 release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics

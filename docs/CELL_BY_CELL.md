@@ -200,8 +200,10 @@ Gold cell 1 uses the Silver intent to pin immutable candidate generations.
 Cells 2–4 append only the marts selected for the new release. The existing
 published generation IDs stay readable during staging. Quality cell 3
 reconciles all seven planned generations. Cell 4 writes its quality evidence
-before atomically committing the validated release and head pointer. If
-quality fails, a reader can continue using its previous pinned release.
+before atomically committing the validated release and head pointer.
+The merge requires either an empty manifest for first publication or the
+expected previous pointer and a unique matching receipt. If quality fails,
+a reader can continue using its previous pinned release.
 
 ### Maintenance retention gate
 Even after the provider grant and operator approval are satisfied, the default maintenance run only compacts eligible tables. All owned table metadata must describe valid Delta storage before any commands run. Set `verified_consumer_retention=true` only after reviewing licensed retention, every pinned reader and rollback window, and excluding concurrent writers. The seven-day physical file-retention interval is unchanged. This does not authorize deletion of logical snapshots.

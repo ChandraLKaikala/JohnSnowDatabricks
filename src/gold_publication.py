@@ -176,8 +176,31 @@ def atomic_merge(spark, gold, plan):
     poll = sql_text(plan["poll_id"])
     common = (f"{sql_text(target)} AS release_id, {sequence} AS sequence, "
               f"{sql_text(generations)} AS generations, {poll} AS poll_id")
-    # Delta optimistic concurrency protects the table, and the source
-    # predicate rejects candidates validated against an outdated pointer.
+    # Recheck in the mutation snapshot. A missing pointer after staging
+    # cannot bootstrap over history, and a surviving slot alone cannot
+    # substitute for its unique immutable receipt.
+    if plan["gold_expected_head"] is None:
+        baseline = f"NOT EXISTS (SELECT 1 FROM {table})"
+    else:
+        baseline = f"""
+            (SELECT count(*) FROM {table} WHERE kind='active') = 1
+            AND EXISTS (
+                SELECT 1 FROM {table} AS head
+                JOIN {table} AS receipt ON receipt.kind='release'
+                  AND (receipt.id=head.release_id OR receipt.release_id=head.release_id)
+                WHERE head.kind='active' AND head.id='slot'
+                  AND head.release_id={latest} AND head.sequence={sequence - 1}
+                HAVING count(*)=1 AND count_if(
+                    receipt.id=head.release_id AND receipt.release_id=head.release_id
+                    AND receipt.sequence=head.sequence AND receipt.poll_id=head.poll_id
+                    AND receipt.generations=head.generations AND receipt.published_at=head.published_at
+                )=1
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM {table} WHERE kind='release'
+                  AND (id={sql_text(target)} OR release_id={sql_text(target)})
+            )
+        """
     [result] = spark.sql(f"""
         MERGE INTO {table} AS target
         USING (
@@ -186,20 +209,7 @@ def atomic_merge(spark, gold, plan):
                 UNION ALL
                 SELECT 'release' AS kind, {sql_text(target)} AS id, {common}
             ) AS candidate
-            WHERE (
-                SELECT count(*) FROM {table}
-                WHERE kind='active'
-            ) = {int(plan["gold_expected_head"] is not None)}
-            AND (
-                {latest} IS NULL OR EXISTS (
-                    SELECT 1 FROM {table} WHERE kind='active' AND id='slot'
-                      AND release_id={latest} AND sequence={sequence - 1}
-                )
-            )
-            AND NOT EXISTS (
-                SELECT 1 FROM {table} WHERE kind='release'
-                  AND (id={sql_text(target)} OR release_id={sql_text(target)})
-            )
+            WHERE {baseline}
         ) AS entry
         ON target.kind=entry.kind AND target.id=entry.id
         WHEN MATCHED AND entry.kind='active' THEN UPDATE SET

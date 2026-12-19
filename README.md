@@ -82,6 +82,7 @@ Once authorized, a manual alternative is to run the notebook sequence from the G
 - Source `Remarks_by_Patient`, `Form_Sentence`, unstructured comments and judgment narratives are deliberately excluded; don't put these into public dashboards.
 - A source change is detected by comparing SHA-256 hashes **and multiplicities** across snapshot versions. There is no stable source event ID, so full snapshot polling is used; do not claim exactly-once streaming.
 - The quality gate compares each ADR row’s destination (current or quarantine) and payload against Bronze, preserving repeated valid rows. A missing executive count records a failed comparison and blocks activation.
+- Gold activation requires an empty manifest for the first publication. Each subsequent publication rechecks the active pointer and its unique matching receipt in the same Delta merge.
 - Quality checks verify structural properties, not medical safety, causation, model calibration, or regulatory fitness.
 - The optional `quality_rule_revision` log column identifies the executable quality policy through a CI-checked canonical-AST SHA-256. Historical rows keep their original evidence and can have no revision; the new column takes effect only after a separately approved deployment and provider-authorized execution. See [the data dictionary](docs/DATA_DICTIONARY.md).
 - All destructive workspace cleanup must be separately reviewed. A table called LEGACY or a file with an odd location is not evidence that deletion is safe.
