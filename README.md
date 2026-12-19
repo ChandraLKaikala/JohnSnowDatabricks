@@ -44,7 +44,7 @@ The Gold Explorer repository template (`dashboards/gold_explorer.lvdash.json`) r
 - `src/02_silver_standardize.py`: normalization, current snapshots and ADR quarantine.
 - `src/03_gold_analytics.py`: seven bounded business/reference summaries.
 - `src/04_quality_gate.py`: source/Gold consistency checks and append-only quality log, with a source-derived quality-rule revision for each new result. A completed negative gate records which Silver sources passed reconciliation for the next authorized retry.
-- `src/05_maintenance.py`: weekly authorized housekeeping for three Bronze, four Silver and seven physical Gold generation tables. Compaction uses file metadata; VACUUM additionally requires `verified_consumer_retention=true` and retains at least seven days.
+- `src/05_maintenance.py`: weekly authorized housekeeping for three Bronze, four Silver and seven physical Gold generation tables. Each target must have a distinct physical Delta ID before any maintenance begins. Compaction uses file metadata. VACUUM additionally requires `verified_consumer_retention=true` and retains at least seven days.
 - `databricks.yml` + `resources/job.yml`: Databricks Asset Bundle and serverless Job.
 - `sql/read_only_source_validation.sql`: disabled source query examples plus a metadata-only inventory.
 - `sql/post_deployment_validation.sql`: disabled query examples for Bronze orphan inventory and pinned versioned Gold evidence, with metadata-only table inventory still available.
