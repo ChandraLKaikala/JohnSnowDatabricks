@@ -5,7 +5,7 @@ import re
 
 from synthetic.dashboard_pin import RELEASE_ID, validate_release_id
 from synthetic.delta_publication import DeltaPublication, SCHEMA_NAME, literal, manifest_payload, strict_object
-from synthetic.publication import VERSIONS, fingerprint, fixture, validate
+from synthetic.publication import fixture
 
 EVIDENCE_BUDGET = {"active": 3, "open_attempt": 1, "manifest": 2, "receipt": 2}
 
@@ -89,12 +89,8 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     expected = fixture(target.get("scenario"))
     marts_verified = 0
     for source, records in expected.items():
-        generation = reader.generation(target["generations"][source])
-        if (generation["source"], generation["fingerprint"], generation["transform_version"]) != (
-            source, fingerprint(records), VERSIONS[source],
-        ):
-            raise RuntimeError(f"Recovery target has an unsupported synthetic contract for {source}.")
-        marts_verified += validate(source, records, generation)["gold_marts_validated"]
+        _, checks = reader.verified_generation(target, source, records, "Recovery target")
+        marts_verified += checks["gold_marts_validated"]
     current = observed_state()
     if any(Counter(current[key]) != Counter(rows) for key, rows in grouped.items()):
         raise RuntimeError("Synthetic pointer evidence changed during assessment.")

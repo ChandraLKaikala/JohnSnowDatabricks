@@ -28,6 +28,10 @@ def test_rollback_rejects_damaged_receipt_and_manifest_before_attempt(monkeypatc
         generation_ids[source] = generation_id
 
     manifest = ("manifest", release, release, encode({"scenario": "baseline", "generations": generation_ids}), stamp)
+    wrong_contract = ("manifest", release, release, encode({
+        "scenario": "baseline", "generations": generation_ids,
+        "contracts": {name: ["f" * 64, VERSIONS[name]] for name in VERSIONS},
+    }), stamp)
     receipt = ("attempt", receipt_id, release, '{"status":"published","scenario":"baseline"}', stamp)
     schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
     publisher = DeltaPublication(lambda sql: spark.sql(sql.replace(STATE, "synthetic_rollback_fixture")).collect())
@@ -39,6 +43,7 @@ def test_rollback_rejects_damaged_receipt_and_manifest_before_attempt(monkeypatc
 
     try:
         for damaged in (
+            [wrong_contract, receipt],
             [manifest, ("manifest", prior, release, manifest[3], stamp), receipt],
             [("manifest", prior, release, manifest[3], stamp), receipt],
             [("manifest", release, None, manifest[3], stamp), receipt],

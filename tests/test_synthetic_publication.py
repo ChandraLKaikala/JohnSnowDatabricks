@@ -709,7 +709,7 @@ def test_source_schema_distinguishes_partial_absence_from_null():
 
 def test_native_gold_reader_rejects_cross_source_generation(monkeypatch):
     publisher = delta_publication.DeltaPublication(lambda _: [])
-    monkeypatch.setattr(publisher, "active_manifest", lambda: ("manifest", {"generations": {"adr": "wrong"}}))
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("manifest", {"scenario": "baseline", "generations": {"adr": "wrong"}}))
     monkeypatch.setattr(publisher, "generation", lambda _: {"source": "chemical"})
     with pytest.raises(RuntimeError, match="another source"):
         publisher.active_gold()
@@ -825,3 +825,56 @@ def test_repeated_benchmark_refuses_different_input_workloads(monkeypatch):
     monkeypatch.setattr(module, "benchmark", lambda _: next(responses))
     with pytest.raises(RuntimeError, match="workload or recomputation"):
         module.repeated_benchmark(1, 2)
+
+
+@pytest.mark.parametrize("case", [
+    "valid", "legacy", "wrong_scenario", "wrong_version", "wrong_contract",
+    "partial_contracts", "null_contracts", "wrong_silver",
+])
+def test_native_active_gold_binds_content_to_declared_scenario(case):
+    """Use real content digests, including when an intact generation is misattributed."""
+    sources = publication.fixture("baseline")
+    contracts, ids, rows, expected = {}, {}, {}, {}
+    for source, records in sources.items():
+        contracts[source] = [publication.fingerprint(records), publication.VERSIONS[source]]
+        altered = source == "adr"
+        if altered and case == "wrong_scenario":
+            records = publication.fixture("label-change")[source]
+        silver = publication.normalize(source, records)
+        if altered and case == "wrong_silver":
+            silver = publication.normalize(source, publication.fixture("label-change")[source])
+        marts = publication.build_marts(source, silver)
+        expected.update(marts)
+        candidate = dict(
+            source=source, fingerprint=publication.fingerprint(records),
+            transform_version="stale" if altered and case == "wrong_version" else publication.VERSIONS[source],
+            silver_rows=publication.encode(silver), gold_rows=publication.encode(marts),
+        )
+        ids[source] = publication.fingerprint([candidate])
+        rows[ids[source]] = tuple(candidate.values())
+
+    manifest = {"scenario": "baseline", "generations": ids}
+    if case != "legacy":
+        manifest["contracts"] = contracts
+    if case == "wrong_contract":
+        contracts["adr"][0] = "f" * 64
+    if case == "partial_contracts":
+        del contracts["chemical"]
+    if case == "null_contracts":
+        manifest["contracts"] = None
+
+    def read(sql):
+        assert sql.lstrip().startswith("SELECT ")
+        if delta_publication.STATE in sql:
+            receipt = '{"status":"published","scenario":"baseline"}'
+            return [("slot", None, "a" * 32, "a" * 32, publication.encode(manifest), "b" * 32, receipt)]
+        assert delta_publication.GENERATIONS in sql
+        return [row for key, row in rows.items() if delta_publication.literal(key) in sql]
+
+    reader = delta_publication.DeltaPublication(read)
+    if case in ("valid", "legacy"):
+        assert len(expected) == 7
+        assert reader.active_gold() == expected
+    else:
+        with pytest.raises(RuntimeError, match="contract|inconsistent"):
+            reader.active_gold()

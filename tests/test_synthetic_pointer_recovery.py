@@ -75,6 +75,11 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
         with pytest.raises(RuntimeError, match="does not match the manifest scenario"):
             recovery_evidence(read, target)
 
+        invalid = encode({"scenario": "baseline", "generations": generations, "contracts": {}})
+        state(("manifest", target, target, invalid), receipt)
+        with pytest.raises(RuntimeError, match="inconsistent manifest contract"):
+            recovery_evidence(read, target)
+
         state(manifest, receipt)
         set_candidates(candidates + [candidates[0]])
         with pytest.raises(RuntimeError, match="Duplicate immutable"):

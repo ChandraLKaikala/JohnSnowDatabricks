@@ -68,6 +68,14 @@ both forms of publication history. Failed or unfinished attempts alone
 do not block initialization. If these checks fail, inspect the control
 table using the read-only diagnosis below before attempting repair.
 
+The `active_gold()` reader, rollback target check and read-only recovery
+diagnosis verify the source fingerprint and transformation version against
+the generated scenario. Each also reconciles Silver and Gold to that scenario.
+This catches a valid generation from the same source but a different release
+whose input differs. A retained manifest without a `contracts` field can still
+pass these checks. When present, the field must cover all three sources and
+match their fingerprints and versions. No generations are rewritten by a read.
+
 A repeat validates and reuses the existing manifest. An ADR-only change
 reuses the chemical and narrative generations.
 

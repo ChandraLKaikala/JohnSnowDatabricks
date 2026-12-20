@@ -8,7 +8,7 @@ import re
 from uuid import uuid4
 
 from synthetic.publication import (
-    MARTS, SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
+    SCENARIOS, VERSIONS, build_marts, change_summary, encode, fingerprint, fixture,
     normalize, record_changes, record_change_details, source_schema, typed_changes, validate,
 )
 
@@ -256,19 +256,36 @@ class DeltaPublication:
                 abandoned.append(attempt)
         return abandoned
 
+    def verified_generation(self, manifest, source, records, context):
+        """Bind a content-addressed generation to the requested scenario and release."""
+        candidate = self.generation(manifest["generations"][source])
+        if candidate["source"] != source:
+            raise RuntimeError(f"{context} references a generation from another source.")
+        expected = [fingerprint(records), VERSIONS[source]]
+        if [candidate["fingerprint"], candidate["transform_version"]] != expected:
+            raise RuntimeError(f"{context} has an unsupported contract for {source}.")
+        # Older manifests can lack contracts. An explicitly recorded contract
+        # must agree with both the generated inputs and the retained generation.
+        if "contracts" in manifest:
+            contracts = manifest["contracts"]
+            if (not isinstance(contracts, dict) or set(contracts) != set(VERSIONS)
+                    or contracts[source] != expected):
+                raise RuntimeError(f"{context} has an inconsistent manifest contract for {source}.")
+        try:
+            checks = validate(source, records, candidate)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise RuntimeError(f"{context} has inconsistent generation content for {source}.") from exc
+        return candidate, checks
+
     def active_gold(self):
         _, manifest = self.active_manifest()
         if not manifest:
             return {}
         published = {}
-        for source, generation_id in manifest["generations"].items():
-            candidate = self.generation(generation_id)
-            if candidate["source"] != source:
-                raise RuntimeError("Synthetic manifest references a generation from another source.")
-            gold = json.loads(candidate["gold_rows"])
-            if set(gold) != set(MARTS[source]) or gold != build_marts(source, json.loads(candidate["silver_rows"])):
-                raise RuntimeError("Synthetic Gold reader found inconsistent mart content.")
-            published.update(gold)
+        sources = fixture(manifest["scenario"])
+        for source, records in sources.items():
+            candidate, _ = self.verified_generation(manifest, source, records, "Active release")
+            published.update(json.loads(candidate["gold_rows"]))
         return published
 
     def generation(self, generation_id):
@@ -487,12 +504,7 @@ class DeltaPublication:
         sources = fixture(scenario)
         checks, current = {}, {}
         for source, records in sources.items():
-            candidate = self.generation(target["generations"][source])
-            if (candidate["source"], candidate["fingerprint"], candidate["transform_version"]) != (
-                source, fingerprint(records), VERSIONS[source]
-            ):
-                raise RuntimeError(f"Rollback target has an unsupported contract for {source}.")
-            checks[source] = validate(source, records, candidate)
+            candidate, checks[source] = self.verified_generation(target, source, records, "Rollback target")
             current[source] = json.loads(candidate["silver_rows"])["current"]
         if previous_id == target_id:
             if self.active_manifest()[0] != previous_id:
