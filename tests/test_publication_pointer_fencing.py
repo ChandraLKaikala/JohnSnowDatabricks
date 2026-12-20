@@ -123,3 +123,13 @@ def test_activation_rechecks_the_whole_active_set():
             publish_synthetic()
     finally:
         spark.stop()
+
+
+@pytest.mark.parametrize("pin", [None, "", "a" * 31, "A" * 32, "a" * 32 + "\n", 7])
+def test_published_mart_rejects_invalid_pin_before_any_lookup(pin, monkeypatch):
+    def unexpected(*_):
+        pytest.fail("A pinned read must not resolve an active or malformed release")
+
+    monkeypatch.setattr(gold_publication, "read_head", unexpected)
+    with pytest.raises(ValueError, match="release ID"):
+        gold_publication.published_mart(None, "fixture", "executive_metrics", pin)

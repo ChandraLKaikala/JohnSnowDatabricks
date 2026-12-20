@@ -140,7 +140,11 @@ release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics
 example reports missing or ambiguous generation rows without returning
 metrics. A verified executive row can legitimately report zero reference
-records. The Python `published_mart` reader also requires an unfiltered row
+records. The Python `published_mart` reader requires a 32-character lowercase
+hexadecimal release ID before any catalog lookup. For a current report, resolve
+`read_head(spark, gold)` once, check that it returned a release and pass its
+`release_id` to every mart read. A missing pin fails even if a current release
+exists. The reader also requires an unfiltered row
 in each requested grouped mart, because activation requires all three input
 populations to be nonempty. Missing rows or multiple executive rows raise an
 error before returning a DataFrame. A caller filter may legitimately return

@@ -169,6 +169,10 @@ def candidate_mart(spark, gold, plan, mart):
 
 def published_mart(spark, gold, mart, release_id):
     """Read the release ID pinned by a caller across multiple mart queries."""
+    # read_head(None) deliberately resolves the moving head. A caller that
+    # requested a pinned read must never fall back to it.
+    if not isinstance(release_id, str) or not re.fullmatch("[0-9a-f]{32}", release_id):
+        raise ValueError("A pinned Gold read requires a valid release ID.")
     manifest = read_head(spark, gold, release_id)
     if not manifest:
         raise RuntimeError("The requested DrugSafety360 Gold release does not exist.")
