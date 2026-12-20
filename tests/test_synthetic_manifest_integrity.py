@@ -73,6 +73,13 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
         publisher.initialize()
         assert publisher.active_manifest() == (None, {})
 
+        empty = ("active", "slot", None, None)
+        set_state(empty, failed)
+        assert publisher.active_manifest() == (None, {})
+        set_state(empty, published)
+        with pytest.raises(RuntimeError, match="history exists"):
+            publisher.active_manifest()
+
         set_state(manifest, published)
         with pytest.raises(RuntimeError, match="no active pointer"):
             publisher.initialize()

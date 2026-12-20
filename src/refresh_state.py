@@ -191,8 +191,8 @@ def validate_plan_membership(plan):
     if (not isinstance(generations, dict) or set(generations) != MART_NAMES
             or not valid_id(release_id) or any(not valid_id(value) for value in generations.values())
             or type(sequence) is not int or sequence < 0
-            or (sequence == 0 and expected_head is not None)
-            or (sequence > 0 and not valid_id(expected_head))):
+            or (sequence == 0 and (expected_head is not None or set(plan["gold"]) != set(GOLD_MARTS)))
+            or (sequence > 0 and (not valid_id(expected_head) or release_id == expected_head))):
         raise RuntimeError("Invalid refresh plan Gold generation or expected-head identity.")
     for source, marts in GOLD_MARTS.items():
         if any((generations[mart] == release_id) != (source in plan["gold"]) for mart in marts):

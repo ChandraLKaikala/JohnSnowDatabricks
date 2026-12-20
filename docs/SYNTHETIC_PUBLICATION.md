@@ -60,8 +60,13 @@ publication succeeded. An unconfirmed receipt remains visible for diagnosis.
 Active reads and activation require exactly one `active` row with ID
 `slot` and a null payload. For a populated slot, the reader checks the
 manifest's own release ID and requires one published attempt with a valid
-ID and matching scenario. If these checks fail, inspect the control table
-using the read-only diagnosis below before attempting repair.
+ID and matching scenario. The activation merge rechecks both manifest
+keys, the unique published receipt and scenario agreement in its own
+snapshot. A proposed release ID cannot already have a manifest or a
+published receipt. An empty slot can bootstrap only in the absence of
+both forms of publication history. Failed or unfinished attempts alone
+do not block initialization. If these checks fail, inspect the control
+table using the read-only diagnosis below before attempting repair.
 
 A repeat validates and reuses the existing manifest. An ADR-only change
 reuses the chemical and narrative generations.
@@ -80,7 +85,10 @@ Bundle sync excludes both the generated runner and the draft definition.
 
 The checked-in draft pins the same validated synthetic release across all
 three datasets. The attempts chart and last successful source check stop at
-the pinned release's committed receipt. The last observed source snapshot
+the pinned release's committed receipt. A successful check requires a
+unique attempt ID and a scenario matching the manifest of a uniquely
+published release. An orphan receipt or misattributed repair cannot
+advance the freshness clock. The last observed source snapshot
 change compares the three source fingerprints in successive successfully
 published observations through that same boundary. A first observation has no
 previous snapshot for comparison. An ambiguous or incomplete observation

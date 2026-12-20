@@ -168,6 +168,15 @@ class DeltaPublication:
         """)
         self.active_manifest()
 
+    def _publication_history(self):
+        # Failed, abandoned and open attempts can legitimately precede the
+        # first activation. A published receipt is history even if its manifest
+        # has since disappeared.
+        return f"""SELECT id FROM {self.state_table}
+                   WHERE kind='manifest' OR (
+                       kind='attempt' AND get_json_object(payload, '$.status')='published'
+                   )"""
+
     def active_manifest(self):
         rows = self.run_sql(f"""
             SELECT active.id, active.payload, active.manifest_id,
@@ -191,7 +200,7 @@ class DeltaPublication:
         if manifest_id is None:
             if any(value is not None for value in rows[0][3:]):
                 raise RuntimeError("Malformed empty synthetic active pointer")
-            history = self.run_sql(f"SELECT id FROM {self.state_table} WHERE kind='manifest' LIMIT 1")
+            history = self.run_sql(f"{self._publication_history()} LIMIT 1")
             if history:
                 raise RuntimeError("Synthetic publication history exists but the active pointer is empty.")
             return None, {}
@@ -330,6 +339,27 @@ class DeltaPublication:
         """)
         return mutation_count(rows, {0, 1})
 
+    def _activation_baseline(self, previous_id):
+        """Recheck the prior manifest and receipt in the MERGE snapshot."""
+        if previous_id is None:
+            return f"NOT EXISTS ({self._publication_history()})"
+        prior = literal(previous_id)
+        scenarios = ", ".join(literal(name) for name in SCENARIOS)
+        # Count all claims before enforcing both keys. Filtering out malformed
+        # identities first could hide a second, conflicting manifest.
+        return f"""EXISTS (
+            SELECT 1 FROM {self.state_table}
+            WHERE (kind='manifest' AND (id={prior} OR manifest_id={prior}))
+               OR (kind='attempt' AND manifest_id={prior}
+                   AND get_json_object(payload, '$.status')='published')
+            HAVING count(*)=2
+               AND count_if(kind='manifest' AND id=manifest_id
+                            AND get_json_object(payload, '$.scenario') IN ({scenarios}))=1
+               AND count_if(kind='attempt' AND length(id)=32 AND id RLIKE '^[0-9a-f]{{32}}$')=1
+               AND min(CASE WHEN kind='manifest' THEN get_json_object(payload, '$.scenario') END)
+                   = min(CASE WHEN kind='attempt' THEN get_json_object(payload, '$.scenario') END)
+        )"""
+
     def activate(self, attempt, previous_id, manifest_id, manifest, report):
         if (not isinstance(manifest_id, str) or not manifest_id.strip()
                 or manifest_id == previous_id):
@@ -358,7 +388,8 @@ class DeltaPublication:
                     SELECT 1 FROM {self.state_table}
                     WHERE kind='active' AND id='slot' AND payload IS NULL
                       AND manifest_id <=> {literal(previous_id)}
-                ) AND (SELECT count(*) FROM {self.state_table}
+                ) AND {self._activation_baseline(previous_id)}
+                  AND (SELECT count(*) FROM {self.state_table}
                        WHERE kind='attempt' AND id={literal(attempt)}) = 1
                   AND EXISTS (
                     SELECT 1 FROM {self.state_table}
@@ -367,7 +398,9 @@ class DeltaPublication:
                       AND get_json_object(payload, '$.status')='started'
                 ) AND NOT EXISTS (
                     SELECT 1 FROM {self.state_table}
-                    WHERE kind='manifest' AND (id={literal(manifest_id)} OR manifest_id={literal(manifest_id)})
+                    WHERE (kind='manifest' AND (id={literal(manifest_id)} OR manifest_id={literal(manifest_id)}))
+                       OR (kind='attempt' AND manifest_id={literal(manifest_id)}
+                           AND get_json_object(payload, '$.status')='published')
                 )
             ) AS entry
             ON target.kind=entry.kind AND target.id=entry.id

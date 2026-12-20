@@ -138,6 +138,22 @@ def test_freshness_distinguishes_source_change_from_migration_and_rollback(spark
     assert baseline.last_successful_source_check == time(1)
     assert baseline.last_changed_source_snapshot is None
 
+    # Neither an orphan publication nor a misattributed no-op can establish
+    # freshness. Missing release evidence also interrupts comparisons across
+    # that instant, even when both neighboring snapshots are well formed.
+    orphan = "e" * 32
+    gaps = [
+        ("attempt", "e" * 32, orphan, '{"status":"published","scenario":"baseline"}', time(7)),
+        ("attempt", "f" * 32, migrated_id, '{"status":"repaired","scenario":"baseline"}', time(7)),
+        ("attempt", "d" * 32, "f" * 32, '{"status":"published","scenario":"baseline"}', time(2)),
+    ]
+    spark.createDataFrame([*rows, *gaps],
+                          "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+                          ).createOrReplaceTempView("fixture_publication")
+    [damaged] = spark.sql(statement).collect()
+    assert damaged.last_successful_source_check == time(6)
+    assert damaged.last_changed_source_snapshot is None
+
     # An ambiguous change observation also blocks comparing the snapshots across it.
     spark.createDataFrame([*rows, attempt(changed_id, 3, rollback_target=baseline_id)],
                           "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
