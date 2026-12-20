@@ -119,7 +119,7 @@ This guide follows the `# COMMAND ----------` boundaries in the eight source not
 The adopted Jobs task verifies both the committed Bronze poll and its run ID against the stored Silver plan before staging any Gold marts.
 
 ### Cell 1 — Read Gold inputs
-- Validates the catalog and verifies the plan against the current release before creating `workspace.drugsafety360_gold` when staging is needed. A first publication must build all seven marts. A partial refresh must inherit every untouched mart from the planned predecessor.
+- Validates the catalog and verifies the plan against the current release before creating `workspace.drugsafety360_gold` when staging is needed. A first publication must build all seven marts. A partial refresh must inherit every untouched mart from the planned predecessor. New writes must use a generation ID absent from all seven active marts, even if an older release has lost its own receipt. The activation merge checks these conditions again against the active pointer in the mutation snapshot.
 - Rejects stale baselines and previously published candidate IDs. When the candidate is already active with the exact poll, sequence and generation map, the notebook skips staging without changing the persisted plan. Quality must still verify that same publication. After a conflict, inspect publication history and replan from Silver under the existing single-writer procedure. The preflight does not lock other writers.
 - Reads Silver current tables; `publish()` appends immutable typed `<mart>_generations` rows using the plan's generation ID and a retry-safe Delta transaction identifier. Legacy unversioned marts are preserved.
 

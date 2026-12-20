@@ -64,6 +64,13 @@ def test_activation_rechecks_the_whole_active_set():
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(previous, {"narrative_label_summary": "f" * 32})
         publish_synthetic()
+        # An old receipt may have disappeared, even while the active release
+        # still uses a generation with that ID. Never rewrite that generation.
+        inherited = json.dumps({**prior_map, "narrative_label_summary": release})
+        set_control((*pointer, prior_evidence[0], inherited, prior_evidence[2]),
+                    (*receipt[:7], inherited, receipt[8]))
+        with pytest.raises(RuntimeError, match="superseded"):
+            publish_gold(previous)
         set_control(pointer, started, manifest, published, receipt, ("release", "other", release, 2, None, None))
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(previous)

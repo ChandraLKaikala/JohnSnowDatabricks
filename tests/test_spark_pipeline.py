@@ -1614,3 +1614,16 @@ def test_gold_staging_preserves_published_generations_and_inherited_identity(spa
     _execute_notebook("03_gold_analytics.py", runtime)
     assert runtime.created_schemas == []
     assert selected["gold"] == list(gp.GOLD_MARTS)
+
+    # An active release can legitimately inherit a mart from an older
+    # release. Loss of the older receipt must not free that generation ID.
+    inherited = {**previous, mart: older}
+    current = (active, 2, json.dumps(inherited), "previous", published)
+    runtime.tables[f"{TEST_GOLD}.{gp.MANIFEST}"] = spark_session.createDataFrame([
+        ("active", "slot", *current), ("release", active, *current),
+    ], fields)
+    selected = {**plan, "gold_release_id": older, "gold_generations": inherited}
+    with pytest.raises(RuntimeError, match="reuse an active Gold generation"):
+        _execute_notebook("03_gold_analytics.py", runtime)
+    assert runtime.created_schemas == []
+    assert gp.staging_plan(runtime, TEST_GOLD, plan) == plan
