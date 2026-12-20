@@ -1,8 +1,8 @@
-# DrugSafety360 — John Snow Labs Adverse Drug & Product Reaction Lakehouse
-
-A documented, reproducible **Databricks Free Edition-oriented** Medallion lakehouse project using **real John Snow Labs Marketplace data** in Unity Catalog. This repository contains **code and deployment definitions, not redistributed provider data**.
+# DrugSafety360 — Public drug labeling and gated reference analytics
 
 The [public openFDA pipeline](public_data/README.md) tracks weekly counts of indexed U.S. human drug labeling documents by effective date. It uses a separate public endpoint and does not require a Marketplace grant.
+
+The John Snow Labs Marketplace reference pipeline remains separately authorization-gated. A successful gate alone does not indicate a provider refresh. This repository does not redistribute provider data.
 
 ## Verified deployment
 
