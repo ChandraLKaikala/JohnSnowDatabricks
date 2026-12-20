@@ -134,6 +134,10 @@ def staging_plan(spark, gold, plan):
             or (head["sequence"] if head else 0) != plan["gold_expected_sequence"]):
         raise RuntimeError("Gold staging baseline changed. Replan from the active release.")
     if head:
+        # Inherited generation IDs remain occupied even if a historical
+        # release receipt is damaged or missing.
+        if target in head["generations"].values():
+            raise RuntimeError("Gold staging would reuse an active Gold generation.")
         if any(value != target and value != head["generations"][mart]
                for mart, value in plan["gold_generations"].items()):
             raise RuntimeError("Gold staging cannot substitute a different inherited generation.")
@@ -210,10 +214,15 @@ def atomic_merge(spark, gold, plan):
     else:
         # Recheck inheritance in the same snapshot as the mutation. A
         # different historical generation can contain identical aggregates.
-        inherited = "".join(
-            f" AND get_json_object(head.generations, '$.{mart}')={sql_text(plan['gold_generations'][mart])}"
-            for mart in sorted(MART_NAMES) if plan["gold_generations"][mart] != target
-        )
+        # Each rebuilt mart must move off its current generation. NULL
+        # comparisons fail closed if a predecessor entry has disappeared.
+        generation_checks = []
+        for mart in sorted(MART_NAMES):
+            candidate = plan["gold_generations"][mart]
+            operator = "<>" if candidate == target else "="
+            generation_checks.append(
+                f"get_json_object(head.generations, '$.{mart}') {operator} {sql_text(candidate)}"
+            )
         baseline = f"""
             (SELECT count(*) FROM {table} WHERE kind='active') = 1
             AND EXISTS (
@@ -226,7 +235,7 @@ def atomic_merge(spark, gold, plan):
                     receipt.id=head.release_id AND receipt.release_id=head.release_id
                     AND receipt.sequence=head.sequence AND receipt.poll_id=head.poll_id
                     AND receipt.generations=head.generations AND receipt.published_at=head.published_at
-                    {inherited}
+                    AND {" AND ".join(generation_checks)}
                 )=1
             )
             AND NOT EXISTS (
