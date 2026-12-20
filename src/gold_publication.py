@@ -116,6 +116,32 @@ def build_gold_plan(spark, gold, affected_sources):
     }
 
 
+def staging_plan(spark, gold, plan):
+    """Check a persisted plan once before any generation write."""
+    if not plan["gold"]:
+        return plan
+    head = read_head(spark, gold)
+    target = plan["gold_release_id"]
+    if head and head["release_id"] == target:
+        # The prior activation may have committed before its acknowledgement
+        # or the final refresh-state append. Leave all published rows untouched.
+        if (head["sequence"] != plan["gold_expected_sequence"] + 1
+                or head["poll_id"] != plan["poll_id"]
+                or head["generations"] != plan["gold_generations"]):
+            raise RuntimeError("Gold staging conflicts with an active publication.")
+        return {**plan, "gold": []}
+    if ((head["release_id"] if head else None) != plan["gold_expected_head"]
+            or (head["sequence"] if head else 0) != plan["gold_expected_sequence"]):
+        raise RuntimeError("Gold staging baseline changed. Replan from the active release.")
+    if head:
+        if any(value != target and value != head["generations"][mart]
+               for mart, value in plan["gold_generations"].items()):
+            raise RuntimeError("Gold staging cannot substitute a different inherited generation.")
+        if read_head(spark, gold, target):
+            raise RuntimeError("Gold staging would reuse a previously published release ID.")
+    return plan
+
+
 def stage_mart(spark, gold, plan, mart, frame):
     generation = plan["gold_generations"][mart]
     if generation != plan["gold_release_id"]:
@@ -182,6 +208,12 @@ def atomic_merge(spark, gold, plan):
     if plan["gold_expected_head"] is None:
         baseline = f"NOT EXISTS (SELECT 1 FROM {table})"
     else:
+        # Recheck inheritance in the same snapshot as the mutation. A
+        # different historical generation can contain identical aggregates.
+        inherited = "".join(
+            f" AND get_json_object(head.generations, '$.{mart}')={sql_text(plan['gold_generations'][mart])}"
+            for mart in sorted(MART_NAMES) if plan["gold_generations"][mart] != target
+        )
         baseline = f"""
             (SELECT count(*) FROM {table} WHERE kind='active') = 1
             AND EXISTS (
@@ -194,6 +226,7 @@ def atomic_merge(spark, gold, plan):
                     receipt.id=head.release_id AND receipt.release_id=head.release_id
                     AND receipt.sequence=head.sequence AND receipt.poll_id=head.poll_id
                     AND receipt.generations=head.generations AND receipt.published_at=head.published_at
+                    {inherited}
                 )=1
             )
             AND NOT EXISTS (

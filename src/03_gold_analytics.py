@@ -9,7 +9,7 @@
 import re
 from pyspark.sql import functions as F
 from refresh_state import check_poll_handoff, scheduled_handoff, started_plan
-from gold_publication import stage_mart
+from gold_publication import stage_mart, staging_plan
 
 from marketplace_authorization import require_marketplace_authorization
 
@@ -27,6 +27,7 @@ OPS = f"{catalog}.drugsafety360_ops"
 spark.conf.set("spark.sql.session.timeZone", "UTC")
 plan = started_plan(spark, OPS)
 check_poll_handoff(handoff, plan["poll_id"], plan.get("job_run_id"))
+plan = staging_plan(spark, GOLD, plan)
 if plan["gold"]:
     spark.sql(f"CREATE SCHEMA IF NOT EXISTS {GOLD}")
 

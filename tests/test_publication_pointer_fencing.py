@@ -1,6 +1,7 @@
 """Run the actual activation predicates against generated local Spark views."""
 
 from datetime import datetime
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -16,11 +17,15 @@ def test_activation_rechecks_the_whole_active_set():
     previous, attempt, release = "a" * 32, "b" * 32, "c" * 32
     schema = ("kind string, id string, release_id string, sequence long, manifest_id string,"
               " payload string, poll_id string, generations string, published_at timestamp")
-    prior_evidence = ("poll-a", "prior-map", datetime(2026, 1, 1))
+    prior_map = dict.fromkeys(gold_publication.MART_NAMES, previous)
+    prior_evidence = ("poll-a", json.dumps(prior_map), datetime(2026, 1, 1))
     receipt = ("release", previous, previous, 1, None, None, *prior_evidence)
     pointer = ("active", "slot", previous, 1, previous, None)
     stray = ("active", "other", previous, 1, previous, None)
     started = ("attempt", attempt, None, None, previous, '{"status":"started"}')
+
+    manifest = ("manifest", previous, None, None, previous, '{"scenario":"baseline"}')
+    published = ("attempt", "d" * 32, None, None, previous, '{"status":"published","scenario":"baseline"}')
 
     def set_control(*rows):
         expanded = [(*row, *prior_evidence) if len(row) == 6 else row for row in rows]
@@ -36,16 +41,16 @@ def test_activation_rechecks_the_whole_active_set():
             f"fixture.{gold_publication.MANIFEST}", "fixture_control")
         return [[spark.sql(query).count()]]
 
-    def publish_gold(prior):
+    def publish_gold(prior, inherited=None):
         session = SimpleNamespace(sql=lambda sql: SimpleNamespace(collect=lambda: execute(sql)))
         gold_publication.atomic_merge(session, "fixture", {
             "gold_release_id": release, "gold_expected_head": prior,
             "gold_expected_sequence": int(prior is not None), "poll_id": "fixture",
-            "gold_generations": dict.fromkeys(gold_publication.MART_NAMES, release),
+            "gold_generations": {**dict.fromkeys(gold_publication.MART_NAMES, release), **(inherited or {})},
         })
 
-    def publish_synthetic():
-        DeltaPublication(execute).activate(attempt, previous, release, {}, {})
+    def publish_synthetic(prior=previous):
+        DeltaPublication(execute).activate(attempt, prior, release, {}, {})
 
     try:
         set_control()
@@ -53,16 +58,19 @@ def test_activation_rechecks_the_whole_active_set():
         set_control(stray)
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(None)
-        set_control(pointer, started, receipt)
+        set_control(pointer, started, manifest, published, receipt)
         publish_gold(previous)
+        publish_gold(previous, {"narrative_label_summary": previous})
+        with pytest.raises(RuntimeError, match="superseded"):
+            publish_gold(previous, {"narrative_label_summary": "f" * 32})
         publish_synthetic()
-        set_control(pointer, started, receipt, ("release", "other", release, 2, None, None))
+        set_control(pointer, started, manifest, published, receipt, ("release", "other", release, 2, None, None))
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(previous)
-        set_control(pointer, started, ("manifest", "other", None, None, release, "{}"))
+        set_control(pointer, started, manifest, published, ("manifest", "other", None, None, release, "{}"))
         with pytest.raises(RuntimeError, match="superseded"):
             publish_synthetic()
-        set_control(pointer, started, receipt, stray)
+        set_control(pointer, started, manifest, published, receipt, stray)
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(previous)
         with pytest.raises(RuntimeError, match="superseded"):
@@ -84,7 +92,26 @@ def test_activation_rechecks_the_whole_active_set():
             set_control(pointer, *history)
             with pytest.raises(RuntimeError, match="superseded"):
                 publish_gold(previous)
-        set_control((*pointer[:-1], "unexpected"), started)
+        # Recheck the synthetic predecessor after staging, including both
+        # identities on each manifest and the single published receipt.
+        for history in (
+            (published,), (manifest,), (manifest, published, published),
+            (manifest, published, ("manifest", "alias", None, None, previous, manifest[5])),
+            (manifest, (*published[:5], '{"status":"published","scenario":"label-change"}')),
+            (manifest, published, ("attempt", "e" * 32, None, None, release, published[5])),
+        ):
+            set_control(pointer, started, *history)
+            with pytest.raises(RuntimeError, match="superseded"):
+                publish_synthetic()
+        empty = (*pointer[:4], None, None)
+        first = (*started[:4], None, started[5])
+        set_control(empty, first)
+        publish_synthetic(None)
+        for orphan in (manifest, published):
+            set_control(empty, first, orphan)
+            with pytest.raises(RuntimeError, match="superseded"):
+                publish_synthetic(None)
+        set_control((*pointer[:-1], "unexpected"), started, manifest, published)
         with pytest.raises(RuntimeError, match="superseded"):
             publish_synthetic()
     finally:

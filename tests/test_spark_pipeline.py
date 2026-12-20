@@ -1566,3 +1566,51 @@ def test_null_executive_count_preserves_failed_gate_receipt(spark_session, monke
     assert read_head(runtime, TEST_GOLD) is None
     log = runtime.table("workspace.drugsafety360_ops.quality_check_log")
     assert log.where("check_name = 'gold_executive_matches_silver' AND passed = false AND observed IS NULL").count() == 1
+
+
+@pytest.mark.integration
+def test_gold_staging_preserves_published_generations_and_inherited_identity(spark_session, monkeypatch):
+    import gold_publication as gp
+    import refresh_state
+
+    runtime = _Runtime(spark_session)
+    older, active, fresh = ("1" * 32, "2" * 32, "3" * 32)
+    fields = ("kind string, id string, release_id string, sequence long, generations string,"
+              " poll_id string, published_at timestamp")
+    published = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
+    previous = dict.fromkeys(gp.MART_NAMES, active)
+    current = (active, 2, json.dumps(previous), "previous", published)
+    runtime.tables[f"{TEST_GOLD}.{gp.MANIFEST}"] = spark_session.createDataFrame([
+        ("release", older, older, 1, json.dumps(dict.fromkeys(gp.MART_NAMES, older)), "first", published),
+        ("active", "slot", *current), ("release", active, *current),
+    ], fields)
+    source = "narrative_labels"
+    mart, = gp.GOLD_MARTS[source]
+    plan = {"poll_id": "current", "versions": refresh_state.TRANSFORM_VERSIONS,
+            "snapshots": {key: key + "_snapshot" for key in gp.GOLD_MARTS},
+            "silver": [], "gold": [source], "gold_expected_head": active, "gold_expected_sequence": 2,
+            "gold_release_id": fresh, "gold_generations": {**previous, mart: fresh}}
+    selected = dict(plan)
+    monkeypatch.setattr(refresh_state, "latest_state", lambda *_: ("started", selected))
+
+    # A bad plan must fail before CREATE SCHEMA or any Silver read.
+    for changed in (
+        {"gold_release_id": older, "gold_generations": {**previous, mart: older}},
+        {"gold_expected_head": older, "gold_expected_sequence": 1},
+        {"gold_generations": {**plan["gold_generations"], "executive_metrics": older}},
+        {"gold": list(gp.GOLD_MARTS), "gold_release_id": active, "gold_generations": previous},
+        {"gold_expected_head": None, "gold_expected_sequence": 0},
+    ):
+        selected = {**plan, **changed}
+        with pytest.raises(RuntimeError, match="Gold (staging|generation|publication)"):
+            _execute_notebook("03_gold_analytics.py", runtime)
+        assert runtime.created_schemas == []
+
+    # Lost acknowledgement after activation can lead to a retry of a completed
+    # generation. Quality still owns the final check, no mart may be restaged.
+    selected = {**plan, "gold": list(gp.GOLD_MARTS), "gold_release_id": active,
+                "gold_generations": previous, "poll_id": "previous",
+                "gold_expected_head": older, "gold_expected_sequence": 1}
+    _execute_notebook("03_gold_analytics.py", runtime)
+    assert runtime.created_schemas == []
+    assert selected["gold"] == list(gp.GOLD_MARTS)
