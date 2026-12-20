@@ -2,6 +2,8 @@
 
 A documented, reproducible **Databricks Free Edition-oriented** Medallion lakehouse project using **real John Snow Labs Marketplace data** in Unity Catalog. This repository contains **code and deployment definitions, not redistributed provider data**.
 
+The [public openFDA pipeline](public_data/README.md) tracks weekly counts of indexed U.S. human drug labeling documents by effective date. It uses a separate public endpoint and does not require a Marketplace grant.
+
 ## Verified deployment
 
 The records below are dated historical evidence. The [December 14 repository audit](FULL_REPOSITORY_AUDIT.md) records the exact source revision and fresh local checks; current workspace state remains unverified because authorized workspace access was unavailable.
