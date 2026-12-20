@@ -1,0 +1,276 @@
+{
+  "datasets": [
+    {
+      "name": "index_coverage",
+      "displayName": "openFDA index coverage by product type",
+      "queryLines": [
+        "SELECT CASE product_type WHEN 'HUMAN PRESCRIPTION DRUG' THEN 'Prescription' ELSE 'Over the counter' END AS label_type,\n",
+        "       CAST(MIN(effective_date) AS STRING) AS first_covered_date,\n",
+        "       CAST(MAX(effective_date) AS STRING) AS last_covered_date,\n",
+        "       CAST(MAX(source_last_updated) AS STRING) AS latest_retained_index_date,\n",
+        "       SUM(indexed_label_records) AS indexed_label_records\n",
+        "FROM `workspace`.`drugsafety360_public_history`.`observations`\n",
+        "GROUP BY product_type\n",
+        "ORDER BY product_type"
+      ]
+    },
+    {
+      "name": "monthly_label_counts",
+      "displayName": "Indexed labels per effective month and product type",
+      "queryLines": [
+        "SELECT CAST(DATE_TRUNC('MONTH', effective_date) AS DATE) AS month_start,\n",
+        "       CAST(CAST(DATE_TRUNC('MONTH', effective_date) AS DATE) AS STRING) AS month_label,\n",
+        "       CASE product_type WHEN 'HUMAN PRESCRIPTION DRUG' THEN 'Prescription' ELSE 'Over the counter' END AS label_type,\n",
+        "       SUM(indexed_label_records) AS indexed_label_records,\n",
+        "       COUNT_IF(indexed_label_records > 0) AS effective_days\n",
+        "FROM `workspace`.`drugsafety360_public_history`.`observations`\n",
+        "GROUP BY CAST(DATE_TRUNC('MONTH', effective_date) AS DATE), product_type\n",
+        "ORDER BY month_start DESC, label_type"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "fda_label_history",
+      "displayName": "FDA Human Drug Labeling History",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## FDA human drug labeling history\n",
+                "Counts describe documents in the openFDA index with Structured Product Labeling effective dates from 2010 through the last completed Monday–Sunday week in UTC. Earlier years can be sparse because the current index does not contain all superseded labeling. Zero means no matching documents in the FDA index for that period. The newest month can be partial.\n\n",
+                "The coverage table shows the latest FDA index date retained for each product type. These figures describe labeling documents only. They cannot establish adverse event incidence, causality or treatment recommendations. [FDA drug labeling documentation](https://open.fda.gov/apis/drug/label/) · [openFDA terms](https://open.fda.gov/terms/)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "coverage",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "index_coverage",
+                  "fields": [
+                    {
+                      "name": "label_type",
+                      "expression": "`label_type`"
+                    },
+                    {
+                      "name": "first_covered_date",
+                      "expression": "`first_covered_date`"
+                    },
+                    {
+                      "name": "last_covered_date",
+                      "expression": "`last_covered_date`"
+                    },
+                    {
+                      "name": "latest_retained_index_date",
+                      "expression": "`latest_retained_index_date`"
+                    },
+                    {
+                      "name": "indexed_label_records",
+                      "expression": "`indexed_label_records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "label_type",
+                    "displayName": "Human drug product type",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "first_covered_date",
+                    "displayName": "Coverage starts",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "last_covered_date",
+                    "displayName": "Coverage ends",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "latest_retained_index_date",
+                    "displayName": "Latest retained FDA index date",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "indexed_label_records",
+                    "displayName": "Indexed label documents",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Effective dates and FDA index freshness"
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "monthly_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "monthly_label_counts",
+                  "fields": [
+                    {
+                      "name": "month_start",
+                      "expression": "`month_start`"
+                    },
+                    {
+                      "name": "max(indexed_label_records)",
+                      "expression": "MAX(`indexed_label_records`)"
+                    },
+                    {
+                      "name": "label_type",
+                      "expression": "`label_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month_start",
+                  "displayName": "Effective month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "max(indexed_label_records)",
+                  "displayName": "Indexed documents",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "label_type",
+                  "displayName": "Product type",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Indexed label documents by effective month"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "monthly_detail",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "monthly_label_counts",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "label_type",
+                      "expression": "`label_type`"
+                    },
+                    {
+                      "name": "indexed_label_records",
+                      "expression": "`indexed_label_records`"
+                    },
+                    {
+                      "name": "effective_days",
+                      "expression": "`effective_days`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "month_label",
+                    "displayName": "Month starts",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "label_type",
+                    "displayName": "Human drug product type",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "indexed_label_records",
+                    "displayName": "Indexed label documents",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "effective_days",
+                    "displayName": "Effective dates with matches",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly counts and effective-date coverage"
+              },
+              "invisibleColumns": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 5
+          }
+        }
+      ]
+    }
+  ]
+}
