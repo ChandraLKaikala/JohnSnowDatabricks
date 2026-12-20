@@ -39,6 +39,21 @@ The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnS
 4. Use a manual `plan` and review the bound target before selecting `deploy`.
    Pushes never deploy this project.
 
+## Public source refresh
+
+**Refresh public source data** runs Mondays at 12:47 UTC. To run it on demand, select the
+workflow in GitHub Actions and dispatch it from `main`. It uses the existing
+`databricks-free` environment and honors the repository variable
+`DATABRICKS_DEPLOY_LOCKED`. Set that variable to `true` to pause new writes.
+
+The workflow fetches and validates the public data on the GitHub runner using
+temporary storage. Before publication, it requires a successful
+`validate` job on the latest push validation attempt for the exact
+current `main` commit. If validation is pending or `main` advances, dispatch
+the workflow from the current `main` after validation passes. The final step
+uses the environment credentials to publish the validated batch to its dedicated
+Databricks volume. The run result records whether publication succeeded.
+
 ## Free Edition and release checks
 
 The saved-plan guard and live read-back compare each protected job task's

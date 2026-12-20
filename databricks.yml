@@ -13,6 +13,8 @@ variables:
 # The Git folder already provides the dashboard drafts.
 sync:
   exclude:
+    # Public sources run in GitHub Actions. The Git folder owns the dashboard draft.
+    - public_data/**
     - dashboards/*.lvdash.json
     - dashboards/jsl_source_explorer.json
     - synthetic/**

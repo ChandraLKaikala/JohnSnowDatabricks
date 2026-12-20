@@ -1,0 +1,300 @@
+{
+  "datasets": [
+    {
+      "name": "label_window",
+      "displayName": "openFDA query window and index dates",
+      "queryLines": [
+        "SELECT CAST(MIN(coverage_start) AS STRING) AS window_start,\n",
+        "       CAST(MAX(coverage_end) AS STRING) AS window_end,\n",
+        "       CAST(MAX(source_last_updated) AS STRING) AS index_updated_on,\n",
+        "       CAST(MAX(observed_at) AS STRING) AS fetched_at,\n",
+        "       COUNT(week_start) AS weeks_with_matches,\n",
+        "       SUM(indexed_label_records) AS indexed_label_records\n",
+        "FROM `workspace`.`drugsafety360_public`.`gold`"
+      ]
+    },
+    {
+      "name": "effective_weeks",
+      "displayName": "openFDA human drug label records by effective week",
+      "queryLines": [
+        "SELECT CAST(week_start AS STRING) AS effective_week_start,\n",
+        "       CAST(week_end AS STRING) AS effective_week_end,\n",
+        "       indexed_label_records, effective_days\n",
+        "FROM `workspace`.`drugsafety360_public`.`gold`\n",
+        "ORDER BY week_start"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "fda_labels",
+      "displayName": "FDA Human Drug Labeling",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "scope",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## FDA human drug labeling\n",
+                "The openFDA index covers human prescription and over-the-counter drug labeling records. This view groups indexed documents by their label effective date across 12 completed Monday–Sunday weeks in UTC. Weeks without matching records are omitted. FDA index updates can revise counts for earlier weeks.\n\n",
+                "These figures describe labeling documents only. They cannot establish adverse event incidence, causality or treatment recommendations. [FDA drug labeling documentation](https://open.fda.gov/apis/drug/label/) · [openFDA terms](https://open.fda.gov/terms/)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "freshness",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "label_window",
+                  "fields": [
+                    {
+                      "name": "window_start",
+                      "expression": "`window_start`"
+                    },
+                    {
+                      "name": "window_end",
+                      "expression": "`window_end`"
+                    },
+                    {
+                      "name": "index_updated_on",
+                      "expression": "`index_updated_on`"
+                    },
+                    {
+                      "name": "fetched_at",
+                      "expression": "`fetched_at`"
+                    },
+                    {
+                      "name": "weeks_with_matches",
+                      "expression": "`weeks_with_matches`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "window_start",
+                    "displayName": "Window starts",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "window_end",
+                    "displayName": "Window ends",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "index_updated_on",
+                    "displayName": "FDA index updated",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "fetched_at",
+                    "displayName": "Fetched at",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "weeks_with_matches",
+                    "displayName": "Weeks with matches",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Requested window and source freshness"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "label_count",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "label_window",
+                  "fields": [
+                    {
+                      "name": "sum(indexed_label_records)",
+                      "expression": "SUM(`indexed_label_records`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(indexed_label_records)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Indexed label documents"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 3,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "weekly_chart",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "effective_weeks",
+                  "fields": [
+                    {
+                      "name": "effective_week_start",
+                      "expression": "`effective_week_start`"
+                    },
+                    {
+                      "name": "sum(indexed_label_records)",
+                      "expression": "SUM(`indexed_label_records`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "effective_week_start",
+                  "displayName": "Effective week starting",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(indexed_label_records)",
+                  "displayName": "Indexed documents",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Indexed label documents by effective week"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 5,
+            "width": 9,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "weekly_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "effective_weeks",
+                  "fields": [
+                    {
+                      "name": "effective_week_start",
+                      "expression": "`effective_week_start`"
+                    },
+                    {
+                      "name": "effective_week_end",
+                      "expression": "`effective_week_end`"
+                    },
+                    {
+                      "name": "indexed_label_records",
+                      "expression": "`indexed_label_records`"
+                    },
+                    {
+                      "name": "effective_days",
+                      "expression": "`effective_days`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "effective_week_start",
+                    "displayName": "Week starts",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "effective_week_end",
+                    "displayName": "Week ends",
+                    "type": "string"
+                  },
+                  {
+                    "fieldName": "indexed_label_records",
+                    "displayName": "Indexed label documents",
+                    "type": "integer"
+                  },
+                  {
+                    "fieldName": "effective_days",
+                    "displayName": "Effective dates with matches",
+                    "type": "integer"
+                  }
+                ]
+              },
+              "invisibleColumns": [],
+              "frame": {
+                "showTitle": true,
+                "title": "Weekly counts and date coverage"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 12,
+            "height": 5
+          }
+        }
+      ]
+    }
+  ]
+}

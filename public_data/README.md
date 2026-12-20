@@ -1,0 +1,25 @@
+# Public FDA drug label observations
+
+DrugSafety360 uses the U.S. Food and Drug Administration’s openFDA Drug Labeling API to track indexed human prescription and over-the-counter drug label documents by their Structured Product Labeling effective date. The public query requires no API key or Marketplace grant. [FDA endpoint documentation](https://open.fda.gov/apis/drug/label/) · [API terms](https://open.fda.gov/terms/) · [Data license](https://open.fda.gov/license/)
+
+The refresh queries the 12 most recent completed Monday–Sunday weeks in UTC. One request retrieves FDA’s counts by effective date. A second request samples up to five of the most recent matching documents, checks that the FDA index update date agrees across requests, and reconciles the FDA result total with the sum of the daily counts. The sample retains the effective date, document ID, set ID, version, and two section-presence flags. The stored rows exclude label text, brand names, and patient data. A refresh that cannot validate the two responses fails.
+
+Gold sums the FDA’s daily counts by effective week. `indexed_label_records` counts documents found in the FDA index at refresh time. `effective_days` counts dates with at least one matching indexed document. Weeks without matching dates have no row. The requested window (`coverage_start`, `coverage_end`), FDA’s index update date (`source_last_updated`), and the pipeline observation time (`observed_at`) describe different aspects of freshness. Counts may change when the FDA updates its index. Dates in the current partial week and future effective dates fall outside the requested window. The five metadata examples are kept in Silver, and the weekly counts use the FDA’s aggregate response.
+
+These counts describe labeling documents. The source cannot establish adverse event rates, causality, product utilization, or treatment recommendations. openFDA advises against using the API to make medical care decisions. [FDA usage guidance](https://open.fda.gov/apis/drug/label/)
+
+The [refresh workflow](../.github/workflows/public-source-ingestion.yml) runs the [public refresh script](refresh.py). The December 20, 2026 public API check covered September 21 through December 13, 2026. The FDA reported an index update date of December 18 and 10,955 matching documents across 84 date buckets. The response included five metadata examples. This check was a manual API and local transformation check.
+
+## Refresh and recovery
+
+The [public refresh](../.github/workflows/public-source-ingestion.yml) runs Mondays at 12:47 UTC and supports a manual dispatch on a validated main commit. GitHub fetches an allowlisted public endpoint without Databricks credentials. The protected publish step binds the validated records as SQL parameters on the existing Free Edition serverless warehouse. This avoids reliance on outbound internet access from Databricks. Refreshes depend on upstream availability, Actions scheduling and compute quotas.
+
+A successful refresh adds one content-identified window to the managed Delta table `workspace.drugsafety360_public.snapshots` if the content differs from the current window. The three views in that schema expose only the latest accepted window. Bronze expands the records, Silver applies types and Gold supplies the [dashboard draft](fda_labels.lvdash.json). Open it in the synchronized Databricks Git folder and select the existing serverless warehouse. The draft stays private to existing authorized viewers.
+
+The refresh checks all three projections before inserting and reads back the payload digest and row counts afterward. An unchanged replay keeps the previous observation time and originating commit. On a failed readback, inspect the warehouse statement and latest snapshot before retrying the workflow. The job serializes publishers. Do not run concurrent independent writers. The deployment lock also prevents new scheduled refreshes. To recover an older definition or window, review the retained snapshot and restore the selected contract through a tested PR. No automatic purge or migration of existing objects runs here.
+
+```sql
+SELECT observed_at, source_name, snapshot_id, source_revision
+FROM workspace.drugsafety360_public.snapshots
+ORDER BY observed_at DESC LIMIT 5
+```
