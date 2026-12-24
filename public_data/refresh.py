@@ -1,6 +1,7 @@
 """Stage one public observation window, then publish via the existing SQL warehouse."""
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -22,6 +23,7 @@ WAREHOUSE = "0b79d2324706010c"
 SQL_POLL_BUDGET_SECONDS = 120
 SQL_REQUEST_TIMEOUT_SECONDS = 40
 SQL_POLL_INTERVAL_SECONDS = 3
+SQL_ROW_LIMIT = 20
 MAX_ROWS = 89
 MAX_SIZE = 900_000
 # Staging stores the original objects, not the nested escaped SQL payload.
@@ -67,7 +69,14 @@ def parse_json(data):
     def reject_constant(_):
         raise ValueError("JSON contains a non-finite constant")
 
-    return json.loads(data, object_pairs_hook=unique_object, parse_constant=reject_constant)
+    def finite_float(value):
+        parsed = float(value)
+        if not math.isfinite(parsed):
+            reject_constant(value)
+        return parsed
+
+    return json.loads(data, object_pairs_hook=unique_object, parse_constant=reject_constant,
+                      parse_float=finite_float)
 
 
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
@@ -100,7 +109,7 @@ def pack(rows):
     return payload
 
 
-def statement(sql, params=None):
+def statement(sql, params=None, *, require_rows=True):
     if os.environ.get("DATABRICKS_HOST", "").rstrip("/") != WORKSPACE or not os.getenv("DATABRICKS_TOKEN"):
         raise ValueError("Expected the bound workspace and its protected credentials")
 
@@ -112,8 +121,9 @@ def statement(sql, params=None):
 
     result = api("", {"warehouse_id": WAREHOUSE, "statement": sql,
                       "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
-                      "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": 20})
-    sid = result.get("statement_id")
+                      "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": SQL_ROW_LIMIT,
+                      "format": "JSON_ARRAY", "disposition": "INLINE"})
+    sid = result.get("statement_id") if isinstance(result, dict) else None
     if not isinstance(sid, str) or not STATEMENT_ID.fullmatch(sid):
         raise ValueError("Unexpected statement ID")
     terminal = False
@@ -149,19 +159,32 @@ def statement(sql, params=None):
             except (OSError, ValueError):
                 print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
-    manifest = result.get("manifest", {})
-    chunk = result.get("result", {})
+    if state != "SUCCEEDED":
+        raise RuntimeError("Warehouse execution failed. Inspect the statement in query history.")
+    manifest = result.get("manifest")
+    chunk = result.get("result")
+    # Reads must have a complete manifest even when the inline result is empty.
+    if manifest is None and chunk is None and not require_rows:
+        # The explicitly write-only call still requires a terminal acknowledgement;
+        # its caller reconciles durable state in a separate, mandatory read.
+        return []
     if not isinstance(manifest, dict) or not isinstance(chunk, dict):
         raise RuntimeError("Warehouse result is incomplete.")
     rows = chunk.get("data_array", [])
-    if (state != "SUCCEEDED" or manifest.get("truncated")
+    count = manifest.get("total_row_count")
+    chunks = manifest.get("total_chunk_count")
+    if (manifest.get("truncated") is not False
+            or manifest.get("format", "JSON_ARRAY") != "JSON_ARRAY"
+            or type(count) is not int or not 0 <= count <= SQL_ROW_LIMIT
+            or type(chunks) is not int or chunks not in ((0, 1) if count == 0 else (1,))
+            or not isinstance(rows, list) or len(rows) != count
+            or any(not isinstance(row, list) for row in rows)
+            or chunk.get("external_links") not in (None, [])
             or chunk.get("next_chunk_index") is not None
             or chunk.get("next_chunk_internal_link") is not None
-            or manifest.get("total_chunk_count", 0) not in (0, 1)
-            or not isinstance(rows, list)
-            or any(not isinstance(row, list) for row in rows)
-            or manifest.get("total_row_count", len(rows)) != len(rows)):
-        raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
+            or any(key in chunk and (type(chunk[key]) is not int or chunk[key] != expected)
+                   for key, expected in (("row_offset", 0), ("chunk_index", 0), ("row_count", count)))):
+        raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     return rows
 
 
@@ -189,7 +212,7 @@ def verify(result, count):
 
 def install():
     # Existing unrelated objects must never be replaced, even on a retry.
-    statement(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA} COMMENT '{MARKER}'")
+    statement(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA} COMMENT '{MARKER}'", require_rows=False)
     owner = statement("SELECT comment FROM workspace.information_schema.schemata WHERE schema_name = :schema",
                       {"schema": SCHEMA.split(".")[1]})
     if owner != [[MARKER]]:
@@ -215,10 +238,10 @@ def install():
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
             source_name STRING NOT NULL, source_url STRING NOT NULL, source_revision STRING NOT NULL
-        ) USING DELTA COMMENT '{MARKER}'""")
+        ) USING DELTA COMMENT '{MARKER}'""", require_rows=False)
     for key, query in objects.items():
         if key not in existing:
-            statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
+            statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}", require_rows=False)
 
 
 def parameters(rows, observed, revision):
@@ -245,7 +268,7 @@ def publish(rows, observed, revision):
           SELECT 1 FROM (SELECT snapshot_id, observed_at FROM {SCHEMA}.snapshots
                          ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)
           WHERE snapshot_id = :id OR observed_at >= CAST(:observed AS TIMESTAMP)
-        )""", params)
+        )""", params, require_rows=False)
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
     receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at

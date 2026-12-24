@@ -112,7 +112,7 @@ def publish(path, revision, expected_digest):
     sql = refresh.statement
     schema = refresh.SCHEMA + "_history"
     catalog, namespace = map(identifier, schema.split("."))
-    sql(f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT '{MARKER}'")
+    sql(f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT '{MARKER}'", require_rows=False)
     owner = sql(
         f"SELECT comment FROM {catalog}.information_schema.schemata WHERE schema_name = :name",
         {"name": namespace},
@@ -122,7 +122,7 @@ def publish(path, revision, expected_digest):
 
     table = f"{schema}.{TABLE}"
     volume = f"{schema}.{VOLUME}"
-    sql(f"CREATE VOLUME IF NOT EXISTS {volume} COMMENT '{MARKER}'")
+    sql(f"CREATE VOLUME IF NOT EXISTS {volume} COMMENT '{MARKER}'", require_rows=False)
     volume_info = sql(
         f"SELECT comment, volume_type FROM {catalog}.information_schema.volumes "
         "WHERE volume_schema = :schema AND volume_name = :name",
@@ -156,9 +156,9 @@ LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
         sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
-FROM {staging} WHERE FALSE""")
+FROM {staging} WHERE FALSE""", require_rows=False)
     sql(merge_sql(table, staging, columns, primary_key),
-        {"digest": expected_digest, "revision": revision})
+        {"digest": expected_digest, "revision": revision}, require_rows=False)
     changed = differences(comparable)
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
 count_if(dst.{primary_key} IS NULL OR ({changed}))

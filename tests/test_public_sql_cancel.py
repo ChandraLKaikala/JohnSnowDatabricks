@@ -23,12 +23,15 @@ class PublicSqlCancelTests(unittest.TestCase):
                 def reply(req, limit, *, timeout):
                     if phase == "LOST" and req.get_method() == "GET":
                         raise OSError("poll interrupted")
-                    return {"statement_id": ID, "status": {
-                        "state": "RUNNING" if phase == "LOST" else phase,
-                    }}
+                    return {
+                        "statement_id": ID, "status": {"state": "RUNNING" if phase == "LOST" else phase},
+                        "manifest": {"truncated": False, "format": "JSON_ARRAY",
+                                     "total_chunk_count": 0, "total_row_count": 0},
+                        "result": {},
+                    }
                 with patch.object(refresh, "request_json", side_effect=reply):
                     if phase == "SUCCEEDED":
-                        self.assertEqual(refresh.statement("SELECT 1"), [])
+                        self.assertEqual(refresh.statement("SELECT 1 WHERE FALSE"), [])
                     else:
                         with self.assertRaises(OSError if phase == "LOST" else RuntimeError):
                             refresh.statement("SELECT 1")
@@ -118,3 +121,43 @@ class PublicSqlCancelTests(unittest.TestCase):
         }), patch.object(refresh, "request_json", return_value=reply):
             with self.assertRaisesRegex(ValueError, "statement ID"):
                 refresh.statement("SELECT 1")
+
+
+    def test_success_with_missing_result_metadata_does_not_certify_query(self):
+        response = {"statement_id": ID, "status": {"state": "SUCCEEDED"}}
+        with patch.dict(os.environ, {
+            "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+        }), patch.object(refresh, "request_json", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                refresh.statement("SELECT 1")
+            self.assertEqual(refresh.statement("INSERT INTO fixture SELECT 1", require_rows=False), [])
+
+    def test_rejects_result_shape_format_and_external_representations(self):
+        for changed_manifest, changed_chunk in (
+            ({"format": "CSV"}, {}),
+            ({"truncated": 0}, {}),
+            ({"total_row_count": True}, {}),
+            ({"total_row_count": 21}, {"data_array": [["x"] for _ in range(21)], "row_count": 21}),
+            ({"total_chunk_count": True}, {}),
+            ({}, {"external_links": [{"external_link": "https://fixture.invalid"}]}),
+            ({}, {"row_count": 0}),
+            ({}, {"row_offset": 1}),
+            ({}, {"chunk_index": 1}),
+
+        ):
+            with self.subTest(manifest=changed_manifest, result=changed_chunk), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value={
+                "statement_id": ID, "status": {"state": "SUCCEEDED"},
+                "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1, **changed_manifest},
+                "result": {"data_array": [["1"]], **changed_chunk},
+            }):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    refresh.statement("SELECT 1")
+
+    def test_nonfinite_openfda_json_overflow_is_rejected(self):
+        for quantum in (b"1e999", b"-1e999", b"NaN", b"Infinity"):
+            with self.subTest(value=quantum):
+                with self.assertRaisesRegex(ValueError, "non-finite"):
+                    refresh.parse_json(b'{"data":[{"metric":' + quantum + b'}]}')
+        self.assertEqual(refresh.parse_json(b'{"x": 1e308}')["x"], 1e308)
