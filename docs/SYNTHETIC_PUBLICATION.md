@@ -444,3 +444,15 @@ PR132 merge, this work continues on `audit/2026-12-14-drugsafety-native-evidence
 read the new files and repeated all 42 new cases successfully. Prepare the
 future approved native manifest from its selected exact published commit,
 not by substituting a different commit label into the local manifest.
+
+The local SQLite publisher requires an open staged observation before preparing
+generations. It checks that the observation transitions exactly once in the
+same transaction that changes reader visibility. Stored Silver and Gold JSON
+must have unique properties and finite numeric values. An optional HTML
+report cannot alias the SQLite database, and successful rendering replaces
+the previous report atomically.
+
+The native generated-data inventory validates candidate IDs and row limits
+even without an age qualifier. Noncanonical stale receipt or previous-release
+identities stop cleanup before any receipt update. These checks use generated
+data and do not change Marketplace access.

@@ -1,10 +1,9 @@
 """Inspect synthetic pointer recovery evidence without changing the workspace."""
 
 from collections import Counter
-import re
 
 from synthetic.dashboard_pin import RELEASE_ID, validate_release_id
-from synthetic.delta_publication import DeltaPublication, SCHEMA_NAME, literal, manifest_payload, strict_object
+from synthetic.delta_publication import DeltaPublication, SCHEMA_NAME, literal, verified_manifest_receipt
 from synthetic.publication import fixture
 
 EVIDENCE_BUDGET = {"active": 3, "open_attempt": 1, "manifest": 2, "receipt": 2}
@@ -21,21 +20,21 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     state_table = reader.state_table
     release = literal(release_id)
     statement = f"""
-        SELECT 'active' AS category, id, manifest_id, payload
-          FROM (SELECT id, manifest_id, payload FROM {state_table}
+        SELECT 'active' AS category, id, manifest_id, payload, CAST(recorded_at AS STRING) AS observed_at
+          FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table}
                 WHERE kind='active' LIMIT 3)
         UNION ALL
-        SELECT 'open_attempt', id, NULL, NULL
+        SELECT 'open_attempt', id, NULL, NULL, NULL
           FROM (SELECT id FROM {state_table} WHERE kind='attempt'
                   AND coalesce(get_json_object(payload, '$.status'), 'invalid')
                       NOT IN ('published', 'failed', 'abandoned', 'repaired', 'unchanged') LIMIT 1)
         UNION ALL
-        SELECT 'manifest', id, manifest_id, payload
-          FROM (SELECT id, manifest_id, payload FROM {state_table} WHERE kind='manifest'
+        SELECT 'manifest', id, manifest_id, payload, CAST(recorded_at AS STRING)
+          FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table} WHERE kind='manifest'
                 AND (id={release} OR manifest_id={release}) LIMIT 2)
         UNION ALL
-        SELECT 'receipt', id, manifest_id, payload
-          FROM (SELECT id, manifest_id, payload FROM {state_table}
+        SELECT 'receipt', id, manifest_id, payload, CAST(recorded_at AS STRING)
+          FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table}
                 WHERE kind='attempt' AND manifest_id={release}
                   AND get_json_object(payload, '$.status')='published' LIMIT 2)
     """
@@ -43,7 +42,7 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     def observed_state():
         grouped = {key: [] for key in EVIDENCE_BUDGET}
         for row in run_sql(statement):
-            if len(row) != 4 or any(value is not None and type(value) is not str for value in row):
+            if len(row) != 5 or any(value is not None and type(value) is not str for value in row):
                 raise RuntimeError("Malformed synthetic pointer assessment evidence.")
             category, *fields = row
             if category not in grouped or len(grouped[category]) >= EVIDENCE_BUDGET[category]:
@@ -57,7 +56,7 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
         pointer_state = "missing"
     elif len(slots) > 1:
         pointer_state = "duplicate_or_conflicting"
-    elif slots[0][0] != "slot" or slots[0][2] is not None or (
+    elif slots[0][0] != "slot" or slots[0][2] is not None or not slots[0][3] or (
         slots[0][1] is not None and (
             not isinstance(slots[0][1], str) or not RELEASE_ID.fullmatch(slots[0][1])
         )
@@ -74,18 +73,12 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
         raise RuntimeError("Open or unreadable synthetic attempts block recovery assessment.")
     if len(grouped["manifest"]) != 1 or len(grouped["receipt"]) != 1:
         raise RuntimeError("Recovery target must have one manifest and one successful receipt.")
-    manifest_key, manifest_identity, manifest_json = grouped["manifest"][0]
-    receipt_key, receipt_identity, receipt_json = grouped["receipt"][0]
+    manifest_key, manifest_identity, manifest_json, manifest_at = grouped["manifest"][0]
+    receipt_key, receipt_identity, receipt_json, receipt_at = grouped["receipt"][0]
     if (manifest_key != release_id or manifest_identity != release_id or receipt_identity != release_id
-            or not isinstance(receipt_key, str) or not RELEASE_ID.fullmatch(receipt_key)):
+            or not manifest_at or not receipt_at or manifest_at != receipt_at):
         raise RuntimeError("Recovery target manifest or receipt identity is invalid.")
-    target = manifest_payload(manifest_json)
-    try:
-        receipt = strict_object(receipt_json)
-    except (TypeError, ValueError) as error:
-        raise RuntimeError("Recovery target receipt is invalid.") from error
-    if receipt.get("status") != "published" or receipt.get("scenario") != target.get("scenario"):
-        raise RuntimeError("Recovery target receipt does not match the manifest scenario.")
+    target = verified_manifest_receipt(manifest_json, receipt_key, receipt_json, "Recovery target")
     expected = fixture(target.get("scenario"))
     marts_verified = 0
     for source, records in expected.items():

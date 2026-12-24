@@ -292,7 +292,8 @@ def test_missing_generation_repair_checks_expected_identity_before_merge(monkeyp
 
 
 def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypatch):
-    pending = [["first", "old", '{"status":"started"}'], ["racing", "old", '{"status":"started"}']]
+    first, racing, old = "1" * 32, "2" * 32, "a" * 32
+    pending = [[first, old, '{"status":"started"}'], [racing, old, '{"status":"started"}']]
     statements = []
 
     def read(sql):
@@ -305,15 +306,15 @@ def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypa
 
     def finish(attempt, status, prior_id, report):
         calls.append((attempt, status, prior_id, report["active_id_at_reconciliation"]))
-        return int(attempt == "first")
+        return int(attempt == first)
 
     monkeypatch.setattr(publisher, "finish_attempt", finish)
-    assert publisher.abandon_stale_attempts(age_minutes=50, limit=2) == ["first"]
+    assert publisher.abandon_stale_attempts(age_minutes=50, limit=2) == [first]
     [sql] = statements
     assert "timestampadd(MINUTE, -50, current_timestamp())" in sql and "LIMIT 2" in sql
     assert calls == [
-        ("first", "abandoned", "old", "last-good"),
-        ("racing", "abandoned", "old", "last-good"),
+        (first, "abandoned", old, "last-good"),
+        (racing, "abandoned", old, "last-good"),
     ]
     with pytest.raises(ValueError, match="receipt age"):
         publisher.abandon_stale_attempts(age_minutes=1)

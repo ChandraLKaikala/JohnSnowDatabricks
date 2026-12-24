@@ -8,8 +8,11 @@ from decimal import Decimal
 import hashlib
 from html import escape
 import json
+import math
+import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import uuid
 
 
@@ -345,17 +348,28 @@ def generation(db, generation_id):
     return db.execute("SELECT * FROM generations WHERE id=?", (generation_id,)).fetchone()
 
 
-def generation_map(manifest):
+def _retained_json(payload):
     def unique_keys(pairs):
         result = {}
         for key, value in pairs:
             if key in result:
-                raise ValueError("Duplicate generation key")
+                raise ValueError("Duplicate retained JSON key")
             result[key] = value
         return result
 
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Nonfinite retained JSON number")
+        return number
+
+    return json.loads(payload, object_pairs_hook=unique_keys,
+                      parse_constant=finite_float, parse_float=finite_float)
+
+
+def generation_map(manifest):
     try:
-        mapping = json.loads(manifest["generations"], object_pairs_hook=unique_keys)
+        mapping = _retained_json(manifest["generations"])
     except (ValueError, TypeError, KeyError, IndexError) as error:
         raise RuntimeError("Invalid synthetic generation map") from error
     if (not isinstance(mapping, dict) or set(mapping) != set(MARTS)
@@ -375,16 +389,17 @@ def published_gold(db, manifest=None):
         candidate = generation(db, version)
         if candidate is None or candidate["source"] != source:
             raise RuntimeError("Missing or mismatched synthetic generation")
-        gold = json.loads(candidate["gold_rows"])
-        if set(gold) != set(MARTS[source]) or gold != build_marts(source, json.loads(candidate["silver_rows"])):
+        gold = _retained_json(candidate["gold_rows"])
+        silver = _retained_json(candidate["silver_rows"])
+        if type(gold) is not dict or set(gold) != set(MARTS[source]) or gold != build_marts(source, silver):
             raise RuntimeError("Synthetic published Gold content is inconsistent")
         published.update(gold)
     return published
 
 
 def validate(source, expected_input, candidate):
-    silver = json.loads(candidate["silver_rows"])
-    gold = json.loads(candidate["gold_rows"])
+    silver = _retained_json(candidate["silver_rows"])
+    gold = _retained_json(candidate["gold_rows"])
     current, quarantine = silver["current"], silver.get("quarantine", [])
     if silver != normalize(source, expected_input) or len(current) + len(quarantine) != len(expected_input):
         raise ValueError(f"Silver reconciliation failed for {source}")
@@ -462,13 +477,21 @@ def publish(db, sources, versions=VERSIONS):
         return publish_staged(db, sources, versions, poll_id, drift)
     except Exception as exc:
         with db:
-            db.execute("UPDATE observations SET status='failed',detail=? WHERE id=?",
+            db.execute("UPDATE observations SET status='failed',detail=? WHERE id=? AND status='staged'",
                        (encode({"failure": str(exc), "schema_drift": drift}), poll_id))
         raise
 
 
+def _finish_observation(db, poll_id, status):
+    updated = db.execute("UPDATE observations SET status=? WHERE id=? AND status='staged'", (status, poll_id))
+    if updated.rowcount != 1:
+        raise RuntimeError("Synthetic publication observation is no longer open")
+
+
 def publish_staged(db, sources, versions, poll_id, drift):
     validate_source_inputs(sources, versions)
+    if db.execute("SELECT 1 FROM observations WHERE id=? AND status='staged'", (poll_id,)).fetchone() is None:
+        raise RuntimeError("Synthetic publication requires an open observation")
     baseline = active_manifest(db)
     if baseline is not None:
         # Changed-source publication must not silently supersede corrupt Gold
@@ -504,7 +527,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
             db.execute("BEGIN IMMEDIATE")
             if active_manifest(db)["id"] != baseline["id"]:
                 raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
-            db.execute("UPDATE observations SET status='unchanged' WHERE id=?", (poll_id,))
+            _finish_observation(db, poll_id, "unchanged")
         return {"manifest": baseline["id"], "recomputed": [], "published": False}
     before = {source: json.loads(generation(db, version)["silver_rows"])["current"]
               for source, version in active_ids.items()}
@@ -531,7 +554,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
                    (new_manifest, encode(next_ids), encode(checks), encode(changes)))
         db.execute("INSERT INTO active VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET manifest_id=excluded.manifest_id",
                    (new_manifest,))
-        db.execute("UPDATE observations SET status='published' WHERE id=?", (poll_id,))
+        _finish_observation(db, poll_id, "published")
     return {"manifest": new_manifest, "recomputed": [s for s in next_ids if next_ids[s] != active_ids.get(s)],
             "published": True}
 
@@ -626,6 +649,31 @@ def render_adr_filters(all_details, selected_details, filters):
     )
 
 
+def _report_conflicts(database, dashboard):
+    # Paths may spell one file differently or resolve through a symlink.
+    if database.resolve() == dashboard.resolve():
+        return True
+    try:
+        return database.samefile(dashboard)
+    except FileNotFoundError:
+        return False
+
+
+def _write_dashboard(database, dashboard, report):
+    if _report_conflicts(database, dashboard):
+        raise ValueError("The dashboard must not point to the synthetic database")
+    fd, filename = tempfile.mkstemp(prefix=f".{dashboard.name}.", dir=dashboard.parent)
+    temporary = Path(filename)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(report)
+        if _report_conflicts(database, dashboard):
+            raise ValueError("The dashboard now points to the synthetic database")
+        os.replace(temporary, dashboard)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
@@ -636,11 +684,13 @@ def main():
     args = parser.parse_args()
     if (args.product or args.substance) and not args.dashboard:
         parser.error("ADR detail filters require --dashboard")
+    if args.dashboard and _report_conflicts(args.database, args.dashboard):
+        parser.error("The dashboard must not point to the synthetic database")
     with closing(connect(args.database)) as db:
         print(json.dumps(publish(db, fixture(args.scenario))))
         if args.dashboard:
-            args.dashboard.write_text(render_dashboard(db, product=args.product, substance=args.substance),
-                                      encoding="utf-8")
+            _write_dashboard(args.database, args.dashboard,
+                             render_dashboard(db, product=args.product, substance=args.substance))
 
 
 if __name__ == "__main__":
