@@ -250,6 +250,10 @@ def parameters(rows, observed, revision):
     if not re.fullmatch("[a-f0-9]{40}", revision):
         raise ValueError("Missing source commit")
     payload = pack(rows)
+    daily_counts = [source._positive_integer(row.get("indexed_label_records"))
+                    for row in rows if row.get("record_type") == "effective_day"]
+    if daily_counts:
+        source._positive_integer(sum(daily_counts))
     return dict(id=digest(payload), observed=observed, payload=payload, revision=revision,
                 name=source.SOURCE_NAME, url=source.SOURCE_URL)
 

@@ -168,3 +168,11 @@ class PublicWindowTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "endpoint"):
                     runner.fetch("https://" + runner.source.HOST + path)
             send.assert_not_called()
+
+    def test_snapshot_requires_bounded_daily_total_before_publication(self):
+        rows = [{"record_type": "effective_day", "indexed_label_records": 2**63 - 1},
+                {"record_type": "effective_day", "indexed_label_records": 1}]
+        with patch.object(runner, "statement") as sql:
+            with self.assertRaisesRegex(ValueError, "signed 64-bit"):
+                runner.publish(rows, datetime.now(timezone.utc).isoformat(), SHA)
+            sql.assert_not_called()

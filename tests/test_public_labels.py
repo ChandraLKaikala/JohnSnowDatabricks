@@ -192,3 +192,10 @@ def test_label_versions_reject_noncanonical_text(responses, version):
     responses[1]["results"][0]["version"] = version
     with pytest.raises(ValueError, match="positive signed 64-bit integer"):
         read_responses(responses)
+
+
+def test_count_response_bounds_are_explicit(responses):
+    calls = []
+    expected = iter(responses)
+    source.feed(lambda url: calls.append(parse_qs(urlsplit(url).query)) or next(expected), TODAY)
+    assert calls[0]["limit"] == [str(source.WEEKS * 7)]

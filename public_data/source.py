@@ -72,7 +72,7 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
         f'openfda.product_type.exact:"{product_type}"' for product_type in PRODUCT_TYPES
     )
     search = f"effective_time:[{coverage_start:%Y%m%d} TO {coverage_end:%Y%m%d}] AND ({exact_product_filter})"
-    count_url = f"{SOURCE_URL}?{urlencode({'search': search, 'count': 'effective_time'})}"
+    count_url = f"{SOURCE_URL}?{urlencode({'search': search, 'count': 'effective_time', 'limit': WEEKS * 7})}"
     source_updated, _, buckets = _response(fetch(count_url), today)
     coverage = {
         "coverage_start": coverage_start.isoformat(),
