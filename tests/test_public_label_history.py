@@ -104,6 +104,21 @@ def test_handles_only_fda_no_matches_response_as_empty_year(monkeypatch):
         history._rows(invalid_endpoint, TODAY)
 
 
+
+@pytest.mark.parametrize("body", (
+    b'{"error":{"code":"NOT_FOUND","message":"No matches found!"}}' + b' ' * 4096,
+    b'{"error":{"code":"NOT_FOUND","message":"other","message":"No matches found!"}}',
+    b'not JSON',
+), ids=("oversized", "duplicate-key", "malformed"))
+def test_only_complete_unambiguous_fda_no_matches_are_empty(monkeypatch, body):
+    monkeypatch.setattr(history, "FIRST_YEAR", 2025)
+
+    def fetch(url):
+        raise HTTPError(url, 404, "Not Found", {}, BytesIO(body))
+
+    with pytest.raises(HTTPError):
+        history._rows(fetch, TODAY)
+
 def test_typed_parquet_contract(monkeypatch, tmp_path):
     duckdb = pytest.importorskip("duckdb")
     row = (f"2025-12-31:{RX}", date(2025, 12, 31), RX, 7, INDEX_UPDATED)

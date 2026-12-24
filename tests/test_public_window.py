@@ -4,7 +4,8 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
 
 from public_data import refresh as runner
 
@@ -24,6 +25,29 @@ class PublicWindowTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runner.statement("SELECT 1")
             send.assert_not_called()
+
+    def test_http_json_reports_ambiguous_payloads(self):
+        response = MagicMock()
+        response.status = 200
+        with patch.object(runner, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value = response
+            for body in (b'{"meta":{"skip":1,"skip":0}}', b'{"value":NaN}', b'{"value":Infinity}'):
+                response.read.return_value = body
+                with self.assertRaises(ValueError):
+                    runner.request_json(object(), 100)
+
+    def test_staged_snapshot_is_bounded_before_parsing(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "RUNNER_TEMP": directory, "GITHUB_SHA": SHA, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner, "publish") as publish:
+            path = Path(directory) / "public-window.json"
+            path.write_bytes(b" " * (2 * runner.MAX_SIZE))
+            with self.assertRaisesRegex(ValueError, "oversized"):
+                runner.main("publish")
+            path.write_text(json.dumps({"observed": "invalid", "rows": ROWS, "revision": SHA}))
+            with self.assertRaisesRegex(ValueError, "staged window"):
+                runner.main("publish")
+            publish.assert_not_called()
 
     def test_reordering_does_not_issue_another_snapshot(self):
         self.assertEqual(runner.pack(ROWS), runner.pack(ROWS[::-1]))
@@ -47,11 +71,37 @@ class PublicWindowTests(unittest.TestCase):
             install.assert_not_called()
 
     def test_foreign_objects_stop_bootstrap(self):
-        for existing in (([], [["another project"]]), ([], [[runner.MARKER]], [["gold", None]])):
+        for existing in (([], [["another project"]]), ([], [[runner.MARKER]], [["gold", None, "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]])):
             with patch.object(runner, "statement", side_effect=existing) as sql:
                 with self.assertRaises(ValueError):
                     runner.install()
                 self.assertEqual(sql.call_count, len(existing))
+
+    def test_matching_comments_do_not_certify_foreign_or_conflicting_objects(self):
+        defs = runner.definitions(runner.SCHEMA + ".")
+        tags = {name: runner.MARKER + " " + runner.digest(query) for name, query in defs.items()}
+        for objects in (
+            [["snapshots", runner.MARKER, "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]],
+            [["snapshots", runner.MARKER, "EXTERNAL", "DELTA"]],
+            [["snapshots", runner.MARKER, "MANAGED", "PARQUET"]],
+            [["bronze", tags["bronze"], "MANAGED", "DELTA"]],
+            [["bronze", tags["bronze"], "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]] * 2,
+        ):
+            with self.subTest(objects=objects), patch.object(
+                runner, "statement", side_effect=[[], [[runner.MARKER]], objects],
+            ) as sql:
+                with self.assertRaisesRegex(ValueError, "Unrecognized|Conflicting"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 3)
+
+    def test_matching_existing_types_do_not_trigger_bootstrap_writes(self):
+        defs = runner.definitions(runner.SCHEMA + ".")
+        objects = [["snapshots", runner.MARKER, "MANAGED", "DELTA"]]
+        objects += [[name, runner.MARKER + " " + runner.digest(sql), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
+                    for name, sql in defs.items()]
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], objects]) as sql:
+            runner.install()
+        self.assertEqual(sql.call_count, 3)
 
     def test_sql_bindings_and_post_commit_reconciliation(self):
         now = datetime.now(timezone.utc).isoformat()
