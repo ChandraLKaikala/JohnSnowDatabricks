@@ -1,5 +1,6 @@
 """Measure release-pinned synthetic Gold reads without persisting data."""
 
+from collections.abc import Sequence
 from decimal import Decimal
 import re
 from statistics import median
@@ -23,13 +24,16 @@ FROM (
 
 
 def signature(rows):
-    if len(rows) != 1 or len(rows[0]) != 3:
+    if (not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or len(rows) != 1
+            or not isinstance(rows[0], Sequence) or isinstance(rows[0], (str, bytes)) or len(rows[0]) != 3):
         raise RuntimeError("Expected one synthetic readback signature row.")
     values = []
     for value in rows[0]:
-        if type(value) not in (int, str, Decimal) or not re.fullmatch(r"-?[0-9]{1,38}", str(value)):
+        if type(value) not in (int, str, Decimal) or not re.fullmatch(r"(?:0|-?[1-9][0-9]{0,37})", str(value)):
             raise RuntimeError("Incomplete or invalid synthetic readback signature.")
         values.append(int(value))
+    if values[0] > 2**63 - 1 or not -2**63 <= values[2] <= 2**63 - 1:
+        raise RuntimeError("Synthetic readback signature exceeds its BIGINT range.")
     if values[0] <= 0:
         raise RuntimeError("Benchmark requires a release with nonempty validated synthetic marts.")
     return tuple(values)

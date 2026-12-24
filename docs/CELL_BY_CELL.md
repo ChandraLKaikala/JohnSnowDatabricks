@@ -42,7 +42,7 @@ This guide follows the `# COMMAND ----------` boundaries in the eight source not
 
 ### Cell 2 — Traverse folder tree
 - Performs a bounded breadth-first traversal with the SDK iterator, without materializing every page. The cap includes rejected entries; only children under the inspected folder are traversed, and truncation is reported explicitly.
-- Catches NotFound/PermissionDenied and reports unreadable folders.
+- Catches NotFound/PermissionDenied and reports unreadable folders. Unknown object types mark the inventory as incomplete because child traversal cannot be confirmed.
 - Finds notebook/file paths; unlike SQL `information_schema`, this actually addresses workspace files.
 
 ### Cell 3 — Candidate misplacement flags

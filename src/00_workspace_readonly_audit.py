@@ -50,7 +50,11 @@ def inventory(workspace, root, max_objects, unreadable_errors):
             for obj in workspace.list(folder):
                 scanned += 1
                 path = getattr(obj, "path", None)
-                kind = str(getattr(obj, "object_type", "UNKNOWN"))
+                raw_kind = getattr(obj, "object_type", None)
+                kind = getattr(raw_kind, "value", raw_kind)
+                if kind not in ("DIRECTORY", "REPO", "DASHBOARD", "FILE", "LIBRARY", "NOTEBOOK"):
+                    truncated = True
+                    kind = "UNKNOWN"
                 child = path[len(folder)+1:] if isinstance(path, str) and path.startswith(folder + "/") else ""
                 if (child and child not in (".", "..") and "/" not in child
                         and not any(ord(c) < 32 or ord(c) == 127 for c in child)):
@@ -60,7 +64,7 @@ def inventory(workspace, root, max_objects, unreadable_errors):
                     else:
                         observed.add(path)
                         results.append((path, kind))
-                        if kind.split(".")[-1] in ("DIRECTORY", "REPO") and path not in visited:
+                        if kind in ("DIRECTORY", "REPO") and path not in visited:
                             queue.append(path)
                 else:
                     truncated = True

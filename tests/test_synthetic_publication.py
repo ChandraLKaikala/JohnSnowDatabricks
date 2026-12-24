@@ -954,3 +954,24 @@ def test_pin_rejects_bad_local_input_before_sql(monkeypatch, tmp_path, input_typ
     monkeypatch.setattr(dashboard_pin, "verify_published_release", unexpected)
     with pytest.raises(ValueError, match=match):
         dashboard_pin.pin_dashboard(target, "warehouse", "a" * 32)
+
+
+@pytest.mark.parametrize("status", [None, ["RUNNING"], {"state": ["RUNNING"]}, {"state": "sensitive untrusted token"}])
+def test_dashboard_poll_rejects_invalid_status_without_leaking_it_and_cancels(monkeypatch, status):
+    from synthetic import dashboard_pin
+
+    calls = []
+    statement_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+    def api(method, endpoint, body=None):
+        calls.append((method, endpoint))
+        if method == "post" and endpoint == dashboard_pin.STATEMENTS:
+            return {"statement_id": statement_id, "status": {"state": "RUNNING"}}
+        return {"statement_id": statement_id, "status": status}
+
+    monkeypatch.setattr(dashboard_pin, "cli_api", api)
+    monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="invalid statement status") as error:
+        dashboard_pin.verify_published_release("warehouse", "a" * 32)
+    assert "sensitive" not in str(error.value)
+    assert calls[-1] == ("post", f"{dashboard_pin.STATEMENTS}/{statement_id}/cancel")

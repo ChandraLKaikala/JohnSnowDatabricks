@@ -25,6 +25,17 @@ def _require(condition, message):
         raise AssertionError(message)
 
 
+def valid_runtime_reference(reference):
+    return (type(reference) is str and 1 <= len(reference) <= 2048 and bool(reference.strip())
+            and not any(ord(char) < 32 or ord(char) == 127 for char in reference))
+
+
+def _bigint_evidence(rows, minimum, message):
+    _require(len(rows) == 1 and len(rows[0]) >= 1 and type(rows[0][0]) is int
+             and minimum <= rows[0][0] <= 2**63 - 1, message)
+    return rows[0][0]
+
+
 def _expected_gold(scenario):
     return {
         mart: rows
@@ -42,7 +53,7 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
     """
     if type(commit_sha) is not str or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
         raise ValueError("Supply the full lowercase Git commit SHA of the tested checkout.")
-    if type(runtime_reference) is not str or not runtime_reference.strip():
+    if not valid_runtime_reference(runtime_reference):
         raise ValueError("Supply the actual Databricks job run or notebook/runtime reference.")
     now = lambda: datetime.now(timezone.utc).isoformat()
     report = {
@@ -110,8 +121,11 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
         _require(publisher.active_gold() == _expected_gold("baseline"), "Failed staging changed visible marts")
         receipts = run_sql(f"SELECT count(*) FROM {publisher.state_table} WHERE kind='attempt' "
                            "AND get_json_object(payload, '$.status')='failed'")
-        _require(receipts[0][0] == 1, "Failed attempt receipt was not retained")
-        state["staged_count"] = run_sql(f"SELECT count(*) FROM {publisher.generations_table}")[0][0]
+        _require(_bigint_evidence(receipts, 1, "Invalid failed attempt count") == 1,
+                 "Failed attempt receipt was not retained uniquely")
+        state["staged_count"] = _bigint_evidence(
+            run_sql(f"SELECT count(*) FROM {publisher.generations_table}"), 1,
+            "No synthetic generation staging evidence")
         return {"preserved_manifest_id": before, "staged_generation_count": state["staged_count"]}
 
     check("failure_after_staging_preserves_reader", staged_failure)
@@ -121,7 +135,8 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
         _require(outcome == "published", "Retry did not publish")
         _require(publisher.active_gold() == _expected_gold("label-change"), "Retry marts differ from fixtures")
         _require(publisher.publish("label-change") == ("unchanged", active), "Repeat was not idempotent")
-        count = run_sql(f"SELECT count(*) FROM {publisher.generations_table}")[0][0]
+        count = _bigint_evidence(run_sql(f"SELECT count(*) FROM {publisher.generations_table}"), 1,
+                                 "Missing retried generation count")
         _require(count == state["staged_count"], "Retry duplicated immutable generations")
         return {"manifest_id": active, "generation_count": count}
 
@@ -173,6 +188,7 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
         _require(publisher.active_gold() == _expected_gold("baseline"), "Rollback did not restore all seven marts")
         _require(publisher.active_manifest()[1]["rollback_target"] == state["baseline"], "Rollback lineage is missing")
         _require(publisher.rollback(active) == ("unchanged", active), "Repeated current rollback was not unchanged")
+        state["restored"] = active
         return {"manifest_id": active, "rollback_target": state["baseline"], "marts_validated": 7}
 
     check("rollback_revalidates_and_restores_all_marts", rollback)
@@ -207,14 +223,15 @@ def run_native_acceptance(run_sql, *, commit_sha, runtime_reference):
                 "result": "corrupt generation rejected; namespace retained for inspection"}
 
     check("corrupt_generation_cannot_be_republished", corrupt_generation)
+
     def final_snapshot():
         versions = {}
         for table in (publisher.generations_table, publisher.state_table):
             history = run_sql(f"DESCRIBE HISTORY {table} LIMIT 1")
-            _require(len(history) == 1 and type(history[0][0]) is int,
-                     "Missing exact Delta version evidence")
-            versions[table] = history[0][0]
-        return {"manifest_id": publisher.active_manifest()[0], "delta_versions": versions}
+            versions[table] = _bigint_evidence(history, 0, "Missing exact Delta version evidence")
+        manifest_id = publisher.active_manifest()[0]
+        _require(manifest_id == state["restored"], "Final active release differs from the verified rollback")
+        return {"manifest_id": manifest_id, "delta_versions": versions}
 
     check("retain_final_delta_version_evidence", final_snapshot)
     report.update(status="passed", finished_at_utc=now(), observed_at=now())

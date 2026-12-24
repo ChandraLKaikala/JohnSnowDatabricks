@@ -36,6 +36,8 @@ def mart_query(mart):
     source = SOURCE_BY_MART[mart]
     expected_sources = ", ".join(f"'{name}'" for name in sorted(MARTS))
     schema = MART_SCHEMAS[mart]
+    count_columns = [item.removesuffix(" BIGINT") for item in schema.split(", ") if item.endswith(" BIGINT")]
+    invalid_count = " OR ".join(f"row.{field} IS NULL OR row.{field} < 0" for field in count_columns)
     return f"""WITH release AS (
     SELECT first(payload) AS payload
     FROM workspace.drugsafety360_synthetic.publication_state
@@ -64,13 +66,16 @@ def mart_query(mart):
       AND size(array_distinct(map_values(manifest.generations))) = {len(MARTS)}
       AND forall(map_values(manifest.generations), id -> length(id) = 64 AND id RLIKE '^[0-9a-f]{{64}}$')
     HAVING count(*) = 1
-), expanded AS (
-    SELECT inline(from_json(get_json_object(gold_rows, '$.{mart}'),
-                            'ARRAY<STRUCT<{schema}>>', map('mode','FAILFAST')))
+), decoded AS (
+    SELECT from_json(get_json_object(gold_rows, '$.{mart}'),
+                     'ARRAY<STRUCT<{schema}>>', map('mode','FAILFAST')) AS mart_rows
     FROM projected
     WHERE source = '{source}'
 )
-SELECT * FROM expanded
+SELECT inline(CASE WHEN mart_rows IS NULL OR exists(mart_rows, row -> row IS NULL OR {invalid_count})
+                   THEN raise_error('Invalid synthetic Gold mart evidence')
+                   ELSE mart_rows END)
+FROM decoded
 """
 
 

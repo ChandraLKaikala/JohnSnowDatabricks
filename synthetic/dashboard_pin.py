@@ -15,6 +15,8 @@ RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
 PINNED_DATASETS = {"publication", "attempts", "change_details"}
 STATEMENTS = "/api/2.0/sql/statements"
+PENDING_STATES = {"PENDING", "RUNNING"}
+VERIFICATION_STATES = PENDING_STATES | {"CANCELED", "CLOSED", "FAILED", "SUCCEEDED"}
 STATEMENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DASHBOARD_BYTES = 2_000_000
 RELEASE_CHECK = """
@@ -88,6 +90,14 @@ def cli_api(method, path, body=None):
     return response
 
 
+def statement_state(response):
+    status = response.get("status")
+    state = status.get("state") if isinstance(status, dict) else None
+    if type(state) is not str or state not in VERIFICATION_STATES:
+        raise RuntimeError("Databricks returned an invalid statement status.")
+    return state
+
+
 def verify_published_release(warehouse_id, release_id):
     validate_release_id(release_id)
     if type(warehouse_id) is not str or not re.fullmatch("[A-Za-z0-9_-]{1,128}", warehouse_id):
@@ -102,13 +112,13 @@ def verify_published_release(warehouse_id, release_id):
         "disposition": "INLINE",
         "format": "JSON_ARRAY",
     })
-    state = response.get("status", {}).get("state")
-    pending = {"PENDING", "RUNNING"}
     statement_id = response.get("statement_id")
     if type(statement_id) is not str or not STATEMENT_ID.fullmatch(statement_id):
         raise RuntimeError("Databricks did not return a valid verification statement ID.")
+    state = None
     try:
-        while state in pending:
+        state = statement_state(response)
+        while state in PENDING_STATES:
             endpoint = f"{STATEMENTS}/{statement_id}"
             if time.monotonic() >= deadline:
                 raise RuntimeError("Timed out verifying the synthetic release.")
@@ -118,9 +128,9 @@ def verify_published_release(warehouse_id, release_id):
             response = cli_api("get", endpoint)
             if response.get("statement_id") != statement_id:
                 raise RuntimeError("Verification statement identity changed.")
-            state = response.get("status", {}).get("state")
+            state = statement_state(response)
     except Exception:
-        if state in pending:
+        if state is None or state in PENDING_STATES:
             try:
                 cli_api("post", f"{STATEMENTS}/{statement_id}/cancel", {})
             except Exception:
