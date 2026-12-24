@@ -1,6 +1,5 @@
 """Build a typed history of openFDA index counts by SPL date and product type."""
 
-import json
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -33,9 +32,14 @@ def _counts(fetch, start: date, end: date, products: tuple[str, ...], field: str
     except HTTPError as error:
         with error:
             if error.code == 404:
-                response = json.loads(error.read(4096))
-                if response == {"error": {"code": "NOT_FOUND", "message": "No matches found!"}}:
-                    return None, []
+                body = error.read(4097)
+                if len(body) <= 4096:
+                    try:
+                        response = refresh.parse_json(body)
+                    except ValueError:
+                        response = None
+                    if response == {"error": {"code": "NOT_FOUND", "message": "No matches found!"}}:
+                        return None, []
         raise
     updated, _, buckets = source._response(payload, today)
     return updated, buckets

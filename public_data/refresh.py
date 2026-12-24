@@ -24,6 +24,10 @@ SQL_REQUEST_TIMEOUT_SECONDS = 40
 SQL_POLL_INTERVAL_SECONDS = 3
 MAX_ROWS = 89
 MAX_SIZE = 900_000
+# Staging stores the original objects, not the nested escaped SQL payload.
+# The SQL bound plus metadata headroom is sufficient for any packed window.
+MAX_STAGING_BYTES = MAX_SIZE + 1024
+STATEMENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MARKER = "Public source window v1 " + source.HOST
 BRONZE = """
 SELECT explode(from_json(payload, 'array<string>')) AS record_json,
@@ -51,12 +55,27 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def parse_json(data):
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("JSON contains a duplicate key")
+            result[key] = value
+        return result
+
+    def reject_constant(_):
+        raise ValueError("JSON contains a non-finite constant")
+
+    return json.loads(data, object_pairs_hook=unique_object, parse_constant=reject_constant)
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
-        return json.loads(data)
+        return parse_json(data)
 
 
 def fetch(url):
@@ -94,8 +113,8 @@ def statement(sql, params=None):
     result = api("", {"warehouse_id": WAREHOUSE, "statement": sql,
                       "parameters": [{"name": key, "value": value} for key, value in (params or {}).items()],
                       "wait_timeout": "20s", "on_wait_timeout": "CONTINUE", "row_limit": 20})
-    sid = result["statement_id"]
-    if not re.fullmatch("[0-9a-f-]{36}", sid):
+    sid = result.get("statement_id")
+    if not isinstance(sid, str) or not STATEMENT_ID.fullmatch(sid):
         raise ValueError("Unexpected statement ID")
     terminal = False
     try:
@@ -109,6 +128,8 @@ def statement(sql, params=None):
             if remaining <= 0:
                 break
             result = api("/" + sid, timeout=min(remaining, SQL_REQUEST_TIMEOUT_SECONDS))
+            if result.get("statement_id") != sid:
+                raise RuntimeError("Warehouse verification statement identity changed.")
         state = result["status"]["state"]
         terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
         if not terminal:
@@ -128,9 +149,20 @@ def statement(sql, params=None):
             except (OSError, ValueError):
                 print(f"Could not confirm cancellation request for statement {sid}", file=sys.stderr)
     print("Warehouse statement", sid, state, flush=True)
-    if state != "SUCCEEDED" or result.get("manifest", {}).get("truncated"):
+    manifest = result.get("manifest", {})
+    chunk = result.get("result", {})
+    if not isinstance(manifest, dict) or not isinstance(chunk, dict):
+        raise RuntimeError("Warehouse result is incomplete.")
+    rows = chunk.get("data_array", [])
+    if (state != "SUCCEEDED" or manifest.get("truncated")
+            or chunk.get("next_chunk_index") is not None
+            or chunk.get("next_chunk_internal_link") is not None
+            or manifest.get("total_chunk_count", 0) not in (0, 1)
+            or not isinstance(rows, list)
+            or any(not isinstance(row, list) for row in rows)
+            or manifest.get("total_row_count", len(rows)) != len(rows)):
         raise RuntimeError("Warehouse execution failed or incomplete. Inspect the statement in query history.")
-    return result.get("result", {}).get("data_array", [])
+    return rows
 
 
 def definitions(prefix):
@@ -165,17 +197,27 @@ def install():
     objects = definitions(SCHEMA + ".")
     expected = {"snapshots": MARKER}
     expected.update({key: MARKER + " " + digest(query) for key, query in objects.items()})
-    current = statement("SELECT table_name, comment FROM workspace.information_schema.tables WHERE table_schema = :schema",
-                        {"schema": SCHEMA.split(".")[1]})
-    if any(name not in expected or expected[name] != tag for name, tag in current):
-        raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
-    if "snapshots" not in dict(current):
+    current = statement(
+        "SELECT table_name, comment, table_type, data_source_format "
+        "FROM workspace.information_schema.tables WHERE table_schema = :schema",
+        {"schema": SCHEMA.split(".")[1]},
+    )
+    existing = set()
+    for name, tag, kind, storage in current:
+        if name in existing:
+            raise ValueError("Conflicting public object metadata. Review before publishing.")
+        if (name not in expected or expected[name] != tag
+                or (name == "snapshots" and (kind, storage) != ("MANAGED", "DELTA"))
+                or (name != "snapshots" and kind != "VIEW")):
+            raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
+        existing.add(name)
+    if "snapshots" not in existing:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
             source_name STRING NOT NULL, source_url STRING NOT NULL, source_revision STRING NOT NULL
         ) USING DELTA COMMENT '{MARKER}'""")
     for key, query in objects.items():
-        if key not in dict(current):
+        if key not in existing:
             statement(f"CREATE VIEW {SCHEMA}.{key} COMMENT '{expected[key]}' AS {query}")
 
 
@@ -226,7 +268,14 @@ def main(command):
                 output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]))
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        observed, rows, revision = json.loads(path.read_text(encoding="utf-8"))
+        with path.open("rb") as staged:
+            data = staged.read(MAX_STAGING_BYTES + 1)
+        if len(data) > MAX_STAGING_BYTES:
+            raise ValueError("Public staged window is oversized")
+        document = parse_json(data)
+        if not isinstance(document, list) or len(document) != 3:
+            raise ValueError("Invalid public staged window")
+        observed, rows, revision = document
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
         publish(rows, observed, revision)

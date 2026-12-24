@@ -1,5 +1,6 @@
 """Fetch bounded openFDA human drug label metadata and index counts."""
 
+from collections import Counter
 from collections.abc import Callable
 from datetime import date, timedelta
 from urllib.parse import urlencode
@@ -85,12 +86,15 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
             raise ValueError("openFDA count bucket is outside the requested window or repeated")
         counts[effective_day] = _positive_integer(bucket.get("count"))
 
-    sample_params = {"search": search, "sort": "effective_time:desc", "limit": SAMPLE_LIMIT}
+    sample_params = {"search": search, "sort": "effective_time:desc", "limit": SAMPLE_LIMIT, "skip": 0}
     sample_url = f"{SOURCE_URL}?{urlencode(sample_params)}"
     sample_updated, sample_meta, labels = _response(fetch(sample_url), today)
     sample_results = sample_meta.get("results")
     if not isinstance(sample_results, dict) or sample_updated != source_updated:
         raise ValueError("openFDA index changed between the counts and label queries")
+    if any(type(sample_results.get(key)) is not int or sample_results[key] != sample_params[key]
+           for key in ("limit", "skip")):
+        raise ValueError("openFDA sample pagination does not match the requested first page")
     total = _positive_integer(sample_results.get("total"))
     if sum(counts.values()) != total or len(labels) != min(total, SAMPLE_LIMIT):
         raise ValueError("openFDA counts and label sample have inconsistent coverage")
@@ -105,7 +109,16 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
         }
         for effective_day in sorted(counts)
     ]
+    remaining = len(labels)
+    expected_sample_counts = {}
+    for day, count in sorted(counts.items(), reverse=True):
+        expected_sample_counts[day] = min(count, remaining)
+        remaining -= expected_sample_counts[day]
+        if remaining == 0:
+            break
+
     seen_ids = set()
+    sample_counts = Counter()
     latest_day = max(counts)
     for label in labels:
         effective_day = _date(label.get("effective_time"), compact=True)
@@ -115,8 +128,13 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
             version = int(version)
         if effective_day not in counts or effective_day > latest_day or label_id in seen_ids:
             raise ValueError("openFDA sample label is out of order, outside coverage, or repeated")
+        openfda = label.get("openfda")
+        products = openfda.get("product_type") if isinstance(openfda, dict) else None
+        if not isinstance(products, list) or not products or any(product not in PRODUCT_TYPES for product in products):
+            raise ValueError("openFDA sample label has an unexpected product type")
         latest_day = effective_day
         seen_ids.add(label_id)
+        sample_counts[effective_day] += 1
         rows.append(
             {
                 **coverage,
@@ -130,6 +148,8 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
                 "adverse_reactions_present": _section_present(label, "adverse_reactions"),
             }
         )
+    if sample_counts != expected_sample_counts:
+        raise ValueError("openFDA sample date counts do not reconcile with the latest daily totals")
     return rows
 
 
