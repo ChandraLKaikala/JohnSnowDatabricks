@@ -29,6 +29,14 @@ SCENARIOS = (
     "baseline", "label-change", "chemical-change", "all-source-baseline", "all-source-change",
     "duplicate-change", "quality-change", "schema-change",
 )
+SOURCE_FIELD_TYPES = {
+    "adr": {
+        **dict.fromkeys(("product", "substance", "reaction", "term", "pt", "soc", "frequency"), str),
+        **dict.fromkeys(("warning", "trial", "postmarketing"), bool),
+    },
+    "chemical": {**dict.fromkeys(("chemical", "disease", "annotated", "verified"), str), "ambiguous": bool},
+    "narrative": {**dict.fromkeys(("annotation_id", "relation", "description"), str), "ambiguous": bool},
+}
 SOURCE_KEYS = {
     "adr": ("product", "substance", "reaction"),
     "chemical": ("chemical", "disease"),
@@ -391,7 +399,8 @@ def published_gold(db, manifest=None):
             raise RuntimeError("Missing or mismatched synthetic generation")
         gold = _retained_json(candidate["gold_rows"])
         silver = _retained_json(candidate["silver_rows"])
-        if type(gold) is not dict or set(gold) != set(MARTS[source]) or gold != build_marts(source, silver):
+        if (type(gold) is not dict or set(gold) != set(MARTS[source])
+                or encode(gold) != encode(build_marts(source, silver))):
             raise RuntimeError("Synthetic published Gold content is inconsistent")
         published.update(gold)
     return published
@@ -401,9 +410,10 @@ def validate(source, expected_input, candidate):
     silver = _retained_json(candidate["silver_rows"])
     gold = _retained_json(candidate["gold_rows"])
     current, quarantine = silver["current"], silver.get("quarantine", [])
-    if silver != normalize(source, expected_input) or len(current) + len(quarantine) != len(expected_input):
+    if (encode(silver) != encode(normalize(source, expected_input))
+            or len(current) + len(quarantine) != len(expected_input)):
         raise ValueError(f"Silver reconciliation failed for {source}")
-    if set(gold) != set(MARTS[source]) or gold != build_marts(source, silver):
+    if set(gold) != set(MARTS[source]) or encode(gold) != encode(build_marts(source, silver)):
         raise ValueError(f"Gold content reconciliation failed for {source}")
     count_column = "reference_rows" if source == "adr" else "annotation_rows"
     for mart, rows in gold.items():
@@ -451,6 +461,10 @@ def validate_source_inputs(sources, versions):
                 raise ValueError(f"Expected synthetic row objects for {source}.")
             if any(type(key) is not str or not key.strip() for key in row):
                 raise ValueError(f"Invalid synthetic field name for {source}.")
+            invalid_fields = [field for field, expected in SOURCE_FIELD_TYPES[source].items()
+                              if row.get(field) is not None and type(row[field]) is not expected]
+            if invalid_fields:
+                raise ValueError(f"Invalid synthetic fields for {source}: {', '.join(invalid_fields)}")
 
 
 def publish(db, sources, versions=VERSIONS):
@@ -565,10 +579,10 @@ def render_dashboard(db, *, product=None, substance=None):
         raise ValueError("Publish a synthetic fixture before rendering the dashboard.")
     observations = [
         {"checked_at_utc": row["observed_at"], "status": row["status"],
-         "schema": json.loads(row["schemas"]), "detail": json.loads(row["detail"])}
+         "schema": _retained_json(row["schemas"]), "detail": _retained_json(row["detail"])}
         for row in db.execute("SELECT * FROM observations ORDER BY rowid DESC LIMIT 10")
     ]
-    changes = json.loads(manifest["changes"])
+    changes = _retained_json(manifest["changes"])
     all_details = typed_changes(changes)
     adr_details = [
         row for row in all_details
@@ -577,14 +591,14 @@ def render_dashboard(db, *, product=None, substance=None):
     ]
     filters = {"product": product, "substance": substance}
     control = render_adr_filters(all_details, adr_details, filters)
-    sections = [("Source lineage", json.loads(manifest["generations"])),
+    sections = [("Source lineage", generation_map(manifest)),
                 ("Recent source checks and schema changes", observations),
-                ("Latest source and Gold quality checks", json.loads(manifest["checks"])),
+                ("Latest source and Gold quality checks", _retained_json(manifest["checks"])),
                 ("Source changes", changes.get("source_changes", {})),
                 ("Exact generated source changes", changes.get("source_change_details", {})),
                 ("Publication quality history (latest 20)", [
                     {"manifest": row["id"], "published_at_utc": row["published_at"],
-                     "checks": json.loads(row["checks"])}
+                     "checks": _retained_json(row["checks"])}
                     for row in db.execute("SELECT id,published_at,checks FROM manifests ORDER BY rowid DESC LIMIT 20")
                 ]),
                 ("Published Gold counts", {mart: len(rows) for mart, rows in published_gold(db, manifest).items()})]

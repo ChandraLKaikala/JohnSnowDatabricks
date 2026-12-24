@@ -12,9 +12,11 @@ import hashlib
 import importlib.util
 import json
 import math
+import os
 from pathlib import Path
 import platform
 import re
+import stat
 import subprocess
 import sys
 from uuid import uuid4
@@ -42,6 +44,7 @@ TABLE_NAMES = ("source_generations", "publication_state")
 RUNTIME_SQL = "SELECT to_json(current_version()) AS databricks_runtime"
 _SCHEMA = re.compile(r"workspace\.drugsafety360_synthetic_acceptance_[0-9a-f]{32}")
 _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+SOURCE_BYTES_LIMIT = 1_048_576
 _ROOT = Path(__file__).resolve().parents[1]
 _SOURCE_AT_IMPORT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -116,6 +119,19 @@ def _grant_is_unset(source):
     return len(assignments) == 1 and isinstance(assignments[0].value, ast.Constant) and assignments[0].value.value is None
 
 
+def _read_reviewed_source(path, byte_count):
+    if not 1 <= byte_count <= SOURCE_BYTES_LIMIT:
+        raise ValueError("Acceptance source exceeds its review budget")
+    with path.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != byte_count:
+            raise ValueError("Acceptance source differs from the selected source manifest")
+        data = stream.read(byte_count + 1)
+    if len(data) != byte_count:
+        raise ValueError("Acceptance source differs from the selected source manifest")
+    return data
+
+
 def prepare_manifest(repository_root, commit_sha):
     """Bind a clean, exact Git checkout to the six acceptance/source guard files."""
     root = Path(repository_root).resolve()
@@ -135,11 +151,15 @@ def prepare_manifest(repository_root, commit_sha):
         entry = git("ls-tree", commit_sha, "--", name).decode().strip()
         if not entry.startswith("100644 blob ") or path.is_symlink() or path.resolve() != path:
             raise ValueError("Acceptance source must be an ordinary tracked file")
-        blob = git("show", f"{commit_sha}:{name}")
-        if blob != path.read_bytes():
+        identity = f"{commit_sha}:{name}"
+        blob_size = int(git("cat-file", "-s", identity))
+        data = _read_reviewed_source(path, blob_size)
+        blob = git("show", identity)
+        if blob != data:
             raise ValueError("Checkout differs from the selected source blob")
         files[name] = {"sha256": _sha(blob), "git_blob": entry.split()[2], "bytes": len(blob)}
-    if not _grant_is_unset((root / "src/marketplace_authorization.py").read_bytes()):
+    grant_path = "src/marketplace_authorization.py"
+    if not _grant_is_unset(_read_reviewed_source(root / grant_path, files[grant_path]["bytes"])):
         raise ValueError("Keep the provider grant unset for this acceptance request")
     manifest = {"format_version": 1, "repository": REPOSITORY, "commit_sha": commit_sha,
                 "git_tree": git("rev-parse", "HEAD^{tree}").decode().strip(),
@@ -174,7 +194,7 @@ def verify_source_manifest(manifest, expected_manifest_sha256, source_root=None)
                 or type(item["sha256"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
                 or path.is_symlink() or path.resolve() != path):
             raise ValueError("Invalid acceptance file identity")
-        data = path.read_bytes()
+        data = _read_reviewed_source(path, item["bytes"])
         git_blob = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
         if len(data) != item["bytes"] or _sha(data) != item["sha256"] or git_blob != item["git_blob"]:
             raise ValueError("Acceptance source differs from the selected Git manifest")
@@ -226,11 +246,15 @@ def _validate_runtime(runtime):
     version = runtime["databricks"]
     required = {"dbr_version", "dbsql_version", "u_build_hash", "r_build_hash"}
     if (type(version) is not dict or set(version) != required
-            or sum(type(version[key]) is str and bool(version[key].strip()) for key in ("dbr_version", "dbsql_version")) != 1
-            or any(value is not None and (type(value) is not str or len(value) > 1024) for value in version.values())
-            or any(type(runtime[key]) is not str or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9_.+-]*", runtime[key])
+            or sum(version[key] is not None for key in ("dbr_version", "dbsql_version")) != 1
+            or any(value is not None and (type(value) is not str or not 1 <= len(value) <= 1024
+                                         or value != value.strip()
+                                         or any(ord(char) < 32 or ord(char) == 127 for char in value))
+                   for value in version.values())
+            or any(type(runtime[key]) is not str or not 1 <= len(runtime[key]) <= 128
+                   or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9_.+-]*", runtime[key])
                    for key in ("python_version", "spark_version"))
-            or runtime["python_implementation"] not in {"CPython", "PyPy"}
+            or runtime["python_implementation"] not in ("CPython", "PyPy")
             or runtime["method"] != "Python runtime, SparkSession.version and current_version SQL"):
         raise ValueError("Invalid Databricks or Spark runtime metadata")
 
@@ -239,8 +263,8 @@ def _valid_delta_record(item):
     return (type(item) is dict and set(item) == {"status", "table_id", "format", "version", "min_reader_version", "min_writer_version"}
             and item["status"] == "recorded" and item["format"] == "delta"
             and type(item["table_id"]) is str and _UUID.fullmatch(item["table_id"]) is not None
-            and type(item["version"]) is int and item["version"] >= 0
-            and all(type(item[key]) is int and item[key] >= 1 for key in ("min_reader_version", "min_writer_version")))
+            and type(item["version"]) is int and 0 <= item["version"] <= 2**63 - 1
+            and all(type(item[key]) is int and 1 <= item[key] <= 2**31 - 1 for key in ("min_reader_version", "min_writer_version")))
 
 
 def _delta_evidence(run_sql, schemas):
@@ -259,8 +283,8 @@ def _delta_evidence(run_sql, schemas):
                 detail = details[0].asDict()
                 if (detail.get("format") != "delta" or type(detail.get("id")) is not str
                         or not _UUID.fullmatch(detail["id"])
-                        or len(history) != 1 or type(history[0][0]) is not int or history[0][0] < 0
-                        or any(type(detail.get(key)) is not int or detail[key] < 1
+                        or len(history) != 1 or type(history[0][0]) is not int or not 0 <= history[0][0] <= 2**63 - 1
+                        or any(type(detail.get(key)) is not int or not 1 <= detail[key] <= 2**31 - 1
                                for key in ("minReaderVersion", "minWriterVersion"))):
                     raise ValueError("Invalid Delta identity/version evidence")
                 result[table] = {"status": "recorded", "table_id": detail["id"].lower(), "format": "delta",

@@ -107,13 +107,14 @@ def verified_manifest_receipt(payload, receipt_id, receipt_json, context):
 
 
 def mutation_count(rows, allowed):
-    if len(rows) != 1 or len(rows[0]) < 1:
+    if (not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or len(rows) != 1
+            or not isinstance(rows[0], Sequence) or isinstance(rows[0], (str, bytes)) or not rows[0]):
         raise RuntimeError("Missing or ambiguous Delta mutation acknowledgement")
     value = rows[0][0]
-    if type(value) is int and value in allowed:
+    if type(value) is str and re.fullmatch(r"0|[1-9][0-9]{0,18}", value):
+        value = int(value)
+    if type(value) is int and 0 <= value <= 2**63 - 1 and value in allowed:
         return value
-    if type(value) is str and re.fullmatch(r"[0-9]+", value) and int(value) in allowed:
-        return int(value)
     raise RuntimeError("Invalid Delta mutation acknowledgement")
 
 
@@ -339,7 +340,7 @@ class DeltaPublication:
         status, manifest_id = rows[0]
         if status not in ("started", "published", "failed", "abandoned", "repaired", "unchanged"):
             raise RuntimeError("Invalid synthetic receipt status")
-        if manifest_id is not None and (not isinstance(manifest_id, str) or not manifest_id.strip()):
+        if manifest_id is not None and (type(manifest_id) is not str or not _RELEASE_ID.fullmatch(manifest_id)):
             raise RuntimeError("Invalid synthetic receipt manifest identity")
         if status in ("published", "repaired", "unchanged") and manifest_id is None:
             raise RuntimeError("Missing synthetic receipt manifest identity")
