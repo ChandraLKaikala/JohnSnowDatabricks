@@ -145,3 +145,28 @@ class HistoryPublicationTest(unittest.TestCase):
         with patch.dict(os.environ, {"DATABRICKS_HOST": "https://example.invalid", "DATABRICKS_TOKEN": "test"}):
             with self.assertRaisesRegex(ValueError, "authorized workspace"):
                 publisher.files_request("PUT", "/Volumes/example/project/staging/a.parquet", Path("not-opened"))
+
+    def test_history_attempt_rejects_noncanonical_workflow_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            for id, attempt in (("0", "1"), ("01", "1"), ("42", "0"), ("42", "01")):
+                with self.subTest(id=id, attempt=attempt), patch.dict(os.environ, {
+                    "GITHUB_RUN_ID": id, "GITHUB_RUN_ATTEMPT": attempt,
+                }), patch.object(publisher.refresh, "statement", return_value=[]) as sql:
+                    with self.assertRaisesRegex(ValueError, "run attempt"):
+                        publisher.publish(path, "a" * 40, digest)
+                    sql.assert_not_called()
+
+    def test_upload_rechecks_exact_parquet_digest_before_network(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "DATABRICKS_HOST": publisher.refresh.WORKSPACE, "DATABRICKS_TOKEN": "test",
+        }), patch.object(publisher, "build_opener") as opener:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            path.write_bytes(b"PAR1changedPAR1")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                publisher.files_request("PUT", "/Volumes/fixture", path, expected_digest=digest)
+            opener.return_value.open.assert_not_called()

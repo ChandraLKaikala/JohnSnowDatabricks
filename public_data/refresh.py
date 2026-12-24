@@ -206,7 +206,8 @@ def preflight(params):
 
 def verify(result, count):
     if (len(result) != 1 or len(result[0]) != 4 or result[0][0:2] != [str(count)] * 2
-            or not 0 < int(result[0][2]) <= count or result[0][3] != "true"):
+            or type(result[0][2]) is not str or not re.fullmatch(r"[1-9][0-9]?", result[0][2])
+            or int(result[0][2]) > count or result[0][3] != "true"):
         raise ValueError("Bronze, Silver and Gold projection checks failed")
 
 
@@ -273,13 +274,28 @@ def publish(rows, observed, revision):
     verify(after, len(rows))
     receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
-    if after != before or len(receipt) != 1 or receipt[0][:2] != [params["id"]] * 2:
+    if after != before or len(receipt) != 1 or len(receipt[0]) != 4 or receipt[0][:2] != [params["id"]] * 2:
         raise ValueError("Current snapshot readback did not match the validated window")
-    print(SCHEMA, "snapshot", params["id"], "origin", receipt[0][2], receipt[0][3],
+    _, _, origin, origin_time = receipt[0]
+    try:
+        receipt_time = datetime.fromisoformat(origin_time) if isinstance(origin_time, str) else None
+    except ValueError:
+        receipt_time = None
+    if receipt_time is not None and receipt_time.utcoffset() is None:
+        # The warehouse returns timestamp strings without an offset in UTC.
+        receipt_time = receipt_time.replace(tzinfo=timezone.utc)
+    if (type(origin) is not str or not re.fullmatch(r"[a-f0-9]{40}", origin)
+            or receipt_time is None or not datetime(1970, 1, 1, tzinfo=timezone.utc) <= receipt_time <= instant):
+        raise ValueError("Current snapshot readback has invalid originating metadata")
+    print(SCHEMA, "snapshot", params["id"], "origin", origin, origin_time,
           "Bronze / Silver / Gold", *after[0][:3])
 
 
 def main(command):
+    runner_temp = os.getenv("RUNNER_TEMP")
+    if runner_temp and (not re.fullmatch(r"[a-f0-9]{40}", os.getenv("GITHUB_SHA", ""))
+                        or os.getenv("GITHUB_REF") != "refs/heads/main"):
+        raise ValueError("Unexpected source revision or branch")
     if command == "fetch":
         now = datetime.now(timezone.utc)
         rows = source.feed(fetch, now.date())

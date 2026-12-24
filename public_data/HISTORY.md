@@ -22,3 +22,5 @@ The refresh stages the current snapshot and history in separate GitHub Actions s
 Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
 
 The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching and accepts only a small receipt with one revision and one digest. Invalid run attempts or column contracts stop before any warehouse request.
+
+The uploader rechecks the batch digest through the same open file handle it uploads. The staging path uses a canonical positive GitHub run ID and attempt.

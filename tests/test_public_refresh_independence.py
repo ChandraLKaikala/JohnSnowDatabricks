@@ -46,3 +46,12 @@ class IndependentRefreshTest(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), ["refresh", "publish_history"])
             self.assertEqual(result.returncode, 1)
+
+    def test_spawn_error_does_not_prevent_independent_publication(self):
+        from unittest.mock import patch
+
+        with patch.object(run_refresh.subprocess, "run", side_effect=[
+            PermissionError("fixture process launch"), subprocess.CompletedProcess([], 0),
+        ]) as child:
+            self.assertTrue(run_refresh.run("publish", "success", "success"))
+        self.assertEqual(child.call_count, 2)
