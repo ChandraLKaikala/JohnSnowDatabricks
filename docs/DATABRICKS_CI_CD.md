@@ -248,3 +248,5 @@ readback also records the summary digest. The workflow uploads the stage
 statuses and digests without copying those input documents. Resuming an
 attempt checks exact identity, valid stage chronology and known fields before
 using its evidence, and cannot replace a previously recorded input digest.
+
+The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
