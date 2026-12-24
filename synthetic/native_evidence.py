@@ -41,7 +41,7 @@ CASE_NAMES = (
     "retain_final_delta_version_evidence",
 )
 TABLE_NAMES = ("source_generations", "publication_state")
-RUNTIME_SQL = "SELECT to_json(current_version()) AS databricks_runtime"
+RUNTIME_SQL = "SELECT to_json(current_version(), map('ignoreNullFields', 'false')) AS databricks_runtime"
 _SCHEMA = re.compile(r"workspace\.drugsafety360_synthetic_acceptance_[0-9a-f]{32}")
 _UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 SOURCE_BYTES_LIMIT = 1_048_576
