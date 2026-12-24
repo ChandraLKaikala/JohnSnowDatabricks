@@ -10,3 +10,5 @@ The notebook accepts the literal widget values `true` and `false` only.
 A physical file inventory must pair zero files with zero bytes or a positive
 file count with positive bytes. Optional exact row counts also recheck the
 table identity before scanning.
+
+Compaction and vacuum are counted as complete only after their Spark command results finish. The vacuum action does not collect deleted file paths on the driver.

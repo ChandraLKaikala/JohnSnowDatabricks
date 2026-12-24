@@ -286,6 +286,7 @@ def test_maintenance_window_and_file_threshold():
         if sql.startswith("DESCRIBE DETAIL "):
             files, size = table_sizes[sql.removeprefix("DESCRIBE DETAIL ")]
             return SimpleNamespace(first=lambda: {"format": "delta", "numFiles": files, "sizeInBytes": size, "id": sql.removeprefix("DESCRIBE DETAIL ")})
+        return SimpleNamespace(collect=lambda: [], count=lambda: 0)
 
     runtime = SimpleNamespace(conf=SimpleNamespace(set=lambda *_: None), sql=command,
                               catalog=SimpleNamespace(tableExists=table_sizes.__contains__))

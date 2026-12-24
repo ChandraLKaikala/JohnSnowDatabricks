@@ -86,7 +86,7 @@ def test_after_compaction_an_identity_swap_blocks_vacuum():
     spark = Mock()
     spark.catalog.tableExists.return_value = True
     observations = iter([detail(), detail(), detail(id="replacement")])
-    spark.sql.side_effect = lambda query: NS(first=lambda: next(observations))
+    spark.sql.side_effect = lambda query: NS(first=lambda: next(observations), collect=lambda: [])
     with pytest.raises(RuntimeError, match="identity changed"):
         maintenance(spark)["maintain_tables"]([TABLE], False, True)
     describe = f"DESCRIBE DETAIL {TABLE}"
@@ -145,3 +145,31 @@ def test_maintenance_widgets_require_explicit_strings(name, invalid):
     parse = functions("05_maintenance.py", {"maintenance_flags"}, {})["maintenance_flags"]
     with pytest.raises(ValueError, match=name):
         parse(widgets)
+
+
+def test_maintenance_collects_each_mutation_before_reporting_success():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    details = NS(first=lambda: detail())
+    optimize, vacuum = Mock(), Mock()
+    optimize.collect.side_effect = RuntimeError("mutation failure surfaced by collect")
+    spark.sql.side_effect = lambda query: (
+        details if query.startswith("DESCRIBE") else optimize if query.startswith("OPTIMIZE") else vacuum
+    )
+    with pytest.raises(RuntimeError, match="surfaced by collect"):
+        maintenance(spark)["maintain_tables"]([TABLE], False, True)
+    optimize.collect.assert_called_once_with()
+    assert not vacuum.collect.called
+    assert not any(call.args[0].startswith("VACUUM") for call in spark.sql.call_args_list)
+
+
+
+def test_maintenance_materializes_vacuum_without_collecting_file_paths():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    detail_result = NS(first=lambda: detail(numFiles=1))
+    vacuum = Mock()
+    spark.sql.side_effect = lambda query: detail_result if query.startswith("DESCRIBE") else vacuum
+    maintenance(spark)["maintain_tables"]([TABLE], False, True)
+    vacuum.count.assert_called_once_with()
+    vacuum.collect.assert_not_called()
