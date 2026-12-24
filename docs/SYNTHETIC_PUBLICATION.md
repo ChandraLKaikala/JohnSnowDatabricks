@@ -208,7 +208,7 @@ runtime, physical maintenance, or Databricks consumption units.
 ### Consistent release-pin updates
 
 The pin utility rejects non-string release identifiers, mixed existing
-release predicates, and missing or ambiguous predicates. It validates every
+release predicates, and missing or ambiguous predicates. It also compares each query with a checksum of the reviewed SQL so comments or extra conditions cannot impersonate the release binding. A deliberate dataset query change requires updating the reviewed checksum and checking the dashboard tests. It validates every
 dataset before changing any in-memory query, so a later invalid dataset
 cannot partially repin an earlier one. Existing on-disk atomic replacement
 and read-only warehouse verification remain unchanged. The regression tests

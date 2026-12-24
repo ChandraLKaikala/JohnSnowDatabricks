@@ -203,3 +203,20 @@ def test_scheduled_guard_short_circuits_without_any_data_access(monkeypatch):
 def test_malformed_runtime_principal_cannot_match_a_reviewed_grant(identifier):
     assert not allowed(grant(allowed_principal_ids=frozenset({identifier})),
                        (POLICY["WORKSPACE_ID"], identifier))
+
+
+def test_dashboard_pin_rejects_query_whose_only_marker_is_a_comment():
+    definition = json.loads(DASHBOARD.read_text(encoding="utf-8"))
+    old = "7603b299d05040db916ce9ada1c76e5e"
+    definition["datasets"][0]["queryLines"] = [f"-- manifest.id = '{old}'\n", "SELECT 1"]
+    with pytest.raises(ValueError, match="historical release predicate"):
+        pin_definition(definition, "ab" * 16)
+
+
+def test_dashboard_pin_rejects_secondary_release_with_alternative_spacing():
+    definition = json.loads(DASHBOARD.read_text(encoding="utf-8"))
+    lines = definition["datasets"][0]["queryLines"]
+    index = next(i for i, line in enumerate(lines) if "manifest.id =" in line)
+    lines.insert(index + 1, f"       OR manifest.id='{('f' * 32)}'\n")
+    with pytest.raises(ValueError, match="historical release predicate"):
+        pin_definition(definition, "ab" * 16)
