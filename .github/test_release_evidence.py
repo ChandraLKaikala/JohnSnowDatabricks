@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from release_evidence import new_record, record_stage, add_digest, load_record, save_record
+from release_evidence import main, new_record, record_stage, add_digest, load_record, save_record
 from unittest.mock import patch
 
 
@@ -116,6 +116,27 @@ class EvidenceTests(unittest.TestCase):
             save_record(self.record(), output)
             self.assertTrue(output.is_file())
             self.assertEqual(existing.read_text(), "another operation owns this")
+
+
+
+    def test_existing_future_timestamp_cannot_attest_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            record = self.record()
+            record["observed_at"] = "2999-01-01T00:00:00+00:00"
+            path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "chronology"):
+                load_record(path, self.record())
+
+    def test_summary_requires_existing_record_instead_of_creating_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "missing.json"
+            with patch("sys.argv", [
+                "release_evidence.py", str(output), "--repository", "ChandraLKaikala/JohnSnowDatabricks",
+                "--commit", "a" * 40, "--target", "dev", "--operation", "deploy", "--summary",
+            ]), self.assertRaisesRegex(ValueError, "existing record"):
+                main()
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

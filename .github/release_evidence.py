@@ -65,6 +65,9 @@ def load_record(path, fresh):
             or any(record[key] != fresh[key] for key in set(fresh) - mutable)):
         raise ValueError("Cannot reuse evidence for another commit, target, operation, or run attempt")
     started = _utc_timestamp(record["observed_at"])
+    upper_bound = _utc_timestamp(fresh["observed_at"])
+    if started > upper_bound:
+        raise ValueError("Invalid recorded release start chronology")
     stages = record["stages"]
     if type(stages) is not dict or set(stages) != set(STAGES):
         raise ValueError("Unexpected release evidence stages")
@@ -74,7 +77,8 @@ def load_record(path, fresh):
         status = stage["status"]
         _check_stage(fresh["operation"], name, status)
         expected = {"status"} if status == "not_run" else {"status", "observed_at"}
-        if set(stage) != expected or (status != "not_run" and _utc_timestamp(stage["observed_at"]) < started):
+        if set(stage) != expected or (status != "not_run" and
+                                      not started <= _utc_timestamp(stage["observed_at"]) <= upper_bound):
             raise ValueError("Invalid recorded release stage fields or chronology")
     digests = record["input_sha256"]
     if (type(digests) is not dict or set(digests) - INPUT_NAMES
@@ -153,6 +157,8 @@ def main():
     fresh = new_record(args.repository, args.commit, args.target, args.operation,
                        run_id=os.environ.get("GITHUB_RUN_ID"), attempt=os.environ.get("GITHUB_RUN_ATTEMPT"))
     path = Path(args.path)
+    if args.summary and not path.exists():
+        raise ValueError("Summary requires an existing record")
     record = load_record(path, fresh) if path.exists() else fresh
     for name, source in args.input_digest:
         add_digest(record, name, source)
@@ -160,7 +166,8 @@ def main():
         raise ValueError("Stage and status must be supplied together")
     if args.stage:
         record_stage(record, args.stage, args.status)
-    save_record(record, path)
+    if not args.summary or args.stage or args.input_digest:
+        save_record(record, path)
     if args.summary:
         print("### Release acceptance stages\n")
         print(f"Source `{record['repository']}@{record['commit_sha']}`; target `{record['target']}`.\n")
