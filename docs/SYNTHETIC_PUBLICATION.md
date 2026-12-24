@@ -460,3 +460,5 @@ The native generated-data inventory validates candidate IDs and row limits
 even without an age qualifier. Noncanonical stale receipt or previous-release
 identities stop cleanup before any receipt update. These checks use generated
 data and do not change Marketplace access.
+
+Reviewed native source files are byte-bounded and checked against their Git sizes before loading. Runtime versions and Delta protocol evidence must fit the recorded types and ranges. Generated records preserve the declared types in core fields, and the local dashboard rejects nonfinite or duplicate retained evidence.

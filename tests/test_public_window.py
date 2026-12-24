@@ -132,3 +132,32 @@ class PublicWindowTests(unittest.TestCase):
             query = "".join(ds["queryLines"]).replace("`", "")
             self.assertIn(runner.SCHEMA + ".gold", query)
             self.assertTrue(query.startswith("SELECT "))
+
+    def test_workflow_fetch_rejects_foreign_revision_before_upstream_calls(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "RUNNER_TEMP": directory, "GITHUB_SHA": "wrong", "GITHUB_REF": "refs/heads/main",
+        }), patch.object(runner.source, "feed") as upstream:
+            with self.assertRaisesRegex(ValueError, "revision or branch"):
+                runner.main("fetch")
+            upstream.assert_not_called()
+
+    def test_matching_payload_does_not_certify_invalid_snapshot_provenance(self):
+        now = datetime.now(timezone.utc).isoformat()
+        rows = [{"code": "fixture"}]
+        expected = [["1", "1", "1", "true"]]
+        key = runner.digest(runner.pack(rows))
+        for receipt in (
+            [key, key],
+            [key, key, "not-a-revision", now],
+            [key, key, SHA, "not-a-timestamp"],
+        ):
+            with self.subTest(receipt=receipt), patch.object(runner, "install"), patch.object(
+                runner, "statement", side_effect=[expected, [], expected, [receipt]],
+            ):
+                with self.assertRaisesRegex(ValueError, "readback"):
+                    runner.publish(rows, now, SHA)
+
+    def test_snapshot_projection_requires_canonical_count(self):
+        for invalid in ("01", "+1", " 1", "1\n", True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                runner.verify([["1", "1", invalid, "true"]], 1)

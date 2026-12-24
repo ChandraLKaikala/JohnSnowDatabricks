@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 from urllib.error import HTTPError
@@ -39,34 +40,54 @@ def sql_contract():
     return columns, primary_key
 
 
-def file_digest(path):
-    if not 12 <= path.stat().st_size <= MAX_BYTES:
+def parquet_digest(data):
+    before = os.fstat(data.fileno())
+    if not stat.S_ISREG(before.st_mode) or not 12 <= before.st_size <= MAX_BYTES:
         raise ValueError("Public Parquet batch is missing or oversized")
+    if data.read(4) != b"PAR1":
+        raise ValueError("Expected a Parquet file")
+    data.seek(-4, os.SEEK_END)
+    if data.read(4) != b"PAR1":
+        raise ValueError("Incomplete Parquet file")
+    data.seek(0)
+    digest = hashlib.sha256()
+    remaining = before.st_size
+    while remaining:
+        chunk = data.read(min(1024 * 1024, remaining))
+        if not chunk:
+            raise ValueError("Public Parquet batch changed before hashing")
+        digest.update(chunk)
+        remaining -= len(chunk)
+    after = os.fstat(data.fileno())
+    if (data.read(1)
+            or (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+        raise ValueError("Public Parquet batch changed during hashing")
+    data.seek(0)
+    return digest.hexdigest(), before.st_size
+
+
+def file_digest(path):
     with path.open("rb") as data:
-        if data.read(4) != b"PAR1":
-            raise ValueError("Expected a Parquet file")
-        data.seek(-4, 2)
-        if data.read(4) != b"PAR1":
-            raise ValueError("Incomplete Parquet file")
-        data.seek(0)
-        return hashlib.file_digest(data, "sha256").hexdigest()
+        return parquet_digest(data)[0]
 
 
-def files_request(method, remote, local=None):
+def files_request(method, remote, local=None, *, expected_digest=None):
     host = os.getenv("DATABRICKS_HOST", "").rstrip("/")
     token = os.getenv("DATABRICKS_TOKEN")
     if host != refresh.WORKSPACE or not token:
         raise ValueError("Expected the authorized workspace credentials")
     target = host + "/api/2.0/fs/files" + remote
     headers = {"Authorization": "Bearer " + token}
-    if local is not None:
-        headers.update({"Content-Type": "application/octet-stream",
-                        "Content-Length": str(local.stat().st_size)})
     opener = build_opener(refresh.NoRedirect())
     if local is None:
         with opener.open(Request(target, method=method, headers=headers), timeout=45):
             return
     with local.open("rb") as payload:
+        actual_digest, size = parquet_digest(payload)
+        if actual_digest != expected_digest:
+            raise ValueError("Public Parquet digest changed before upload")
+        headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(size)})
         with opener.open(Request(target, method=method, headers=headers, data=payload), timeout=90):
             return
 
@@ -107,12 +128,12 @@ def publish(path, revision, expected_digest):
         raise ValueError("Staged history file did not match the protected revision or digest")
     comparable = comparable_columns(columns, primary_key)
     attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
-    if not re.fullmatch(r"[0-9]{1,20}-[0-9]{1,12}", attempt):
+    if not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,11}", attempt):
         raise ValueError("Unexpected GitHub run attempt")
     sql = refresh.statement
     schema = refresh.SCHEMA + "_history"
     catalog, namespace = map(identifier, schema.split("."))
-    sql(f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT '{MARKER}'")
+    sql(f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT '{MARKER}'", require_rows=False)
     owner = sql(
         f"SELECT comment FROM {catalog}.information_schema.schemata WHERE schema_name = :name",
         {"name": namespace},
@@ -122,7 +143,7 @@ def publish(path, revision, expected_digest):
 
     table = f"{schema}.{TABLE}"
     volume = f"{schema}.{VOLUME}"
-    sql(f"CREATE VOLUME IF NOT EXISTS {volume} COMMENT '{MARKER}'")
+    sql(f"CREATE VOLUME IF NOT EXISTS {volume} COMMENT '{MARKER}'", require_rows=False)
     volume_info = sql(
         f"SELECT comment, volume_type FROM {catalog}.information_schema.volumes "
         "WHERE volume_schema = :schema AND volume_name = :name",
@@ -141,7 +162,7 @@ def publish(path, revision, expected_digest):
     # Unique per workflow attempt. Avoid reuse after a partial or unacknowledged upload.
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
-    files_request("PUT", remote, path)
+    files_request("PUT", remote, path, expected_digest=expected_digest)
     result = sql(f"SELECT count(*), count(DISTINCT {primary_key}), min(length(trim(CAST({primary_key} AS STRING)))) FROM {staging}")
     if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
             or result[0][0] != result[0][1] or int(result[0][2]) < 1):
@@ -156,9 +177,9 @@ LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
         sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
-FROM {staging} WHERE FALSE""")
+FROM {staging} WHERE FALSE""", require_rows=False)
     sql(merge_sql(table, staging, columns, primary_key),
-        {"digest": expected_digest, "revision": revision})
+        {"digest": expected_digest, "revision": revision}, require_rows=False)
     changed = differences(comparable)
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
 count_if(dst.{primary_key} IS NULL OR ({changed}))

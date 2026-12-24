@@ -29,6 +29,8 @@ def references_secrets(value):
 def check_workflow(workflow):
     if set(workflow["on"]) != {"push", "pull_request", "workflow_dispatch"}:
         raise ValueError("Only main push, pull request, and manual release events are allowed")
+    if workflow["on"]["push"] != {"branches": ["main"]}:
+        raise ValueError("Push validation must run only on main to avoid duplicate feature PR checks")
     if workflow["on"]["pull_request"].get("branches") != ["main"]:
         raise ValueError("Pull requests must target main")
     if workflow.get("permissions") != {"contents": "read"}:
@@ -266,6 +268,7 @@ class WorkflowAccessTests(unittest.TestCase):
 set -euo pipefail
 workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$VALIDATION_WORKFLOW/runs"
 job_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/4/jobs"
+new_attempt="repos/$GITHUB_REPOSITORY/actions/runs/123/attempts/5/jobs"
 head="repos/$GITHUB_REPOSITORY/git/ref/heads/main"
 if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_sha=$GITHUB_SHA -F per_page=1 --jq "* ]]; then
     if [[ "$MOCK_RUN_SHA" == absent ]]; then
@@ -277,12 +280,21 @@ if [[ "$*" == "api --method GET $workflow -f branch=main -f event=push -f head_s
     if [[ "$MOCK_RUN_SHA" == appearing ]]; then
         MOCK_RUN_SHA="$GITHUB_SHA"
     fi
+    if [[ "$MOCK_CONCLUSION" == "superseded" && -e "$JOB_READ_MARKER" ]]; then
+        printf '123\\t5\\t%s\\tin_progress\\n' "$MOCK_RUN_SHA"
+        exit 0
+    fi
     if [[ "$MOCK_CONCLUSION" == "missing_job" ]]; then
         printf '123\\t4\\t%s\\tin_progress\\n' "$MOCK_RUN_SHA"
     else
         printf '123\\t4\\t%s\\tcompleted\\n' "$MOCK_RUN_SHA"
     fi
 elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$VALIDATION_JOB\\""* ]]; then
+    if [[ "$MOCK_CONCLUSION" == "superseded" ]]; then
+        touch "$JOB_READ_MARKER"
+        printf 'completed\\tsuccess\\n'
+        exit 0
+    fi
     if [[ "$MOCK_CONCLUSION" == "eventual" && -e "$POLL_MARKER" ]]; then
         printf 'completed\\tsuccess\\n'
     elif [[ "$MOCK_CONCLUSION" == "missing_job" || "$MOCK_CONCLUSION" == "completed_without_job" ]]; then
@@ -292,6 +304,8 @@ elif [[ "$*" == "api --paginate $job_attempt --jq "* && "$*" == *".name == \\"$V
     else
         printf '%s\\n' "$MOCK_CONCLUSION"
     fi
+elif [[ "$*" == "api --paginate $new_attempt --jq "* && "$MOCK_CONCLUSION" == "superseded" ]]; then
+    exit 0
 elif [[ "$*" == "api $head --jq .object.sha" ]]; then
     printf '%s\\n' "$MOCK_MAIN_SHA"
 else
@@ -302,6 +316,7 @@ fi
             for checkout_sha, run_sha, conclusion, main_sha, expected in (
                 (sha, sha, "completed\tsuccess", sha, ""),
                 (sha, sha, "eventual", sha, ""),
+                (sha, sha, "superseded", sha, "latest attempt"),
                 (sha, "appearing", "completed\tsuccess", sha, ""),
                 (sha, sha, "pending", sha, "latest attempt"),
                 (sha, sha, "missing_job", sha, "latest attempt"),
@@ -317,6 +332,8 @@ fi
                 with self.subTest(checkout=checkout_sha, run=run_sha, conclusion=conclusion, main=main_sha):
                     marker = sandbox / "poll_started"
                     marker.unlink(missing_ok=True)
+                    job_marker = sandbox / "job_read"
+                    job_marker.unlink(missing_ok=True)
                     outcome = subprocess.run(
                         ["bash", "-eo", "pipefail", "-c", gate],
                         env={**os.environ, "PATH": f"{sandbox}:{os.environ['PATH']}",
@@ -324,7 +341,7 @@ fi
                              "VALIDATION_WORKFLOW": VALIDATION_WORKFLOW, "VALIDATION_JOB": VALIDATION_JOB,
                              "CHECKOUT_SHA": checkout_sha, "MOCK_RUN_SHA": run_sha,
                              "MOCK_CONCLUSION": conclusion, "MOCK_MAIN_SHA": main_sha,
-                             "POLL_MARKER": str(marker)},
+                             "POLL_MARKER": str(marker), "JOB_READ_MARKER": str(job_marker)},
                         capture_output=True, text=True, timeout=10,
                     )
                     self.assertEqual(outcome.returncode, int(bool(expected)), outcome.stderr)
@@ -334,6 +351,12 @@ fi
                         self.assertFalse(marker.exists())
                     if expected:
                         self.assertIn(expected, outcome.stdout)
+
+    def test_rejects_duplicate_feature_push_validation(self):
+        workflow = deepcopy(self.workflow)
+        workflow["on"]["push"]["branches"].append("fix/**")
+        with self.assertRaisesRegex(ValueError, "duplicate feature PR"):
+            check_workflow(workflow)
 
     def test_rejects_untrusted_trigger(self):
         workflow = deepcopy(self.workflow)

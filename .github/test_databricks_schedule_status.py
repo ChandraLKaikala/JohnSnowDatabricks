@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from databricks_schedule_status import latest_daily_tick, recent_runs, summarize
+from databricks_schedule_status import latest_daily_tick, marketplace_refresh_note, recent_runs, summarize
 
 
 UTC = timezone.utc
@@ -163,6 +163,14 @@ class ScheduleStatusTests(unittest.TestCase):
                          datetime(2026, 3, 8, 6, 0, tzinfo=UTC))
         exotic = {**schedule, "quartz_cron_expression": "0 30 2 * * ?"}
         self.assertIsNone(latest_daily_tick(exotic, datetime(2026, 3, 8, 15, tzinfo=UTC)))
+
+    def test_job_status_does_not_attest_to_marketplace_processing(self):
+        resource = "jobs.drugsafety360_refresh"
+        flag = {"name": "marketplace_use_authorized", "default": "false"}
+        self.assertIn("disabled", marketplace_refresh_note(resource, {"parameters": [flag]}))
+        for flags in ([flag, flag], [{**flag, "default": "true"}], [], None):
+            self.assertIn("not established", marketplace_refresh_note(resource, {"parameters": flags}))
+        self.assertIsNone(marketplace_refresh_note("jobs.public_refresh", {}))
 
     def test_host_clock_requires_an_explicit_timezone(self):
         naive = self.now.replace(tzinfo=None)

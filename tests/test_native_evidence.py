@@ -609,3 +609,40 @@ def test_recorded_evidence_requires_chronology_and_consistent_scope(checkout, pr
         report["harness_report"]["cases"][2]["started_at_utc"] = "2026-12-23T23:59:59+00:00"
     with pytest.raises(ValueError):
         evidence.verify_recorded_pair(request, report, manifest, manifest["manifest_sha256"])
+
+
+def test_source_manifest_rejects_files_larger_than_reviewed_identity_before_hashing(checkout):
+    root, manifest = checkout
+    path = root / "synthetic/native_evidence.py"
+    path.write_bytes(path.read_bytes() + b" " * 1_000_000)
+    with pytest.raises(ValueError, match="source differs"):
+        evidence.verify_source_manifest(manifest, manifest["manifest_sha256"], root)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("python_version", "3.12.0" + "x" * 200),
+    ("spark_version", "3.5.8" + "x" * 200),
+    ("python_implementation", ["CPython"]),
+    ("databricks", {"dbr_version": "17.3\n", "dbsql_version": None, "u_build_hash": "u", "r_build_hash": "r"}),
+    ("databricks", {"dbr_version": "17.3", "dbsql_version": "", "u_build_hash": "u", "r_build_hash": "r"}),
+])
+def test_runtime_evidence_rejects_unbounded_or_ambiguous_metadata(checkout, field, value):
+    _, manifest = checkout
+    runtime = complete_fixture(manifest)["runtime"]
+    runtime[field] = value
+    with pytest.raises(ValueError, match="runtime metadata"):
+        evidence._validate_runtime(runtime)
+
+
+@pytest.mark.parametrize(("name", "value"), [("version", 2**63), ("min_reader_version", 2**32)])
+def test_delta_evidence_rejects_out_of_range_protocol_and_version(name, value):
+    detail = {"format": "delta", "id": "00000000-0000-0000-0000-000000000001",
+              "minReaderVersion": value if name == "min_reader_version" else 1, "minWriterVersion": 2}
+
+    def sql(statement):
+        return ([SimpleNamespace(asDict=lambda: detail)] if statement.startswith("DESCRIBE DETAIL")
+                else [[value if name == "version" else 1]])
+
+    schema = "workspace.drugsafety360_synthetic_acceptance_" + "a" * 32
+    retained = evidence._delta_evidence(sql, [schema])
+    assert all(item["status"] == "unavailable" for item in retained.values())
