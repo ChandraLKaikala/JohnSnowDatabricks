@@ -81,7 +81,7 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
                 recovery_evidence(read, target)
 
         state(manifest, ("attempt", receipt[1], target, '{"status":"published","scenario":"label-change"}'))
-        with pytest.raises(RuntimeError, match="does not match the manifest scenario"):
+        with pytest.raises(RuntimeError, match="does not match the recorded scenario"):
             recovery_evidence(read, target)
 
         invalid = encode({"scenario": "baseline", "generations": generations, "contracts": {}})
