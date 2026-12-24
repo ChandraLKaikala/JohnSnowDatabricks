@@ -79,22 +79,37 @@ def check_compatibility(config):
                 execution_budget(job)
             except ValueError as error:
                 sys.exit(f"Invalid execution budget for jobs.{key}: {error}")
-        tasks = job["tasks"]
-        loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
+        tasks = job.get("tasks")
+        if not isinstance(tasks, list) or not tasks or any(not isinstance(task, dict) for task in tasks):
+            sys.exit(f"Invalid serverless task declaration: {key}")
+        loop_tasks = []
+        for task in tasks:
+            if "for_each_task" not in task:
+                continue
+            container = task["for_each_task"]
+            child = container.get("task") if isinstance(container, dict) else None
+            if not isinstance(child, dict) or "for_each_task" in child:
+                sys.exit(f"Unsupported nested for_each serverless task declaration: {key}")
+            loop_tasks.append(child)
         if job.get("job_clusters") or any(
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
         environments = {}
-        for item in job.get("environments", []):
-            environment = item.get("environment_key")
-            if (not isinstance(environment, str) or not environment.strip()
+        raw_environments = job.get("environments", [])
+        if not isinstance(raw_environments, list):
+            sys.exit(f"Invalid serverless environment declaration: {key}")
+        for item in raw_environments:
+            environment = item.get("environment_key") if isinstance(item, dict) else None
+            if (not isinstance(environment, str) or not environment or environment != environment.strip()
                     or environment in environments or not isinstance(item.get("spec"), dict)):
                 sys.exit(f"Invalid or duplicate serverless environment declaration: {key}")
             environments[environment] = item["spec"]
         for task in (*tasks, *loop_tasks):
-            if task.get("environment_key") and task["environment_key"] not in environments:
-                sys.exit(f"Undefined serverless task environment: {key}")
+            if "environment_key" in task:
+                environment = task["environment_key"]
+                if type(environment) is not str or environment not in environments:
+                    sys.exit(f"Undefined serverless task environment: {key}")
         for environment, spec in environments.items():
             dependencies = spec.get("dependencies", [])
             if not isinstance(dependencies, list):

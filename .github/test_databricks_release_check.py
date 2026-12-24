@@ -180,6 +180,27 @@ class FreeEditionTests(unittest.TestCase):
             check_compatibility({"resources": self.resources})
 
 
+
+    def test_nested_for_each_task_cannot_hide_classic_compute_at_deeper_level(self):
+        job = self.resources["jobs"]["refresh"]
+        child = job["tasks"][0]["for_each_task"]["task"]
+        child["for_each_task"] = {"task": {"task_key": "inner", "new_cluster": {"num_workers": 1}}}
+        with self.assertRaisesRegex(SystemExit, "nested for_each"):
+            check_compatibility({"resources": self.resources})
+
+    def test_job_cannot_pass_with_undefined_or_malformed_environment_declarations(self):
+        job = self.resources["jobs"]["refresh"]
+        for environment in (None, [None], [{"environment_key": " adopted ", "spec": {}}]):
+            with self.subTest(environment=environment):
+                job["environments"] = environment
+                with self.assertRaisesRegex(SystemExit, "environment declaration"):
+                    check_compatibility({"resources": self.resources})
+        job["environments"] = []
+        job["tasks"][0]["environment_key"] = ["malformed"]
+        with self.assertRaisesRegex(SystemExit, "environment"):
+            check_compatibility({"resources": self.resources})
+
+
 class LiveTimeoutTests(unittest.TestCase):
     def setUp(self):
         self.settings = {
