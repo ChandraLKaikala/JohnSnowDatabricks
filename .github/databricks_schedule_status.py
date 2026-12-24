@@ -173,6 +173,19 @@ def recent_runs(job_id, now):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")
 
 
+def marketplace_refresh_note(resource, settings):
+    """Describe the currently configured provider gate separately from job status."""
+    if resource != "jobs.drugsafety360_refresh":
+        return None
+    parameters = settings.get("parameters")
+    if isinstance(parameters, list) and all(isinstance(item, dict) for item in parameters):
+        grants = [item.get("default") for item in parameters
+                  if item.get("name") == "marketplace_use_authorized"]
+        if grants == ["false"]:
+            return "Marketplace processing is disabled by the current job default."
+    return "Marketplace processing authorization was not established by this check."
+
+
 def main():
     now = datetime.now(timezone.utc)
     for resource, (_, job_id) in PROTECTED_RESOURCES.items():
@@ -181,6 +194,9 @@ def main():
         settings = databricks_get("jobs", job_id)["settings"]
         status = summarize(settings.get("schedule", {}), recent_runs(job_id, now), now)
         print(f"\n{resource} ({job_id}) **{status['status']}**")
+        note = marketplace_refresh_note(resource, settings)
+        if note:
+            print(f"- {note} Job success alone does not establish a Marketplace data refresh.")
         if status.get("expected"):
             print(f"- Expected daily slot at {status['expected'].isoformat()}")
         for label, key in (("Latest observed scheduled run", "latest"), ("Latest observed scheduled failure", "last_failure")):

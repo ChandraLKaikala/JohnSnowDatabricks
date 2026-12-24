@@ -258,3 +258,5 @@ The credential check validates one bounded Jobs API response. Error-shaped paylo
 The required `validate` job runs for feature pull requests targeting `main` and again on the resulting push to `main`. Open a draft PR for early branch validation. Feature pushes do not start a duplicate run on top of the PR validation.
 
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
+
+For the bound DrugSafety job, the status report distinguishes the current Marketplace authorization default from execution success. An authorization-only success is not evidence of refreshed licensed data.
