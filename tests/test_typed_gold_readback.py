@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from py4j.protocol import Py4JJavaError
 from pyspark.sql import SparkSession
 import pytest
 
@@ -86,3 +87,29 @@ def test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases(spark):
 def test_mart_selection_cannot_change_query_scope():
     with pytest.raises(ValueError, match="synthetic Gold"):
         mart_query("unknown")
+
+
+def test_typed_readback_distinguishes_empty_mart_from_damaged_payload(spark):
+    release_id = "a" * 32
+    generation_ids = {source: str(index + 1) * 64 for index, source in enumerate(MARTS)}
+    stamp = datetime(2026, 12, 10)
+    spark.createDataFrame([
+        ("manifest", release_id, release_id,
+         encode({"scenario": "baseline", "generations": generation_ids}), stamp),
+        ("attempt", "b" * 32, release_id, '{"status":"published","scenario":"baseline"}', stamp),
+    ], "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+    ).createOrReplaceTempView("typed_readback_status")
+    sql = mart_query("frequency_mix").replace(STATE, "typed_readback_status").replace(GENERATIONS, "typed_readback_generations")
+
+    def read(payload):
+        spark.createDataFrame([(generation_ids["adr"], "adr", payload)],
+                              "id string, source string, gold_rows string"
+                              ).createOrReplaceTempView("typed_readback_generations")
+        return spark.sql(sql, args={"publication_id": release_id}).collect()
+
+    assert read('{"frequency_mix": []}') == []
+    for payload in ('{}', '{"frequency_mix": null}', '{"frequency_mix": [null]}',
+                    '{"frequency_mix": [{"frequency": "common"}]}',
+                    '{"frequency_mix": [{"frequency": "common", "reference_rows": -1}]}'):
+        with pytest.raises(Py4JJavaError, match="Invalid synthetic Gold mart evidence"):
+            read(payload)

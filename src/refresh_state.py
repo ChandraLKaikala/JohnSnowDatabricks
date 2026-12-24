@@ -1,6 +1,7 @@
 """Refresh plans for the single-writer DrugSafety360 notebook job."""
 
 import json
+import math
 import re
 from uuid import uuid4
 
@@ -101,11 +102,19 @@ def _unique_json_object(pairs):
     return values
 
 
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Nonfinite refresh plan number")
+    return number
+
+
 def parse_state(row):
-    if row["status"] not in {"started", "succeeded", "quality_failed"}:
+    if row["status"] not in ("started", "succeeded", "quality_failed"):
         raise RuntimeError("Invalid refresh state status.")
     try:
-        plan = json.loads(row["plan"], object_pairs_hook=_unique_json_object)
+        plan = json.loads(row["plan"], object_pairs_hook=_unique_json_object,
+                          parse_float=_finite_float, parse_constant=_finite_float)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("Invalid refresh state plan.") from exc
     if (not isinstance(plan, dict) or not isinstance(row["poll_id"], str)
@@ -227,11 +236,18 @@ def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id="")
                 or len(set(verified)) != len(verified)):
             raise RuntimeError("Invalid Silver recovery evidence.")
         reusable = set(verified)
+    previous_snapshots = previous.get("snapshots", {})
+    previous_versions = previous.get("versions", {})
+    if (not isinstance(previous_snapshots, dict) or not isinstance(previous_versions, dict)
+            or any(not isinstance(value, dict) for value in previous_versions.values())
+            or (previous and any(not isinstance(value, str) or not value.strip()
+                                 for value in previous_snapshots.values()))):
+        raise RuntimeError("Invalid prior refresh lineage metadata.")
     plan = {"poll_id": poll_id, "job_run_id": job_run_id, "snapshots": snapshot_ids, "versions": TRANSFORM_VERSIONS,
             "silver": [], "gold": []}
     for source, snapshot in snapshot_ids.items():
-        versions = previous.get("versions", {}).get(source, {})
-        source_changed = previous.get("snapshots", {}).get(source) != snapshot
+        versions = previous_versions.get(source, {})
+        source_changed = previous_snapshots.get(source) != snapshot
         if (source not in reusable or source_changed or versions.get("silver") != TRANSFORM_VERSIONS[source]["silver"]
                 or silver_needs_repair(spark, catalog, source)):
             plan["silver"].append(source)
@@ -242,6 +258,8 @@ def refresh_plan(spark, catalog, poll_id, snapshot_ids, prior, *, job_run_id="")
 
 
 def record_state(spark, ops, status, plan):
+    encoded = json.dumps(plan, sort_keys=True, allow_nan=False)
+    parse_state({"status": status, "poll_id": plan.get("poll_id"), "plan": encoded})
     table = f"{ops}.refresh_state"
     sequence = 1
     if spark.catalog.tableExists(table):
@@ -249,7 +267,6 @@ def record_state(spark, ops, status, plan):
         sequence += checked_sequence(history)
     if sequence > 2 ** 63 - 1:
         raise RuntimeError("Invalid refresh state sequence overflow.")
-    encoded = json.dumps(plan, sort_keys=True)
     event = spark.createDataFrame(
         [(plan["poll_id"], status, encoded, sequence)],
         "poll_id string, status string, plan string, event_sequence long",

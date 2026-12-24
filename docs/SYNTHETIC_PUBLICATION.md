@@ -161,7 +161,8 @@ authorization in [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 
 The synthetic generation preview is read-only. Initialization creates an empty active pointer only when both the publication state and generation tables are empty. A missing or empty pointer with publication history, malformed generation maps, duplicate manifests, and active releases without exactly one successful publication receipt fail closed. Physical deletion requires separate evidence for age and concurrent-writer retention safeguards.
 
-The release-pin verifier retains one statement identity and attempts cancellation after a lost polling response, timeout or inconsistent statement ID. Truncated or multi-chunk verification results cannot authorize a draft change.
+The release-pin verifier retains one statement identity and attempts cancellation after a lost polling response, timeout, inconsistent statement ID, or
+unrecognized response status. Truncated or multi-chunk verification results cannot authorize a draft change.
 Generated fixtures reject unknown scenario names rather than silently choosing the baseline. Canonical JSON refuses nonfinite numeric values; existing valid fixture fingerprints are unchanged.
 For repeatable local timing evidence, use `python -m synthetic.benchmark --copies 1000 --repeats 3`. Each repetition starts an independent in-memory SQLite publication and reports initial, unchanged-baseline, changed and unchanged-changed phases with median/min/max and sample timings. At most five repetitions and 5,000 combined copies are accepted; these are local timings, not Databricks DBU measurements.
 
@@ -174,7 +175,8 @@ the `publication_id` string parameter to the reviewed release ID. The query
 requires the same unique manifest and timestamped receipt evidence as the
 dashboard, plus one matching generation for the relevant source. Counts are `BIGINT`, flags are `BOOLEAN`, and missing
 text dimensions stay `NULL`. Missing or ambiguous release evidence yields no
-rows. Malformed typed data can fail the query. Use the receipt verifier or
+rows. An explicit empty mart array is a valid empty result. A missing or null
+mart array, null rows, or missing or negative count fields fail the read. Use the receipt verifier or
 native recovery runbook when diagnosing empty results or invalid data.
 
 The query reads the fixed synthetic schema with an explicit release ID.
@@ -197,7 +199,7 @@ report = benchmark_readback(
 
 The read-only benchmark returns one aggregate signature per mart and sample.
 It reports row counts, two deterministic checksums and wall-clock timings, and
-rejects a changed, empty or unavailable result. The timing includes result
+rejects a changed, empty, malformed or out-of-range result. The timing includes result
 delivery and may include runtime warmup or caching. An existing SQL warehouse
 adapter can supply the same named parameter and use a `warehouse:<id>` reference.
 These measurements cover reads of generated data. They do not measure provider
@@ -413,7 +415,9 @@ interface. It records two module source-file hashes and healthy-table Delta
 versions, but its supplied Git/runtime reference and cached-code identity still
 require manual verification when used without this wrapper. Its first-case
 failure boundary preserves completed file hashes and a safe partial report
-before any SQL if source-file reading fails. All nine case names are unchanged.
+before any SQL if source-file reading fails. It rejects invalid runtime references
+before SQL and verifies positive staging counts, valid Delta versions and the
+final active release against the rollback case. All nine case names are unchanged.
 
 ### Retained typed change evidence
 
@@ -444,3 +448,15 @@ PR132 merge, this work continues on `audit/2026-12-14-drugsafety-native-evidence
 read the new files and repeated all 42 new cases successfully. Prepare the
 future approved native manifest from its selected exact published commit,
 not by substituting a different commit label into the local manifest.
+
+The local SQLite publisher requires an open staged observation before preparing
+generations. It checks that the observation transitions exactly once in the
+same transaction that changes reader visibility. Stored Silver and Gold JSON
+must have unique properties and finite numeric values. An optional HTML
+report cannot alias the SQLite database, and successful rendering replaces
+the previous report atomically.
+
+The native generated-data inventory validates candidate IDs and row limits
+even without an age qualifier. Noncanonical stale receipt or previous-release
+identities stop cleanup before any receipt update. These checks use generated
+data and do not change Marketplace access.

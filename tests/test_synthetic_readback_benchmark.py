@@ -70,3 +70,19 @@ def test_benchmark_stops_on_drift_or_bad_run_arguments():
 def test_benchmark_rejects_empty_or_malformed_signatures(rows):
     with pytest.raises(RuntimeError):
         signature(rows)
+
+
+@pytest.mark.parametrize("rows", [
+    [(True, 1, 1)],
+    [("01", 2, 3)],
+    [(1, "-0", 2)],
+    [(1, 2, 2**63)],
+    [(1, 2, -2**63 - 1)],
+    [(2**63, 2, 3)],
+    [None],
+    ["123"],
+    None,
+])
+def test_benchmark_rejects_noncanonical_or_out_of_range_results(rows):
+    with pytest.raises(RuntimeError, match="signature"):
+        signature(rows)

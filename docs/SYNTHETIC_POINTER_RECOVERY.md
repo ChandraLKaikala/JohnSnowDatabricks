@@ -16,8 +16,8 @@ print(evidence)
 The diagnostic reads pointer rows even when the normal reader blocks. It reports
 missing, empty, malformed or conflicting pointer state, and distinguishes one
 slot that points to the chosen release from a slot that points elsewhere. It
-requires one historical manifest and a unique successful receipt, resolves all
-three source generations, and validates all seven Gold marts from their fixtures.
+requires one historical manifest and a unique successful receipt carrying the
+same recorded activation time, resolves all three source generations, and validates all seven Gold marts from their fixtures.
 An open attempt, invalid generation, mismatched release evidence, or changing
 control metadata stops assessment. Generated local Spark tests exercise these
 cases over temporary views. Managed Databricks verification is separate.

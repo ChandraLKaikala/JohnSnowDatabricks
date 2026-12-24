@@ -1,5 +1,7 @@
 """Execute the diagnostic against generated Spark temp views without writing Delta."""
 
+from datetime import datetime
+
 import pytest
 from pyspark.sql import SparkSession
 
@@ -27,9 +29,11 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
     receipt = ("attempt", "c" * 32, target, '{"status":"published","scenario":"baseline"}')
 
     def state(*rows):
-        spark.createDataFrame(rows, "kind string, id string, manifest_id string, payload string").createOrReplaceTempView(
-            "recovery_state"
-        )
+        stamp = datetime(2026, 12, 10)
+        stamped = [(*row, stamp) if len(row) == 4 else row for row in rows]
+        spark.createDataFrame(
+            stamped, "kind string, id string, manifest_id string, payload string, recorded_at timestamp",
+        ).createOrReplaceTempView("recovery_state")
 
     def set_candidates(rows):
         schema = "id string, source string, fingerprint string, transform_version string, silver_rows string, gold_rows string"
@@ -71,8 +75,13 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
         with pytest.raises(RuntimeError, match="identity is invalid"):
             recovery_evidence(read, target)
 
+        for invalid in ((*receipt, None), (*receipt, datetime(2026, 12, 11))):
+            state(manifest, invalid)
+            with pytest.raises(RuntimeError, match="identity is invalid"):
+                recovery_evidence(read, target)
+
         state(manifest, ("attempt", receipt[1], target, '{"status":"published","scenario":"label-change"}'))
-        with pytest.raises(RuntimeError, match="does not match the manifest scenario"):
+        with pytest.raises(RuntimeError, match="does not match the recorded scenario"):
             recovery_evidence(read, target)
 
         invalid = encode({"scenario": "baseline", "generations": generations, "contracts": {}})

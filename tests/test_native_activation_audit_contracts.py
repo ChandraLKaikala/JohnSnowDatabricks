@@ -109,3 +109,11 @@ def test_pin_detects_concurrent_file_change(tmp_path,monkeypatch):
     with pytest.raises(RuntimeError,match="changed during"):
         pin.pin_dashboard(target,"warehouse","b"*32)
     assert target.read_text()=="changed"
+
+
+def test_inventory_retains_unknown_entries_but_marks_possible_unwalked_children():
+    listing = Mock(return_value=iter([NS(path="/Users/test/subfolder", object_type=None)]))
+    rows, queued, incomplete = inventory()(NS(list=listing), "/Users/test", 10, (PermissionError,))
+    assert rows == [("/Users/test/subfolder", "UNKNOWN")]
+    assert queued == 0 and incomplete
+    listing.assert_called_once_with("/Users/test")

@@ -38,7 +38,17 @@ def check_authentication():
     )
     try:
         with build_opener(NoRedirect()).open(request, timeout=15) as response:
-            if response.status != 200 or not isinstance(json.load(response), dict):
+            limit = 1024 * 1024
+            raw = response.read(limit + 1)
+            if response.status != 200 or len(raw) > limit:
+                sys.exit("Databricks Jobs API returned an unexpected authentication response.")
+            evidence = parse_release_evidence(raw.decode("utf-8"))
+            jobs = evidence.get("jobs")
+            if (not isinstance(jobs, list) or len(jobs) > 1
+                    or any(not isinstance(job, dict) or type(job.get("job_id")) is not int
+                           or job["job_id"] <= 0 for job in jobs)
+                    or ("has_more" in evidence and type(evidence["has_more"]) is not bool)
+                    or "error_code" in evidence):
                 sys.exit("Databricks Jobs API returned an unexpected authentication response.")
     except HTTPError as error:
         sys.exit(f"Databricks Jobs API authentication probe failed with HTTP {error.code}.")
@@ -155,13 +165,6 @@ def databricks_get(kind, identity):
     identity_fields = {"jobs": "job_id", "pipelines": "pipeline_id", "apps": "name"}
     if kind not in identity_fields:
         sys.exit("Unknown protected resource type.")
-    def unique_object(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate response key")
-            result[key] = value
-        return result
     try:
         result = subprocess.run(
             ["databricks", kind, "get", identity, "-o", "json"],
@@ -170,7 +173,7 @@ def databricks_get(kind, identity):
             text=True,
             timeout=30,
         )
-        data = json.loads(result.stdout, object_pairs_hook=unique_object)
+        data = parse_release_evidence(result.stdout)
     except (subprocess.SubprocessError, OSError, ValueError):
         sys.exit(f"Read-only Databricks smoke check failed for {kind} {identity}.")
     if (not isinstance(data, dict) or type(data.get(identity_fields[kind])) not in (str, int)
@@ -418,8 +421,7 @@ def smoke_check(summary, config):
         print(f"Verified {resource}")
 
 
-def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
-    """Treat the saved plan, resolved configuration and summary as evidence."""
+def parse_release_evidence(raw):
     def unique_object(pairs):
         result = {}
         for key, value in pairs:
@@ -436,16 +438,21 @@ def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
             raise ValueError("Nonfinite JSON value")
         return number
 
+    result = json.loads(raw, object_pairs_hook=unique_object,
+                        parse_constant=reject_constant, parse_float=finite_float)
+    if not isinstance(result, dict):
+        raise ValueError("Release evidence must be a JSON object")
+    return result
+
+
+def load_release_json(path, *, max_bytes=16 * 1024 * 1024):
+    """Treat the saved plan, resolved configuration and summary as evidence."""
     try:
         with Path(path).open("rb") as document:
             raw = document.read(max_bytes + 1)
         if len(raw) > max_bytes:
             raise ValueError("Oversized release evidence")
-        result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                            parse_constant=reject_constant, parse_float=finite_float)
-        if not isinstance(result, dict):
-            raise ValueError("Release evidence must be a JSON object")
-        return result
+        return parse_release_evidence(raw.decode("utf-8"))
     except (OSError, UnicodeError, ValueError):
         sys.exit("Invalid or oversized Databricks release JSON evidence.")
 

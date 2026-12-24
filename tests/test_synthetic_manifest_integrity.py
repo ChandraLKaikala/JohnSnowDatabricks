@@ -29,8 +29,8 @@ def test_preview_blocks_invalid_history_and_keeps_valid_candidates(monkeypatch):
     with pytest.raises(RuntimeError, match="invalid manifest history"):
         publisher.unreferenced_generations()
     calls = []
-    publisher.run_sql = lambda sql: calls.append(sql) or [[0, "unused"]]
-    assert publisher.unreferenced_generations(limit=4) == ["unused"]
+    publisher.run_sql = lambda sql: calls.append(sql) or [[0, "d" * 64]]
+    assert publisher.unreferenced_generations(limit=4) == ["d" * 64]
     assert "LIMIT 4" in calls[0] and "LEFT ANTI JOIN referenced" in calls[0]
     publisher.run_sql = lambda _: [[0, None]]
     assert publisher.unreferenced_generations() == []

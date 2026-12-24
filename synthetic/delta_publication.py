@@ -15,6 +15,8 @@ from synthetic.publication import (
 SCHEMA_NAME = "workspace.drugsafety360_synthetic"
 GENERATIONS = f"{SCHEMA_NAME}.source_generations"
 STATE = f"{SCHEMA_NAME}.publication_state"
+_RELEASE_ID = re.compile(r"[0-9a-f]{32}")
+_GENERATION_ID = re.compile(r"[0-9a-f]{64}")
 
 
 def literal(value):
@@ -240,7 +242,8 @@ class DeltaPublication:
                 report = strict_object(payload)
             except (TypeError, ValueError) as error:
                 raise RuntimeError("Malformed stale receipt.") from error
-            if (not isinstance(attempt, str) or not attempt.strip() or attempt in seen
+            if (type(attempt) is not str or not _RELEASE_ID.fullmatch(attempt) or attempt in seen
+                    or (prior_id is not None and (type(prior_id) is not str or not _RELEASE_ID.fullmatch(prior_id)))
                     or report.get("status") != "started"):
                 raise RuntimeError("Malformed or duplicate stale receipt.")
             seen.add(attempt)
@@ -329,6 +332,7 @@ class DeltaPublication:
         rows = self.run_sql(f"""
             SELECT get_json_object(payload, '$.status'), manifest_id
             FROM {self.state_table} WHERE kind='attempt' AND id={literal(attempt)}
+            LIMIT 2
         """)
         if len(rows) != 1 or len(rows[0]) != 2:
             raise RuntimeError("Expected one synthetic publication receipt.")
@@ -593,14 +597,17 @@ class DeltaPublication:
             FROM invalid CROSS JOIN duplicates LEFT JOIN candidates ON true
             ORDER BY candidates.id
         """)
-        if not rows or any(row[0] is None or int(row[0]) != 0 for row in rows):
+        if not rows or any(len(row) != 2 or not (
+                type(row[0]) is int and row[0] == 0 or type(row[0]) is str and row[0] == "0")
+                for row in rows):
             raise RuntimeError("Synthetic generation preview blocked by ambiguous or invalid manifest history.")
-        candidates = [row[1] for row in rows if row[1] is not None]
-        if minimum_age_hours is not None and (
-                len(candidates) > limit or len(set(candidates)) != len(candidates)
-                or any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)
-                       for value in candidates)):
-            raise RuntimeError("Malformed age-qualified candidate inventory.")
+        if len(rows) == 1 and rows[0][1] is None:
+            return []
+        candidates = [row[1] for row in rows]
+        if (len(candidates) > limit
+                or any(type(value) is not str or not _GENERATION_ID.fullmatch(value) for value in candidates)
+                or len(set(candidates)) != len(candidates)):
+            raise RuntimeError("Malformed age-qualified or unqualified candidate inventory.")
         return candidates
 
     def publish(self, scenario, *, fail_before_activation=False):

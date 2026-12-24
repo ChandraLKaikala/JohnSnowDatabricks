@@ -162,3 +162,21 @@ def test_native_acceptance_digest_read_failure_retains_report_before_sql(monkeyp
     assert failure.value.__cause__ is cause
     assert "Generated source-file read failure" not in json.dumps(report)
     sql.assert_not_called()
+
+
+@pytest.mark.parametrize("reference", ["line\nbreak", "x" * 2049, "trailing\x7f"],
+                         ids=["newline", "too-long", "del-character"])
+def test_direct_native_harness_rejects_invalid_runtime_reference_before_sql(reference):
+    sql = Mock()
+    with pytest.raises(ValueError, match="runtime reference"):
+        native_acceptance.run_native_acceptance(sql, commit_sha="a" * 40, runtime_reference=reference)
+    sql.assert_not_called()
+
+
+@pytest.mark.parametrize("rows, minimum", [
+    ([], 0), ([[]], 0), ([[0], [1]], 0), ([[-1]], 0), ([[0]], 1),
+    ([[True]], 1), ([[2**63]], 0), ([["1"]], 0),
+])
+def test_native_acceptance_count_evidence_rejects_invalid_delta_results(rows, minimum):
+    with pytest.raises(AssertionError, match="Invalid SQL evidence"):
+        native_acceptance._bigint_evidence(rows, minimum, "Invalid SQL evidence")

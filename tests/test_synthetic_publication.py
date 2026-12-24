@@ -292,7 +292,8 @@ def test_missing_generation_repair_checks_expected_identity_before_merge(monkeyp
 
 
 def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypatch):
-    pending = [["first", "old", '{"status":"started"}'], ["racing", "old", '{"status":"started"}']]
+    first, racing, old = "1" * 32, "2" * 32, "a" * 32
+    pending = [[first, old, '{"status":"started"}'], [racing, old, '{"status":"started"}']]
     statements = []
 
     def read(sql):
@@ -305,15 +306,15 @@ def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypa
 
     def finish(attempt, status, prior_id, report):
         calls.append((attempt, status, prior_id, report["active_id_at_reconciliation"]))
-        return int(attempt == "first")
+        return int(attempt == first)
 
     monkeypatch.setattr(publisher, "finish_attempt", finish)
-    assert publisher.abandon_stale_attempts(age_minutes=50, limit=2) == ["first"]
+    assert publisher.abandon_stale_attempts(age_minutes=50, limit=2) == [first]
     [sql] = statements
     assert "timestampadd(MINUTE, -50, current_timestamp())" in sql and "LIMIT 2" in sql
     assert calls == [
-        ("first", "abandoned", "old", "last-good"),
-        ("racing", "abandoned", "old", "last-good"),
+        (first, "abandoned", old, "last-good"),
+        (racing, "abandoned", old, "last-good"),
     ]
     with pytest.raises(ValueError, match="receipt age"):
         publisher.abandon_stale_attempts(age_minutes=1)
@@ -953,3 +954,24 @@ def test_pin_rejects_bad_local_input_before_sql(monkeypatch, tmp_path, input_typ
     monkeypatch.setattr(dashboard_pin, "verify_published_release", unexpected)
     with pytest.raises(ValueError, match=match):
         dashboard_pin.pin_dashboard(target, "warehouse", "a" * 32)
+
+
+@pytest.mark.parametrize("status", [None, ["RUNNING"], {"state": ["RUNNING"]}, {"state": "sensitive untrusted token"}])
+def test_dashboard_poll_rejects_invalid_status_without_leaking_it_and_cancels(monkeypatch, status):
+    from synthetic import dashboard_pin
+
+    calls = []
+    statement_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+    def api(method, endpoint, body=None):
+        calls.append((method, endpoint))
+        if method == "post" and endpoint == dashboard_pin.STATEMENTS:
+            return {"statement_id": statement_id, "status": {"state": "RUNNING"}}
+        return {"statement_id": statement_id, "status": status}
+
+    monkeypatch.setattr(dashboard_pin, "cli_api", api)
+    monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="invalid statement status") as error:
+        dashboard_pin.verify_published_release("warehouse", "a" * 32)
+    assert "sensitive" not in str(error.value)
+    assert calls[-1] == ("post", f"{dashboard_pin.STATEMENTS}/{statement_id}/cancel")

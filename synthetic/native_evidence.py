@@ -304,7 +304,7 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
         if (type(approval_reference) is not str or not approval_reference.strip() or len(approval_reference) > 256
                 or any(ord(char) < 32 for char in approval_reference) or evidence_directory is None
                 or type(runtime_reference) is not str or not runtime_reference.strip() or len(runtime_reference) > 2048
-                or any(ord(char) < 32 for char in runtime_reference)):
+                or any(ord(char) < 32 or ord(char) == 127 for char in runtime_reference)):
             raise ValueError("Native execution needs recorded approval, a runtime reference and a new evidence directory")
         report.update(runtime_reference=runtime_reference, approval_reference=approval_reference)
         report["stage"] = "reserve_evidence"
@@ -435,7 +435,7 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
             or type(report.get("approval_reference")) is not str or not report["approval_reference"].strip()
             or len(report["approval_reference"]) > 256 or any(ord(char) < 32 for char in report["approval_reference"])
             or type(report.get("runtime_reference")) is not str or not report["runtime_reference"].strip()
-            or len(report["runtime_reference"]) > 2048 or any(ord(char) < 32 for char in report["runtime_reference"])
+            or len(report["runtime_reference"]) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in report["runtime_reference"])
             or harness.get("status") != "passed" or harness.get("commit_sha") != manifest["commit_sha"]
             or harness.get("runtime_reference") != report.get("runtime_reference")
             or harness.get("module_sha256") != {Path(name).name: manifest["files"][name]["sha256"]

@@ -114,3 +114,34 @@ def test_preflight_rejects_ambiguous_columns_and_invalid_counts():
         spark.table.return_value.limit.return_value.count.return_value=count
         with pytest.raises(RuntimeError,match="invalid source count"):
             verify(spark,"fixture",{"a":["x"]})
+
+
+def test_positive_file_count_requires_a_positive_physical_byte_count():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    spark.sql.return_value.first.return_value = detail(numFiles=9, sizeInBytes=0)
+    with pytest.raises(RuntimeError, match="Invalid owned Delta"):
+        maintenance(spark)["maintain_tables"]([TABLE], False, True)
+    assert [call.args[0] for call in spark.sql.call_args_list] == [f"DESCRIBE DETAIL {TABLE}"]
+
+
+def test_maintenance_count_rejects_physical_identity_swap():
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    spark.sql.return_value.first.side_effect = [detail(numFiles=1), detail(numFiles=1, id="replacement")]
+    with pytest.raises(RuntimeError, match="identity changed"):
+        maintenance(spark)["maintain_tables"]([TABLE], True, False)
+    spark.table.assert_not_called()
+
+
+@pytest.mark.parametrize("name,invalid", [
+    ("run_maintenance_now", "TRUE"), ("report_row_counts", ""), ("verified_consumer_retention", True),
+])
+def test_maintenance_widgets_require_explicit_strings(name, invalid):
+    widgets = Mock()
+    settings = {"run_maintenance_now": "false", "report_row_counts": "true",
+                "verified_consumer_retention": "false", name: invalid}
+    widgets.get.side_effect = settings.__getitem__
+    parse = functions("05_maintenance.py", {"maintenance_flags"}, {})["maintenance_flags"]
+    with pytest.raises(ValueError, match=name):
+        parse(widgets)

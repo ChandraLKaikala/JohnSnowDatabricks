@@ -38,8 +38,8 @@ def test_generation_requires_complete_row():
             DeltaPublication(lambda _: [row]).generation("fixture")
 
 def test_stale_receipts_are_prevalidated_before_mutation(monkeypatch):
-    publisher = DeltaPublication(lambda _: [["one", "old", '{"status":"started"}'],
-                                            ["one", "old", '{"status":"started"}']])
+    publisher = DeltaPublication(lambda _: [["a" * 32, "b" * 32, '{"status":"started"}'],
+                                            ["a" * 32, "b" * 32, '{"status":"started"}']])
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     monkeypatch.setattr(publisher, "finish_attempt", lambda *args: pytest.fail("receipt changed"))
     with pytest.raises(RuntimeError, match="duplicate stale"):
@@ -141,3 +141,23 @@ def test_retained_manifest_preserves_finite_numeric_metadata(number):
     publisher = DeltaPublication(lambda _: active_row(payload))
     _, manifest = publisher.active_manifest()
     assert manifest["diagnostic"]["value"] == float(number)
+
+
+@pytest.mark.parametrize("rows", [
+    [[False, "a" * 64]], [[0.5, "a" * 64]], [[0, "invalid"]],
+    [[0, "a" * 64], [0, "a" * 64]], [[0, None], [0, "a" * 64]],
+    [[0, "a" * 64], [0, "b" * 64]],
+])
+def test_unqualified_inventory_rejects_invalid_shape_and_id(monkeypatch, rows):
+    publisher = DeltaPublication(lambda _: rows)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
+    with pytest.raises(RuntimeError):
+        publisher.unreferenced_generations(limit=1)
+
+
+def test_stale_cleanup_rejects_malformed_attempt_and_manifest_ids(monkeypatch):
+    publisher = DeltaPublication(lambda _: [["malformed", "also malformed", '{"status":"started"}']])
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
+    monkeypatch.setattr(publisher, "finish_attempt", lambda *a: pytest.fail("malformed receipt reached update"))
+    with pytest.raises(RuntimeError, match="Malformed"):
+        publisher.abandon_stale_attempts()
