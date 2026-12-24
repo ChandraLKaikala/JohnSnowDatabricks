@@ -514,6 +514,33 @@ class LiveJobExecutionContractTests(unittest.TestCase):
                     check_job_timeouts(live, self.settings, "jobs.example")
 
 
+
+    def test_job_readback_rejects_boolean_concurrency_and_malformed_queue(self):
+        for field, value in (("max_concurrent_runs", True), ("queue", None), ("queue", {"enabled": 1})):
+            live = copy.deepcopy(self.settings)
+            live[field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(SystemExit):
+                check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_job_readback_rejects_malformed_task_and_depend_on_evidence(self):
+        for change in (
+            lambda live: live["tasks"].append(None),
+            lambda live: live["tasks"][1].update(depends_on=None),
+            lambda live: live["tasks"][1].update(depends_on=[{"task_key": "ingest", "outcome": False}]),
+            lambda live: live["tasks"][1].update(depends_on=[{"task_key": "ingest", "unexpected": "x"}]),
+        ):
+            live = copy.deepcopy(self.settings)
+            change(live)
+            with self.assertRaises(SystemExit):
+                check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_job_readback_requires_unambiguous_parameter_evidence(self):
+        live = copy.deepcopy(self.settings)
+        live["parameters"] = [{"name": "marketplace_use_authorized", "default": "false"}, None]
+        with self.assertRaisesRegex(SystemExit, "parameter"):
+            check_job_timeouts(live, self.settings, "jobs.example")
+
+
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):
         self.test_env = {

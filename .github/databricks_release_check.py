@@ -193,9 +193,15 @@ def check_job_timeouts(live, expected, resource):
     if (not positive_timeout(expected) or not positive_timeout(live)
             or live["timeout_seconds"] != expected["timeout_seconds"]):
         sys.exit(f"Invalid or changed job timeout: {resource}")
-    if "max_concurrent_runs" in expected and live.get("max_concurrent_runs") != expected["max_concurrent_runs"]:
+    if "max_concurrent_runs" in expected and (
+            type(expected["max_concurrent_runs"]) is not int or expected["max_concurrent_runs"] < 1
+            or type(live.get("max_concurrent_runs")) is not int
+            or live["max_concurrent_runs"] != expected["max_concurrent_runs"]):
         sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
-    if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
+    target_queue, live_queue = expected.get("queue", {}), live.get("queue", {})
+    if (type(target_queue) is not dict or type(live_queue) is not dict
+            or ("enabled" in target_queue and
+                (type(target_queue["enabled"]) is not bool or live_queue.get("enabled") is not target_queue["enabled"]))):
         sys.exit(f"Live job queue differs from the deployment target: {resource}")
 
     def task_map(settings):
@@ -204,6 +210,8 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Missing task timeout metadata: {resource}")
         result = {}
         for task in tasks:
+            if not isinstance(task, dict):
+                sys.exit(f"Invalid task timeout metadata: {resource}")
             key = task.get("task_key")
             if (not isinstance(key, str) or not key.strip() or key in result
                     or ("condition_task" not in task and not positive_timeout(task))
@@ -232,7 +240,15 @@ def check_job_timeouts(live, expected, resource):
                 sys.exit(f"Live retry budget policy differs from the deployment target: {resource}/{target_task['task_key']}")
 
     def dependencies(task):
-        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
+        rows = task.get("depends_on", [])
+        if (not isinstance(rows, list)
+                or any(not isinstance(item, dict) or set(item) - {"task_key", "outcome"}
+                       or type(item.get("task_key")) is not str or item["task_key"] not in planned
+                       or item.get("outcome") not in (None, "true", "false")
+                       for item in rows)
+                or len({item["task_key"] for item in rows}) != len(rows)):
+            sys.exit(f"Invalid live task dependency metadata: {resource}")
+        return sorted((item["task_key"], item.get("outcome") or "") for item in rows)
 
     for key, task in planned.items():
         observed = actual[key]
@@ -246,13 +262,19 @@ def check_job_timeouts(live, expected, resource):
         if "max_retries" in task and observed.get("max_retries", 0) != task["max_retries"]:
             sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
     # The provider job's explicit authorization flag is part of its safety contract.
-    expected_flags = [p.get("default") for p in expected.get("parameters", [])
-                      if p.get("name") == "marketplace_use_authorized"]
-    if expected_flags:
-        actual_flags = [p.get("default") for p in live.get("parameters", [])
-                        if p.get("name") == "marketplace_use_authorized"]
-        if expected_flags != ["false"] or actual_flags != ["false"]:
-            sys.exit(f"Provider authorization must default to false: {resource}")
+    def parameters(settings):
+        rows = settings.get("parameters", [])
+        if (not isinstance(rows, list)
+                or any(not isinstance(row, dict) or type(row.get("name")) is not str
+                       or not row["name"].strip() for row in rows)
+                or len({row["name"] for row in rows}) != len(rows)):
+            sys.exit(f"Invalid job parameter evidence: {resource}")
+        return {row["name"]: row.get("default") for row in rows}
+
+    target_parameters, live_parameters = parameters(expected), parameters(live)
+    flag = "marketplace_use_authorized"
+    if flag in target_parameters and (target_parameters[flag] != "false" or live_parameters.get(flag) != "false"):
+        sys.exit(f"Provider authorization must default to false: {resource}")
 
 
 def check_job_environments(observed, expected, resource, *, saved_plan=False):
