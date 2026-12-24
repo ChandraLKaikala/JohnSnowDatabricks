@@ -1,7 +1,9 @@
 """Bound configured task attempts along a DAG; never infer runtime acceptance."""
 
 import argparse
+from collections import deque
 import json
+import re
 from pathlib import Path
 
 HEADROOM_SECONDS = 600
@@ -20,20 +22,27 @@ def execution_budget(job):
     max(timeout, interval). A failure just before timeout can still be retried
     even with retry_on_timeout=false. Unknown graph shapes fail closed.
     """
+    if not isinstance(job, dict):
+        raise ValueError("Expected a job object")
     deadline = nonnegative(job.get("timeout_seconds"), "job timeout", positive=True)
     tasks = job.get("tasks")
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("Expected a nonempty task graph")
+    if len(tasks) > 1000:
+        raise ValueError("Jobs support at most 1000 task definitions")
     indexed, costs, dependencies = {}, {}, {}
     for task in tasks:
         if not isinstance(task, dict):
             raise ValueError("Invalid task")
         key = task.get("task_key")
-        if not isinstance(key, str) or not key.strip() or key in indexed:
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", key) or key in indexed:
             raise ValueError("Invalid or duplicate task key")
         if any(field in task for field in ("for_each_task", "run_job_task")):
             raise ValueError("Nested or conditional task budgets require a separate reviewed bound")
-        conditional = "condition_task" in task
+        task_types = [field for field in task if field.endswith("_task") and task[field] is not None]
+        if len(task_types) != 1 or not isinstance(task[task_types[0]], dict):
+            raise ValueError("Expected exactly one job task type")
+        conditional = task_types[0] == "condition_task"
         if conditional and (
             {field for field in task if field.endswith("_task")} != {"condition_task"}
             or any(task.get(field, 0) != 0 for field in ("timeout_seconds", "max_retries", "min_retry_interval_millis"))
@@ -47,8 +56,11 @@ def execution_budget(job):
             raise ValueError("Every task needs an explicit timeout retry policy")
         if "notebook_task" in task and task.get("disable_auto_optimization") is not True:
             raise ValueError("Serverless automatic retries must be disabled to bound notebook attempts")
+        parents = task.get("depends_on", [])
+        if not isinstance(parents, list):
+            raise ValueError("Expected a task dependency list")
         dependencies[key] = []
-        for dependency in task.get("depends_on", []):
+        for dependency in parents:
             if (not isinstance(dependency, dict) or set(dependency) - {"task_key", "outcome"}
                     or not isinstance(dependency.get("task_key"), str)
                     or ("outcome" in dependency and dependency["outcome"] not in ("true", "false"))):
@@ -64,18 +76,27 @@ def execution_budget(job):
         for dependency in task.get("depends_on", []):
             if ("outcome" in dependency) != ("condition_task" in indexed[dependency["task_key"]]):
                 raise ValueError("A condition dependency requires an explicit branch outcome")
-    visiting, totals = set(), {}
+    children = {key: [] for key in indexed}
+    pending = {}
+    for key, parents in dependencies.items():
+        pending[key] = len(parents)
+        for parent in parents:
+            children[parent].append(key)
+    ready = deque(key for key, count in pending.items() if count == 0)
+    totals = dict(costs)
+    visited = 0
+    while ready:
+        key = ready.popleft()
+        visited += 1
+        for child in children[key]:
+            totals[child] = max(totals[child], totals[key] + costs[child])
+            pending[child] -= 1
+            if pending[child] == 0:
+                ready.append(child)
+    if visited != len(indexed):
+        raise ValueError("Task dependency cycle")
 
-    def duration(key):
-        if key in visiting:
-            raise ValueError("Task dependency cycle")
-        if key not in totals:
-            visiting.add(key)
-            totals[key] = costs[key] + max((duration(dep) for dep in dependencies[key]), default=0)
-            visiting.remove(key)
-        return totals[key]
-
-    critical = max(duration(key) for key in indexed)
+    critical = max(totals.values())
     required = critical + HEADROOM_SECONDS
     if deadline < required:
         raise ValueError(f"Job timeout {deadline}s is below retry path {critical}s + {HEADROOM_SECONDS}s headroom")
