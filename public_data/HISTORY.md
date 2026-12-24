@@ -18,3 +18,5 @@ ORDER BY effective_year, product_type
 The manual December 20, 2026 public API extraction and local Parquet readback reconciled 87,178 indexed counts across both product types. It covered January 1, 2010 through December 13, 2026 and yielded 12,382 unique day/type rows, including 4,584 with positive counts and 7,798 with zero. The FDA reported that it updated its index on December 18, 2026. This verification exercised the public endpoint and local DuckDB build.
 
 The refresh stages the current snapshot and history in separate GitHub Actions steps. Each input can publish only after its own fetch succeeds and the triggering main revision passes validation. If a fetch fails, the other input can still publish, and the workflow reports failure for the incomplete refresh.
+
+Before merging into an existing table, the publisher checks that each staged key matches at most one target row. A duplicate match stops publication before the observations table is modified. The post-merge readback still verifies the committed rows.
