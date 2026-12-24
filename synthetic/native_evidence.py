@@ -7,7 +7,7 @@ not a deployment tool or a cryptographic attestation of the host/interpreter.
 
 import argparse
 import ast
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
 import json
@@ -83,7 +83,8 @@ def _pairs(pairs):
 
 
 def read_json(path):
-    data = Path(path).read_bytes()
+    with Path(path).open("rb") as stream:
+        data = stream.read(2_000_001)
     if len(data) > 2_000_000:
         raise ValueError("Evidence exceeds the bounded metadata budget")
     def reject_constant(_):
@@ -333,12 +334,14 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
         if original_error is not None:
             raise original_error
         verify_source_manifest(manifest, expected_manifest_sha256)
-        verify_completed_report({**report, "status": "passed", "stage": "complete"}, manifest, expected_manifest_sha256)
-        report.update(status="passed", stage="complete")
+        completed = {**report, "status": "passed", "stage": "complete", "finished_at_utc": _now()}
+        verify_completed_report(completed, manifest, expected_manifest_sha256)
+        report = completed
     except Exception as error:
         original_error = original_error or error
         report.update(status="failed", error_type=type(error).__name__)
-    report["finished_at_utc"] = _now()
+    if "finished_at_utc" not in report:
+        report["finished_at_utc"] = _now()
     if directory is not None:
         try:
             _write_new(directory / "result.json", report)
@@ -350,32 +353,96 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
     return report
 
 
+def _timestamp(value):
+    try:
+        timestamp = datetime.fromisoformat(value)
+        if timestamp.utcoffset() == timedelta(0):
+            return timestamp
+    except (ValueError, TypeError):
+        pass
+    raise ValueError("Expected a UTC acceptance timestamp")
+
+
+def _verify_case_evidence(report, harness, schemas):
+    start = _timestamp(report.get("started_at_utc"))
+    finish = _timestamp(report.get("finished_at_utc"))
+    harness_start = _timestamp(harness.get("started_at_utc"))
+    harness_finish = _timestamp(harness.get("finished_at_utc"))
+    observed = _timestamp(harness.get("observed_at"))
+    if not start <= harness_start <= harness_finish <= observed <= finish:
+        raise ValueError("Acceptance report timestamps are out of order")
+
+    cases = []
+    prior_finish = harness_start
+    for case in harness["cases"]:
+        case_start = _timestamp(case.get("started_at_utc"))
+        case_finish = _timestamp(case.get("finished_at_utc"))
+        if (not prior_finish <= case_start <= case_finish <= harness_finish
+                or "error_type" in case or type(case.get("evidence")) is not dict):
+            raise ValueError("Acceptance case is incomplete or out of order")
+        prior_finish = case_finish
+        cases.append(case["evidence"])
+
+    initial, failure, retry, recovery, stale, rollback, duplicate, corruption, final = cases
+    releases = [
+        item.get(key) for item, key in (
+            (initial, "manifest_id"), (retry, "manifest_id"), (recovery, "recovered_manifest_id"),
+            (stale, "winning_manifest_id"), (rollback, "manifest_id"), (corruption, "preserved_manifest_id"))
+    ]
+    if (any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{32}", value) for value in releases)
+            or len(set(releases)) != len(releases)):
+        raise ValueError("Missing or ambiguous synthetic acceptance release IDs")
+
+    baseline, _, _, _, restored, _ = releases
+    staged = failure.get("staged_generation_count")
+    reused = retry.get("generation_count")
+    if (any(type(item.get("marts_validated")) is not int or item["marts_validated"] != 7
+            for item in (initial, rollback))
+            or failure.get("preserved_manifest_id") != baseline
+            or type(staged) is not int or staged < 1 or type(reused) is not int or reused != staged
+            or stale.get("interleaving") != "second writer commits before first activation"
+            or rollback.get("rollback_target") != baseline
+            or duplicate.get("schema") != schemas[1] or duplicate.get("result") != "duplicate pointer rejected"
+            or corruption.get("schema") != schemas[2]
+            or corruption.get("result") != "corrupt generation rejected; namespace retained for inspection"
+            or final.get("manifest_id") != restored):
+        raise ValueError("Synthetic acceptance case evidence did not reconcile")
+
+
 def verify_completed_report(report, manifest, expected_manifest_sha256):
     """Check recorded evidence completeness; JSON alone cannot prove live execution."""
     _canonical(report)  # Direct callers must meet the same finite-JSON contract as files.
     unsigned = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if _sha(_canonical(unsigned)) != expected_manifest_sha256 or manifest["manifest_sha256"] != expected_manifest_sha256:
         raise ValueError("Recorded report uses another source manifest")
-    harness = report.get("harness_report") or {}
+    if type(report) is not dict or type(report.get("harness_report")) is not dict:
+        raise ValueError("Missing native report")
+    harness = report["harness_report"]
+    cases = harness.get("cases")
+    if (type(cases) is not list or any(type(case) is not dict for case in cases)):
+        raise ValueError("Invalid native cases")
     if (report.get("format_version") != 1 or type(report.get("format_version")) is not int
             or report.get("repository") != REPOSITORY or report.get("stage") != "complete"
             or type(report.get("run_id")) is not str or not re.fullmatch(r"[0-9a-f]{32}", report["run_id"])
-            or type(report.get("sql_calls")) is not int or report["sql_calls"] < 1
+            or type(report.get("sql_calls")) is not int or report["sql_calls"] < 1 + 2 * 3 * len(TABLE_NAMES)
             or report.get("status") != "passed" or report.get("native_execution_requested") is not True
+            or any(key in report for key in ("error_type", "evidence_write_error_type"))
             or report.get("manifest_sha256") != expected_manifest_sha256
             or report.get("commit_sha") != manifest["commit_sha"] or report.get("git_tree") != manifest["git_tree"]
             or report.get("source_files") != manifest["files"] or report.get("provider_data_used") is not False
             or _canonical(report.get("scope")) != _canonical(_execution_scope())
             or report.get("runtime_reference_method") != "operator_supplied_verify_against_run_record"
             or type(report.get("approval_reference")) is not str or not report["approval_reference"].strip()
+            or len(report["approval_reference"]) > 256 or any(ord(char) < 32 for char in report["approval_reference"])
             or type(report.get("runtime_reference")) is not str or not report["runtime_reference"].strip()
+            or len(report["runtime_reference"]) > 2048 or any(ord(char) < 32 for char in report["runtime_reference"])
             or harness.get("status") != "passed" or harness.get("commit_sha") != manifest["commit_sha"]
             or harness.get("runtime_reference") != report.get("runtime_reference")
             or harness.get("module_sha256") != {Path(name).name: manifest["files"][name]["sha256"]
                                                 for name in ("synthetic/delta_publication.py", "synthetic/publication.py")}
             or harness.get("provider_data_used") is not False
-            or [case.get("name") for case in harness.get("cases", [])] != list(CASE_NAMES)
-            or any(case.get("status") != "passed" for case in harness["cases"])):
+            or [case.get("name") for case in cases] != list(CASE_NAMES)
+            or any(case.get("status") != "passed" for case in cases)):
         raise ValueError("Native report is incomplete or failed")
     _validate_runtime(report.get("runtime"))
     expected_imports = [{"module": name, "source_path": name.replace(".", "/") + ".py",
@@ -383,15 +450,17 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
                          "method": "fresh_compile_of_verified_source_bytes"} for name in IMPORT_ORDER]
     schemas = harness.get("schemas")
     if (report.get("imports") != expected_imports or type(schemas) is not list or len(schemas) != 3
-            or len(set(schemas)) != 3 or any(type(schema) is not str or not _SCHEMA.fullmatch(schema) for schema in schemas)):
+            or any(type(schema) is not str or not _SCHEMA.fullmatch(schema) for schema in schemas)
+            or len(set(schemas)) != 3):
         raise ValueError("Incomplete fresh-import or namespace evidence")
+    _verify_case_evidence(report, harness, schemas)
     tables = report.get("delta_tables", {})
     expected_tables = {f"{schema}.{suffix}" for schema in schemas for suffix in TABLE_NAMES}
-    if (set(tables) != expected_tables or any(not _valid_delta_record(item) for item in tables.values())
+    if (type(tables) is not dict or set(tables) != expected_tables or any(not _valid_delta_record(item) for item in tables.values())
             or len({item["table_id"].lower() for item in tables.values()}) != 6):
         raise ValueError("Missing or ambiguous Delta table evidence")
     final_versions = harness["cases"][-1].get("evidence", {}).get("delta_versions", {})
-    if set(final_versions) != {f"{schemas[0]}.{suffix}" for suffix in TABLE_NAMES} or any(
+    if type(final_versions) is not dict or set(final_versions) != {f"{schemas[0]}.{suffix}" for suffix in TABLE_NAMES} or any(
             type(version) is not int or tables[table]["version"] != version for table, version in final_versions.items()):
         raise ValueError("Delta history changed after the harness final snapshot")
     return {"status": "passed_evidence_structure_and_source_binding", "commit_sha": manifest["commit_sha"],
@@ -405,7 +474,7 @@ def verify_recorded_pair(request, result, manifest, expected_manifest_sha256):
     verified = verify_completed_report(result, manifest, expected_manifest_sha256)
     shared = ("format_version", "repository", "run_id", "commit_sha", "git_tree", "manifest_sha256",
               "source_files", "scope", "runtime_reference", "runtime_reference_method", "approval_reference",
-              "native_execution_requested", "provider_data_used")
+              "native_execution_requested", "provider_data_used", "started_at_utc")
     if (type(request) is not dict or request.get("status") != "request_only_not_acceptance"
             or request.get("stage") != "reserve_evidence"
             or type(request.get("sql_calls")) is not int or request["sql_calls"] != 0

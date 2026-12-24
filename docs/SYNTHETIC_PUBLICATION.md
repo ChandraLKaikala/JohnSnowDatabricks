@@ -212,7 +212,7 @@ cannot partially repin an earlier one. Existing on-disk atomic replacement
 and read-only warehouse verification remain unchanged. The regression tests
 use the checked-in synthetic definition, not provider data.
 The local synthetic publisher now validates the previous published Gold and generation references before staging either changed or unchanged data. If the prior publication is inconsistent, it records a failed observation and leaves the existing pointer and generations untouched rather than generating potentially misleading change evidence. This is generated-data recovery behavior, not provider-data authorization.
-The synthetic dashboard repin verification requires the SQL Statement Execution API's complete inline result manifest: one row, one chunk, no truncation and no next-chunk pointer. A syntactically valid count row without complete manifest evidence cannot change the dashboard draft. See the [Databricks SQL statement execution contract](https://docs.databricks.com/api/statement-execution/v1/execute-statement).
+The synthetic dashboard repin tool checks the local definition and existing release predicates before submitting SQL. Malformed, oversized or nonfinite JSON stops locally. Verification requires a canonical statement ID, the same ID after polling, and a complete inline result: one row in the first chunk, with no truncation, external links or next-chunk pointer. Where chunk index, row offset and row count are present they must agree with the manifest. A syntactically valid count row without complete evidence cannot change the dashboard draft. See the [Databricks SQL statement execution contract](https://docs.databricks.com/api/statement-execution/v1/execute-statement).
 The local synthetic benchmark now verifies the expected publication transitions: initial all-source build, unchanged reuse, ADR-only rebuild, then unchanged reuse again. A phase with the wrong generation set, publication status or manifest transition fails rather than recording misleading performance samples. Repeated measurements must also use identical input counts and scenario labels. No Marketplace data or Databricks compute is used by these tests.
 ### Local synthetic input and generation identity guards
 
@@ -387,7 +387,12 @@ identities. Both records must agree on the fixed generated-only resource scope,
 source files, provider exclusion, execution choice and recorded references.
 The retained request must be the preexecution record: no SQL calls, imports,
 runtime/table results or harness result. Missing or mismatched scope and a
-request that already contains execution results are refused. Its success means
+request that already contains execution results are refused. UTC timestamps must
+order the request, harness, and individual case results. Case evidence must tie
+the baseline to both failure recovery and rollback, reconcile staged and reused
+generation counts, identify the two separate damaged namespaces, and tie the
+last readback to the restored manifest. Contradictory failure fields or missing
+SQL metadata calls fail verification. Its success means
 `passed_evidence_structure_and_source_binding`;
 compare the authorized native run record before accepting runtime execution.
 JSON is not proof of an authentic host. No native acceptance is claimed from

@@ -241,3 +241,10 @@ Generated regression tests exercise changed specifications through saved update,
 The read-only schedule reporter treats an absent or malformed schedule object as `SCHEDULE_NOT_EVALUATED`, while retaining independently observed prior run failures. Invalid metadata never establishes a missed schedule or successful execution, and the reporter does not change schedules.
 
 The required repository check exercises the public history Parquet contract with its hash-pinned DuckDB dependency on Python 3.12. A wheel installation or import failure fails this check.
+
+The release artifact stores SHA-256 digests of the resolved configuration and
+validated saved plan for plan and deploy operations. A successful deploy
+readback also records the summary digest. The workflow uploads the stage
+statuses and digests without copying those input documents. Resuming an
+attempt checks exact identity, valid stage chronology and known fields before
+using its evidence, and cannot replace a previously recorded input digest.

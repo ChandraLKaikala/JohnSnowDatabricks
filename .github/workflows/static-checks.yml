@@ -170,7 +170,8 @@ jobs:
           env -u GH_TOKEN databricks bundle validate -t "$BUNDLE_TARGET" -o json > "$release_dir/config.json"
           env -u GH_TOKEN databricks bundle plan -t "$BUNDLE_TARGET" -o json > "$release_dir/plan.json"
           release_check plan "$release_dir/config.json" "$release_dir/plan.json"
-          evidence --stage plan --status passed
+          evidence --input-digest configuration "$release_dir/config.json" \
+            --input-digest plan "$release_dir/plan.json" --stage plan --status passed
           if [[ "$operation" == plan ]]; then
             evidence --stage core_deployment --status skipped
             evidence --stage optional_app --status skipped
@@ -187,7 +188,7 @@ jobs:
           stage=core_readback
           env -u GH_TOKEN databricks bundle summary -t "$BUNDLE_TARGET" -o json > "$release_dir/summary.json"
           env -u GH_TOKEN python .github/databricks_release_check.py smoke "$release_dir/summary.json" "$release_dir/config.json"
-          evidence --stage core_readback --status passed
+          evidence --input-digest summary "$release_dir/summary.json" --stage core_readback --status passed
           evidence --stage optional_app --status skipped
           evidence --stage workload_execution --status skipped
           stage=""

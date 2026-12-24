@@ -94,14 +94,30 @@ def complete_fixture(manifest):
                 "status": "recorded", "table_id": f"00000000-0000-0000-0000-{len(tables) + 1:012x}",
                 "format": "delta", "version": 5, "min_reader_version": 1, "min_writer_version": 2}
     cases = [{"name": name, "status": "passed", "evidence": {}} for name in evidence.CASE_NAMES]
-    cases[-1]["evidence"]["delta_versions"] = {f"{schemas[0]}.{suffix}": 5 for suffix in evidence.TABLE_NAMES}
+    baseline, changed, recovered, winner, rollback = (character * 32 for character in "abcde")
+    values = [
+        {"manifest_id": baseline, "marts_validated": 7},
+        {"preserved_manifest_id": baseline, "staged_generation_count": 4},
+        {"manifest_id": changed, "generation_count": 4},
+        {"recovered_manifest_id": recovered},
+        {"winning_manifest_id": winner, "interleaving": "second writer commits before first activation"},
+        {"manifest_id": rollback, "rollback_target": baseline, "marts_validated": 7},
+        {"schema": schemas[1], "result": "duplicate pointer rejected"},
+        {"schema": schemas[2], "preserved_manifest_id": "f" * 32,
+         "result": "corrupt generation rejected; namespace retained for inspection"},
+        {"manifest_id": rollback, "delta_versions": {f"{schemas[0]}.{suffix}": 5 for suffix in evidence.TABLE_NAMES}},
+    ]
+    start, finish = "2026-12-24T00:00:00+00:00", "2026-12-24T00:01:00+00:00"
+    for case, value in zip(cases, values):
+        case.update(evidence=value, started_at_utc=start, finished_at_utc=start)
     imports = [{"module": name, "source_path": name.replace(".", "/") + ".py",
                 "sha256": manifest["files"][name.replace(".", "/") + ".py"]["sha256"],
                 "method": "fresh_compile_of_verified_source_bytes"} for name in evidence.IMPORT_ORDER]
     return {"format_version": 1, "repository": evidence.REPOSITORY, "run_id": "a" * 32,
             "status": "passed", "stage": "complete", "provider_data_used": False,
+            "started_at_utc": start, "finished_at_utc": finish,
             "native_execution_requested": True, "approval_reference": "GENERATED-STRUCTURE-ONLY",
-            "runtime_reference": "generated-test-only", "sql_calls": 1,
+            "runtime_reference": "generated-test-only", "sql_calls": 13,
             "runtime_reference_method": "operator_supplied_verify_against_run_record",
             "scope": {"new_schemas": 3, "tables_per_schema": list(evidence.TABLE_NAMES),
                       "cases": list(evidence.CASE_NAMES), "schema_pattern": evidence._SCHEMA.pattern,
@@ -118,13 +134,16 @@ def complete_fixture(manifest):
                                "runtime_reference": "generated-test-only", "provider_data_used": False,
                                "module_sha256": {Path(path).name: manifest["files"][path]["sha256"] for path in (
                                    "synthetic/delta_publication.py", "synthetic/publication.py")},
-                               "schemas": schemas, "cases": cases}}
+                               "schemas": schemas, "cases": cases, "started_at_utc": start,
+                               "finished_at_utc": start, "observed_at": start}}
 
 
 def request_fixture(result):
     """Match the real wrapper's reserved request before imports or SQL."""
-    return {**deepcopy(result), "status": "request_only_not_acceptance", "stage": "reserve_evidence",
-            "sql_calls": 0, "imports": [], "runtime": {}, "delta_tables": {}, "harness_report": None}
+    request = {**deepcopy(result), "status": "request_only_not_acceptance", "stage": "reserve_evidence",
+               "sql_calls": 0, "imports": [], "runtime": {}, "delta_tables": {}, "harness_report": None}
+    del request["finished_at_utc"]
+    return request
 
 
 def test_manifest_uses_real_git_blobs_and_default_preflight_is_sql_free(checkout, monkeypatch):
@@ -343,7 +362,12 @@ def test_wrapper_retention_with_explicit_harness_and_runtime_doubles(isolated_mo
             if outcome == "changed_source":
                 path = root / "synthetic/publication.py"
                 path.write_text(path.read_text() + "\n# generated concurrent file change\n")
-            return deepcopy(fixture["harness_report"])
+            result = deepcopy(fixture["harness_report"])
+            timestamp = evidence._now()
+            result.update(started_at_utc=timestamp, finished_at_utc=timestamp, observed_at=timestamp)
+            for case in result["cases"]:
+                case.update(started_at_utc=timestamp, finished_at_utc=timestamp)
+            return result
         # Only this test replaces the nine-case function. The real module is
         # compiled above; the actual permission-failure test does not replace it.
         native.run_native_acceptance = generated_case_result
@@ -540,3 +564,48 @@ def test_completed_report_requires_the_fixed_generated_scope(checkout, problem):
     else: result.pop("scope")
     with pytest.raises(ValueError):
         evidence.verify_completed_report(result, manifest, manifest["manifest_sha256"])
+
+@pytest.mark.parametrize("case,change", [
+    (0, {"manifest_id": "wrong"}),
+    (0, {"marts_validated": True}),
+    (1, {"preserved_manifest_id": "e" * 32}),
+    (1, {"staged_generation_count": 0}),
+    (2, {"generation_count": 8}),
+    (2, {"manifest_id": "a" * 32}),
+    (3, {"recovered_manifest_id": None}),
+    (4, {"interleaving": "not observed"}),
+    (5, {"rollback_target": "e" * 32}),
+    (6, {"schema": "workspace.another_schema"}),
+    (7, {"schema": "workspace.another_schema"}),
+    (8, {"manifest_id": "a" * 32}),
+])
+def test_recorded_case_evidence_must_reconcile(checkout, case, change):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    report["harness_report"]["cases"][case]["evidence"].update(change)
+    with pytest.raises(ValueError):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])
+
+
+@pytest.mark.parametrize("problem", ["missing_finish", "backwards", "naive", "different_request_start",
+                                     "short_sql_count", "failed_metadata", "backwards_case"])
+def test_recorded_evidence_requires_chronology_and_consistent_scope(checkout, problem):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    request = request_fixture(report)
+    if problem == "missing_finish":
+        del report["finished_at_utc"]
+    elif problem == "backwards":
+        report["finished_at_utc"] = "2026-12-23T23:59:59+00:00"
+    elif problem == "naive":
+        report["started_at_utc"] = request["started_at_utc"] = "2026-12-24T00:00:00"
+    elif problem == "different_request_start":
+        request["started_at_utc"] = "2026-12-23T00:00:00+00:00"
+    elif problem == "short_sql_count":
+        report["sql_calls"] = 1
+    elif problem == "failed_metadata":
+        report["error_type"] = "PermissionError"
+    elif problem == "backwards_case":
+        report["harness_report"]["cases"][2]["started_at_utc"] = "2026-12-23T23:59:59+00:00"
+    with pytest.raises(ValueError):
+        evidence.verify_recorded_pair(request, report, manifest, manifest["manifest_sha256"])

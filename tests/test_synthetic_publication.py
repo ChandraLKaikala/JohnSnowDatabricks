@@ -578,8 +578,9 @@ def test_pinning_unverified_release_preserves_file(tmp_path, monkeypatch, respon
     def respond(*args):
         calls.append(args)
         if response.get("status", {}).get("state") == "SUCCEEDED":
-            return {"manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, **response}
-        return response
+            return {"statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                    "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1}, **response}
+        return {"statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", **response}
 
     monkeypatch.setattr(dashboard_pin, "cli_api", respond)
     release = "ab" * 16
@@ -602,14 +603,14 @@ def test_pinning_waits_for_verified_receipt_and_rewrites_all_datasets(tmp_path, 
     target.write_bytes(old)
     target.chmod(0o640)
     calls = []
-    statement_id = "a" * 32
+    statement_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
     def respond(method, endpoint, body=None):
         calls.append((method, endpoint))
         assert target.read_bytes() == old
         if method == "post":
             return {"statement_id": statement_id, "status": {"state": "PENDING"}}
-        return {"status": {"state": "SUCCEEDED"},
+        return {"statement_id": statement_id, "status": {"state": "SUCCEEDED"},
                 "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
                 "result": {"data_array": [["1", "1", "1", "1"]]}}
 
@@ -630,7 +631,7 @@ def test_dashboard_pin_cancels_unfinished_statement_after_poll_error(monkeypatch
     original = dashboard_pin.DASHBOARD.read_bytes()
     target.write_bytes(original)
     calls = []
-    identifier = "a"*32
+    identifier = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     def api(method, endpoint, body=None):
         calls.append((method, endpoint))
         if method == "get":
@@ -646,6 +647,7 @@ def test_dashboard_pin_cancels_unfinished_statement_after_poll_error(monkeypatch
 def test_dashboard_pin_rejects_partial_verification_result(monkeypatch):
     from synthetic import dashboard_pin
     monkeypatch.setattr(dashboard_pin, "cli_api", lambda *a: {
+        "statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         "status":{"state":"SUCCEEDED"}, "manifest":{"truncated":True},
         "result":{"data_array":[["1","1"]]}
     })
@@ -799,6 +801,7 @@ def test_changed_local_publication_blocks_corrupt_previous_generation_before_sta
 def test_pin_result_envelope_rejects_ambiguous_receipt_evidence(monkeypatch, manifest, extra):
     from synthetic import dashboard_pin
     monkeypatch.setattr(dashboard_pin, "cli_api", lambda *a: {
+        "statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         "status": {"state": "SUCCEEDED"}, "manifest": manifest,
         "result": {"data_array": [["1", "1"]], **extra},
     })
@@ -878,3 +881,75 @@ def test_native_active_gold_binds_content_to_declared_scenario(case):
     else:
         with pytest.raises(RuntimeError, match="contract|inconsistent"):
             reader.active_gold()
+
+
+@pytest.mark.parametrize("change,match", [
+    ({"statement_id": "a" * 32}, "statement ID"),
+    ({"chunk_index": 1}, "incomplete"),
+    ({"row_offset": 1}, "incomplete"),
+    ({"row_count": True}, "incomplete"),
+    ({"external_links": [{"external_link": "unreviewed"}]}, "incomplete"),
+    ({"data_array": [["01", "1", "1", "1"]]}, "Invalid counts"),
+    ({"data_array": [["1", 2**63, "1", "1"]]}, "Invalid counts"),
+])
+def test_pin_rejects_invalid_identity_or_inline_result_metadata(monkeypatch, change, match):
+    from synthetic import dashboard_pin
+
+    response = {
+        "statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        "status": {"state": "SUCCEEDED"},
+        "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
+        "result": {"data_array": [["1"] * 4]},
+    }
+    if "statement_id" in change:
+        response.update(change)
+    else:
+        response["result"].update(change)
+    monkeypatch.setattr(dashboard_pin, "cli_api", lambda *args: response)
+    with pytest.raises(RuntimeError, match=match):
+        dashboard_pin.verify_published_release("warehouse", "a" * 32)
+
+
+def test_pin_requires_explicit_poll_identity_and_only_cancels_original(monkeypatch):
+    from synthetic import dashboard_pin
+
+    identifier = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    calls = []
+
+    def response(method, path, body=None):
+        calls.append((method, path))
+        if path == dashboard_pin.STATEMENTS:
+            return {"statement_id": identifier, "status": {"state": "RUNNING"}}
+        if method == "get":
+            return {"status": {"state": "SUCCEEDED"}}
+        return {}
+
+    monkeypatch.setattr(dashboard_pin, "cli_api", response)
+    monkeypatch.setattr(dashboard_pin.time, "sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match="identity changed"):
+        dashboard_pin.verify_published_release("warehouse", "a" * 32)
+    assert calls[-1] == ("post", f"{dashboard_pin.STATEMENTS}/{identifier}/cancel")
+
+
+@pytest.mark.parametrize("input_type", ["too_large", "nonfinite", "sparse_symlink"])
+def test_pin_rejects_bad_local_input_before_sql(monkeypatch, tmp_path, input_type):
+    from synthetic import dashboard_pin
+
+    target = tmp_path / "draft.json"
+    if input_type == "too_large":
+        monkeypatch.setattr(dashboard_pin, "DASHBOARD_BYTES", 4)
+        target.write_bytes(b"12345")
+        match = "too large"
+    elif input_type == "nonfinite":
+        target.write_text(dashboard_pin.DASHBOARD.read_text().replace("{", '{"nonfinite": NaN,', 1))
+        match = "Nonfinite"
+    else:
+        target.symlink_to(dashboard_pin.DASHBOARD)
+        match = "ordinary file"
+
+    def unexpected(*_):
+        raise AssertionError("Invalid local input should not run SQL")
+
+    monkeypatch.setattr(dashboard_pin, "verify_published_release", unexpected)
+    with pytest.raises(ValueError, match=match):
+        dashboard_pin.pin_dashboard(target, "warehouse", "a" * 32)

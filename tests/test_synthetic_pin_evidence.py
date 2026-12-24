@@ -26,7 +26,8 @@ def test_repin_requires_exact_manifest_and_timestamped_receipt(tmp_path, monkeyp
         assert body["parameters"] == [{"name": "publication_id", "value": release, "type": "STRING"}]
         sql = body["statement"].replace("workspace.drugsafety360_synthetic.publication_state", "publication_fixture")
         [result] = spark.sql(sql, args={"publication_id": release}).collect()
-        return {"status": {"state": "SUCCEEDED"},
+        return {"statement_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "status": {"state": "SUCCEEDED"},
                 "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1},
                 "result": {"data_array": [list(result)]}}
 

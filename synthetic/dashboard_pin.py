@@ -15,6 +15,8 @@ RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
 PINNED_DATASETS = {"publication", "attempts", "change_details"}
 STATEMENTS = "/api/2.0/sql/statements"
+STATEMENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+DASHBOARD_BYTES = 2_000_000
 RELEASE_CHECK = """
 SELECT
   count_if(kind = 'manifest') AS manifest_count,
@@ -88,7 +90,7 @@ def cli_api(method, path, body=None):
 
 def verify_published_release(warehouse_id, release_id):
     validate_release_id(release_id)
-    if not re.fullmatch("[A-Za-z0-9_-]{1,128}", warehouse_id):
+    if type(warehouse_id) is not str or not re.fullmatch("[A-Za-z0-9_-]{1,128}", warehouse_id):
         raise ValueError("Provide a valid existing SQL warehouse ID.")
     deadline = time.monotonic() + 120
     response = cli_api("post", STATEMENTS, {
@@ -103,10 +105,10 @@ def verify_published_release(warehouse_id, release_id):
     state = response.get("status", {}).get("state")
     pending = {"PENDING", "RUNNING"}
     statement_id = response.get("statement_id")
+    if type(statement_id) is not str or not STATEMENT_ID.fullmatch(statement_id):
+        raise RuntimeError("Databricks did not return a valid verification statement ID.")
     try:
         while state in pending:
-            if not isinstance(statement_id, str) or not re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
-                raise RuntimeError("Databricks did not return a valid verification statement ID.")
             endpoint = f"{STATEMENTS}/{statement_id}"
             if time.monotonic() >= deadline:
                 raise RuntimeError("Timed out verifying the synthetic release.")
@@ -114,11 +116,11 @@ def verify_published_release(warehouse_id, release_id):
             if time.monotonic() >= deadline:
                 raise RuntimeError("Timed out verifying the synthetic release.")
             response = cli_api("get", endpoint)
-            if response.get("statement_id", statement_id) != statement_id:
+            if response.get("statement_id") != statement_id:
                 raise RuntimeError("Verification statement identity changed.")
             state = response.get("status", {}).get("state")
     except Exception:
-        if state in pending and isinstance(statement_id, str) and re.fullmatch(r"[0-9a-f-]{32,36}", statement_id):
+        if state in pending:
             try:
                 cli_api("post", f"{STATEMENTS}/{statement_id}/cancel", {})
             except Exception:
@@ -136,13 +138,18 @@ def verify_published_release(warehouse_id, release_id):
             or manifest["total_row_count"] != 1
             or type(manifest.get("total_chunk_count")) is not int
             or manifest["total_chunk_count"] != 1
+            or ("chunk_index" in result and (type(result["chunk_index"]) is not int or result["chunk_index"] != 0))
+            or ("row_offset" in result and (type(result["row_offset"]) is not int or result["row_offset"] != 0))
+            or ("row_count" in result and (type(result["row_count"]) is not int or result["row_count"] != 1))
+            or result.get("external_links") not in (None, [])
             or result.get("next_chunk_index") is not None
             or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
     rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 4:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")
-    if any(not (type(value) is int or isinstance(value, str) and value.isascii() and value.isdecimal())
+    if any(not (type(value) is int and 0 <= value <= 2**63 - 1
+                or type(value) is str and re.fullmatch(r"0|[1-9][0-9]{0,18}", value) and int(value) <= 2**63 - 1)
            for value in rows[0]):
         raise RuntimeError("Invalid counts from the synthetic release verification query.")
     manifests, receipts, complete_manifests, timestamped_receipts = map(int, rows[0])
@@ -157,10 +164,13 @@ def verify_published_release(warehouse_id, release_id):
 
 
 def pin_dashboard(path, warehouse_id, release_id):
-    verify_published_release(warehouse_id, release_id)
+    validate_release_id(release_id)
     if path.is_symlink() or not path.is_file():
         raise ValueError("Dashboard pin requires an ordinary file")
-    original = path.read_bytes()
+    with path.open("rb") as stream:
+        original = stream.read(DASHBOARD_BYTES + 1)
+    if len(original) > DASHBOARD_BYTES:
+        raise ValueError("Dashboard definition is too large")
     def unique_pairs(pairs):
         result = {}
         for key, value in pairs:
@@ -168,15 +178,25 @@ def pin_dashboard(path, warehouse_id, release_id):
                 raise ValueError("Duplicate dashboard JSON key")
             result[key] = value
         return result
-    current = json.loads(original.decode("utf-8"), object_pairs_hook=unique_pairs)
+    def invalid_constant(_):
+        raise ValueError("Nonfinite dashboard JSON value")
+
+    current = json.loads(original.decode("utf-8"), object_pairs_hook=unique_pairs,
+                         parse_constant=invalid_constant)
     updated = pin_definition(current, release_id)
+    encoded = json.dumps(updated, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    verify_published_release(warehouse_id, release_id)
     handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     temporary = Path(name)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write(json.dumps(updated, indent=2, ensure_ascii=False) + "\n")
+            file.write(encoded)
         temporary.chmod(stat.S_IMODE(path.stat().st_mode))
-        if path.is_symlink() or path.read_bytes() != original:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError("Dashboard changed during repin; refusing to overwrite")
+        with path.open("rb") as stream:
+            current_bytes = stream.read(DASHBOARD_BYTES + 1)
+        if current_bytes != original:
             raise RuntimeError("Dashboard changed during repin; refusing to overwrite")
         os.replace(temporary, path)
     finally:
