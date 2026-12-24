@@ -89,7 +89,8 @@ def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
 
 def fetch(url):
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment:
+    if (parsed.scheme != "https" or parsed.netloc != source.HOST
+            or parsed.path != urlsplit(source.SOURCE_URL).path or parsed.fragment):
         raise ValueError("Unexpected public endpoint")
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/JohnSnowDatabricks)",

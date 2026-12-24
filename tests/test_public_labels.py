@@ -185,3 +185,10 @@ def test_descending_sample_must_reconcile_each_observed_date(responses):
 
     sample["results"][3] = {**sample["results"][3], "effective_time": first["effective_time"]}
     assert len(read_responses(responses)) == 7
+
+
+@pytest.mark.parametrize("version", ["01", "0000000000000000001"])
+def test_label_versions_reject_noncanonical_text(responses, version):
+    responses[1]["results"][0]["version"] = version
+    with pytest.raises(ValueError, match="positive signed 64-bit integer"):
+        read_responses(responses)

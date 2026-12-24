@@ -124,7 +124,8 @@ def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
         effective_day = _date(label.get("effective_time"), compact=True)
         label_id = _uuid(label.get("id"))
         version = label.get("version")
-        if isinstance(version, str) and version.isascii() and version.isdecimal() and len(version) <= 19:
+        if (isinstance(version, str) and 1 <= len(version) <= 19 and version[0] != "0"
+                and version.isascii() and version.isdecimal()):
             version = int(version)
         if effective_day not in counts or effective_day > latest_day or label_id in seen_ids:
             raise ValueError("openFDA sample label is out of order, outside coverage, or repeated")

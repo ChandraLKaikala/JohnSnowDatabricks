@@ -161,3 +161,10 @@ class PublicWindowTests(unittest.TestCase):
         for invalid in ("01", "+1", " 1", "1\n", True):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 runner.verify([["1", "1", invalid, "true"]], 1)
+
+    def test_public_source_transport_accepts_only_the_reviewed_openfda_path(self):
+        with patch.object(runner, "request_json") as send:
+            for path in ("/", "/download", "/drug/label.json%2f", "//drug/label.json"):
+                with self.assertRaisesRegex(ValueError, "endpoint"):
+                    runner.fetch("https://" + runner.source.HOST + path)
+            send.assert_not_called()
