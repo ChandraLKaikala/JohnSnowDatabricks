@@ -161,3 +161,35 @@ class PublicSqlCancelTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "non-finite"):
                     refresh.parse_json(b'{"data":[{"metric":' + quantum + b'}]}')
         self.assertEqual(refresh.parse_json(b'{"x": 1e308}')["x"], 1e308)
+
+    def test_validated_read_rejects_missing_final_status_and_requests_cancel(self):
+        replies = (
+            {"statement_id": ID, "status": {"state": "RUNNING"}},
+            {"statement_id": ID, "status": {"state": "unreviewed string"}},
+        )
+        with patch.dict(os.environ, {
+            "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+        }), patch.object(refresh.time, "sleep"), patch.object(
+            refresh, "request_json", side_effect=replies,
+        ), patch.object(refresh, "build_opener") as opener:
+            with self.assertRaisesRegex(RuntimeError, "invalid statement status") as err:
+                refresh.statement("SELECT 1")
+            self.assertNotIn("unreviewed", str(err.exception))
+            self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
+
+    def test_result_metadata_column_count_and_rows_must_reconcile(self):
+        fixtures = [
+            ({"column_count": 2, "columns": [{"name": "x"}]}, [["1"]]),
+            ({"column_count": 1, "columns": [{"name": "x"}]}, [["1", "2"]]),
+            ({"column_count": 1, "columns": [{"name": "x"}]}, [[{}]]),
+        ]
+        for schema, rows in fixtures:
+            with self.subTest(schema=schema, rows=rows), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value={
+                "statement_id": ID, "status": {"state": "SUCCEEDED"},
+                "manifest": {"truncated": False, "total_row_count": 1, "total_chunk_count": 1, "schema": schema},
+                "result": {"data_array": rows},
+            }):
+                with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                    refresh.statement("SELECT 1")
