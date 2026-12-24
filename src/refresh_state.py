@@ -33,10 +33,12 @@ def eligible_bronze_polls(log):
     status = optional("status", "string")
     # Both fields were introduced after the explicit completion flag. The
     # interactive writer uses an empty (non-NULL) job ID, which is modern too.
-    legacy = (optional("job_run_id", "string").isNull()
-              & optional("source_schema_fingerprint", "string").isNull())
+    owner = optional("job_run_id", "string")
+    legacy = owner.isNull() & optional("source_schema_fingerprint", "string").isNull()
+    valid_owner = owner.isNull() | (owner == "") | owner.rlike(r"^[1-9][0-9]{0,31}$")
     complete = ((flag | (flag.isNull() & legacy))
                 & ((status == "succeeded") | (status.isNull() & legacy))
+                & valid_owner
                 & F.col("source_name").isin(*SILVER_MARTS)
                 & (F.length(F.trim("snapshot_id")) > 0)
                 & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull())
@@ -45,10 +47,16 @@ def eligible_bronze_polls(log):
                  F.countDistinct("source_name").alias("unique_sources"),
                  F.max("checked_at").alias("at"),
                  F.count(flag).alias("flags"),
+                 F.count(owner).alias("known_owners"),
+                 F.countDistinct(owner).alias("distinct_owners"),
+                 F.countDistinct("checked_at").alias("timestamps"),
                  F.min(F.coalesce(complete, F.lit(False))).alias("transactionally_complete"))
             .where((F.col("entries") == len(SILVER_MARTS))
                    & (F.col("unique_sources") == len(SILVER_MARTS))
                    & F.col("flags").isin(0, len(SILVER_MARTS))
+                   & F.col("known_owners").isin(0, len(SILVER_MARTS))
+                   & (F.col("distinct_owners") <= 1)
+                   & (F.col("timestamps") == 1)
                    & F.col("transactionally_complete")))
 
 
@@ -73,7 +81,7 @@ def scheduled_handoff(dbutils):
         if observed != interactive:
             raise RuntimeError("Jobs require a committed Bronze hand-off. Blank parameters are for interactive repair.")
         return "", ""
-    if (not re.fullmatch(r"[0-9]{1,32}", run_id)
+    if (not re.fullmatch(r"[1-9][0-9]{0,31}", run_id)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", poll_id)):
         raise RuntimeError("Scheduled DrugSafety task requires an exact committed Bronze poll hand-off.")
     return run_id, poll_id

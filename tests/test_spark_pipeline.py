@@ -190,6 +190,7 @@ def _execute_notebook(filename, runtime, marketplace_use_authorized="true", *, p
 ])
 @pytest.mark.parametrize("parameters", [
     {"job_run_id": "123", "bronze_poll_id": ""},
+    {"job_run_id": "0", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
     {"job_run_id": "123", "bronze_poll_id": "{{tasks.bronze_ingest.values.committed_poll_id}}"},
     {"job_run_id": "{{job.run_id}}", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
     {"job_run_id": "", "bronze_poll_id": "aee26e90-1eea-4a51-948b-30fa23e4a89c"},
@@ -235,7 +236,7 @@ def test_scheduled_handoff_checks_owner_of_the_exact_poll_and_refresh_plan(spark
     ):
         runtime.tables[log] = records
         previous_tables = dict(runtime.tables)
-        with pytest.raises(RuntimeError, match="different Databricks job run"):
+        with pytest.raises(RuntimeError, match="different Databricks job run|No completed three-source"):
             _execute_notebook("02_silver_standardize.py", runtime, parameters=exact)
         assert all(runtime.tables[key] is frame for key, frame in previous_tables.items())
         assert runtime.tables.keys() == previous_tables.keys()
@@ -1381,8 +1382,19 @@ def test_legacy_and_modern_poll_eligibility(spark_session):
                 ("legacy", None, None, None, None), ("modern", True, "123", "hash", "succeeded"),
                 ("job", None, "123", None, "succeeded"), ("manual", None, "", "hash", "succeeded"),
                 ("missing-status", True, "123", "hash", None), ("invalid", False, None, None, None),
-                (" ", True, "123", "hash", "succeeded"))
+                (" ", True, "123", "hash", "succeeded"),
+                ("mixed-owner", True, "123", "hash", "succeeded"),
+                ("missing-owner", True, "123", "hash", "succeeded"),
+                ("owner-malformed", True, " 123 ", "hash", "succeeded"),
+                ("mixed-time", True, "123", "hash", "succeeded"))
             for source in sources]
+    rows = [
+        (*row[:4], datetime(2026, 1, 2), *row[5:]) if row[0] == "mixed-time" and row[1] == sources[0]
+        else (*row[:6], "456", *row[7:]) if row[0] == "mixed-owner" and row[1] == sources[0]
+        else (*row[:6], None, *row[7:]) if row[0] == "missing-owner" and row[1] == sources[0]
+        else row
+        for row in rows
+    ]
     log = spark_session.createDataFrame(rows, "poll_run_id string, source_name string, snapshot_id string, "
         "source_rows long, checked_at timestamp, poll_complete boolean, job_run_id string, "
         "source_schema_fingerprint string, status string")
