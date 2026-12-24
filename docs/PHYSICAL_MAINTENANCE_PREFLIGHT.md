@@ -5,3 +5,8 @@ Maintenance now inventories the actual immutable Gold generation tables, not the
 If two inventory entries report the same [Delta table ID](https://docs.databricks.com/aws/en/delta/table-details), maintenance stops before the first OPTIMIZE or VACUUM. Review the registered names and locations with the read-only [maintenance inventory](../sql/maintenance.sql). Resolve the discrepancy before retrying. Do not drop either table or delete any generation to resolve an identity conflict.
 
 Preflight validates all declared source identifiers and field contracts before opening tables, rejects ambiguous case-insensitive column names, and rejects impossible count evidence. The provider grant remains unset. The daily authorization check skips provider processing and maintenance. Compaction still needs provider authorization and live acceptance; VACUUM additionally requires explicit consumer-retention approval.
+
+The notebook accepts the literal widget values `true` and `false` only.
+A physical file inventory must pair zero files with zero bytes or a positive
+file count with positive bytes. Optional exact row counts also recheck the
+table identity before scanning.

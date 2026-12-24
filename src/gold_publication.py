@@ -96,9 +96,12 @@ def read_head(spark, gold, release_id=None):
 
 
 def build_gold_plan(spark, gold, affected_sources):
+    selected = tuple(affected_sources)
+    if any(not isinstance(source, str) or source not in GOLD_MARTS for source in selected):
+        raise ValueError("Unknown Gold source in the refresh selection.")
+    affected = set(selected)
     head = read_head(spark, gold)
     previous = head["generations"] if head else {}
-    affected = set(affected_sources)
     for source, marts in GOLD_MARTS.items():
         if any(mart not in previous or not spark.catalog.tableExists(generation_table(gold, mart))
                for mart in marts):
@@ -150,6 +153,8 @@ def stage_mart(spark, gold, plan, mart, frame):
     generation = plan["gold_generations"][mart]
     if generation != plan["gold_release_id"]:
         raise RuntimeError("Attempted to rewrite a previously published Gold generation.")
+    if any(column.lower() == GENERATION_FIELD for column in frame.columns):
+        raise ValueError("Gold input already contains the reserved generation column.")
     # One idempotent Delta transaction per immutable mart generation.
     # A restarted Gold task cannot append a second copy or overwrite rows.
     (frame.withColumn(GENERATION_FIELD, F.lit(generation))
@@ -247,7 +252,7 @@ def atomic_merge(spark, gold, plan):
                   AND (id={sql_text(target)} OR release_id={sql_text(target)})
             )
         """
-    [result] = spark.sql(f"""
+    rows = spark.sql(f"""
         MERGE INTO {table} AS target
         USING (
             SELECT candidate.* FROM (
@@ -269,8 +274,15 @@ def atomic_merge(spark, gold, plan):
             entry.generations, entry.poll_id, current_timestamp()
         )
     """).collect()
-    if int(result[0]) != 2:
+    if len(rows) != 1 or not rows[0]:
+        raise RuntimeError("Missing or ambiguous Gold mutation acknowledgement.")
+    affected = rows[0][0]
+    if type(affected) is not int and (type(affected) is not str or affected not in ("0", "2")):
+        raise RuntimeError("Invalid Gold mutation acknowledgement.")
+    if affected in (0, "0"):
         raise RuntimeError("Gold publication was superseded. Replan from the active release.")
+    if affected not in (2, "2"):
+        raise RuntimeError("Unexpected Gold mutation acknowledgement.")
 
 
 def verified_active(spark, gold, release_id, generations, sequence):

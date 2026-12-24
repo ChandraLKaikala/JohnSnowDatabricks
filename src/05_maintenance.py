@@ -72,12 +72,21 @@ def maintenance_due(now, forced):
     return forced or now.astimezone(ZoneInfo("America/Chicago")).weekday() == 0
 
 
+def maintenance_flags(widgets):
+    names = ("run_maintenance_now", "report_row_counts", "verified_consumer_retention")
+    values = [widgets.get(name) for name in names]
+    for name, value in zip(names, values):
+        if type(value) is not str or value not in ("false", "true"):
+            raise ValueError(f"Invalid maintenance flag: {name}")
+    return tuple(value == "true" for value in values)
+
+
 def owned_delta_detail(table_fqn):
     detail = spark.sql(f"DESCRIBE DETAIL {table_fqn}").first()
     if (detail is None or detail["format"] != "delta"
             or type(detail["numFiles"]) is not int or detail["numFiles"] < 0
             or type(detail["sizeInBytes"]) is not int or detail["sizeInBytes"] < 0
-            or (detail["numFiles"] == 0 and detail["sizeInBytes"] != 0)
+            or ((detail["numFiles"] == 0) != (detail["sizeInBytes"] == 0))
             or not isinstance(detail["id"], str) or not detail["id"].strip()):
         raise RuntimeError(f"Invalid owned Delta metadata for {table_fqn}")
     return detail["id"], detail["numFiles"], detail["sizeInBytes"]
@@ -115,7 +124,10 @@ def maintain_tables(tables, report_row_counts, consumer_retention_verified=False
             recheck(table_fqn, identity)
             spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
             vacuumed += 1
-        row_counts = (f" rows={spark.table(table_fqn).count():,}" if report_row_counts else "")
+        row_counts = ""
+        if report_row_counts:
+            recheck(table_fqn, identity)
+            row_counts = f" rows={spark.table(table_fqn).count():,}"
         print(f"MAINTAINED: {table_fqn} files_before={files} bytes_before={size_bytes}{row_counts}")
     print(f"Maintenance complete: {optimized}/{len(tables)} tables optimized; {vacuumed} vacuumed.")
 
@@ -131,9 +143,10 @@ def maintain_tables(tables, report_row_counts, consumer_retention_verified=False
 now = datetime.now(ZoneInfo("UTC"))
 if not marketplace_authorized(dbutils.widgets):
     print("Maintenance skipped: Marketplace data-use authorization is disabled.")
-elif maintenance_due(now, dbutils.widgets.get("run_maintenance_now") == "true"):
-    spark.conf.set("spark.sql.session.timeZone", "UTC")
-    maintain_tables(TABLES, dbutils.widgets.get("report_row_counts") == "true",
-                    dbutils.widgets.get("verified_consumer_retention") == "true")
 else:
-    print("Maintenance skipped: the weekly window is Monday in America/Chicago.")
+    force, report_counts, retention_verified = maintenance_flags(dbutils.widgets)
+    if maintenance_due(now, force):
+        spark.conf.set("spark.sql.session.timeZone", "UTC")
+        maintain_tables(TABLES, report_counts, retention_verified)
+    else:
+        print("Maintenance skipped: the weekly window is Monday in America/Chicago.")

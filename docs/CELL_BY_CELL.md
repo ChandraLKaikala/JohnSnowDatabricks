@@ -173,7 +173,7 @@ The source preflight, Bronze, Silver, Gold and quality notebooks all require `ma
 
 ### Cell 2 — Maintain each table
 - After the quality gate, authorized maintenance runs on Mondays in America/Chicago, or with `run_maintenance_now=true`. It checks `DESCRIBE DETAIL` for every target and stops before any mutations if names share a physical Delta ID. It optimizes tables with at least eight active files averaging under 16 MiB, and runs `VACUUM RETAIN 168 HOURS` only with separate explicit `verified_consumer_retention=true` approval after every pinned consumer and recovery window is reviewed. The ops logs and refresh-state table are outside this list.
-- Reports exact row counts only when the `report_row_counts` widget is enabled.
+- Reports exact row counts only when the `report_row_counts` widget is enabled and the physical Delta identity still matches.
 
 ### Cell 3 — Report the outcome
 - Prints the completed table count and fails the task if any expected table was missing.
@@ -212,3 +212,9 @@ Even after the provider grant and operator approval are satisfied, the default m
 The Silver refresh preserves repeated source records so committed snapshot counts
 and downstream reconciliation use the same multiplicity. Stored refresh plans with
 duplicate JSON keys are rejected before they can control recovery.
+
+Refresh intent writes verify status and poll identity and refuse nonfinite
+JSON before looking up or writing the state table. Existing Silver lineage
+can be reused only from structured prior snapshot and transformation metadata.
+Gold staging reserves its generation column for the publisher, and activation
+checks the exact affected-row result before confirming the new release.
