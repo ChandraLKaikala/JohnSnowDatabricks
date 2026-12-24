@@ -8,9 +8,7 @@ on:
         default: status
         options: [status, plan, deploy]
   push:
-    branches:
-      - main
-      - 'fix/**'
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:

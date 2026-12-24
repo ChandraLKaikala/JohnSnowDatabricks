@@ -29,6 +29,8 @@ def references_secrets(value):
 def check_workflow(workflow):
     if set(workflow["on"]) != {"push", "pull_request", "workflow_dispatch"}:
         raise ValueError("Only main push, pull request, and manual release events are allowed")
+    if workflow["on"]["push"] != {"branches": ["main"]}:
+        raise ValueError("Push validation must run only on main to avoid duplicate feature PR checks")
     if workflow["on"]["pull_request"].get("branches") != ["main"]:
         raise ValueError("Pull requests must target main")
     if workflow.get("permissions") != {"contents": "read"}:
@@ -334,6 +336,12 @@ fi
                         self.assertFalse(marker.exists())
                     if expected:
                         self.assertIn(expected, outcome.stdout)
+
+    def test_rejects_duplicate_feature_push_validation(self):
+        workflow = deepcopy(self.workflow)
+        workflow["on"]["push"]["branches"].append("fix/**")
+        with self.assertRaisesRegex(ValueError, "duplicate feature PR"):
+            check_workflow(workflow)
 
     def test_rejects_untrusted_trigger(self):
         workflow = deepcopy(self.workflow)
