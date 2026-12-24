@@ -67,3 +67,26 @@ def test_gold_writer_rejects_reserved_generation_column_before_overwrite():
     with pytest.raises(ValueError, match="reserved generation column"):
         gold.stage_mart(None, "workspace.drugsafety360_gold", plan, "executive_metrics", frame)
     frame.withColumn.assert_not_called()
+
+
+@pytest.mark.parametrize("sequence", [2**63 - 1, 2**63, True])
+def test_new_gold_activation_checks_sequence_capacity_before_sql(sequence):
+    from src import gold_publication
+
+    engine = Mock()
+    with pytest.raises((ValueError, RuntimeError), match="sequence"):
+        gold_publication.atomic_merge(engine, "fixture", {"gold_expected_sequence": sequence})
+    engine.sql.assert_not_called()
+
+
+def test_gold_plan_cannot_accept_exhausted_sequence_for_required_new_publication(monkeypatch):
+    from src import gold_publication
+
+    head = {"release_id": "a" * 32, "sequence": 2**63 - 1,
+            "generations": dict.fromkeys(gold_publication.MART_NAMES, "a" * 32)}
+    monkeypatch.setattr(gold_publication, "read_head", lambda *_: head)
+    spark = Mock()
+    spark.catalog.tableExists.return_value = True
+    assert gold_publication.build_gold_plan(spark, "fixture", [])["gold"] == []
+    with pytest.raises(RuntimeError, match="sequence"):
+        gold_publication.build_gold_plan(spark, "fixture", ["adr_reference"])

@@ -59,7 +59,10 @@ def test_all_orphans_require_a_committed_poll_for_the_same_source(spark, flag_co
     unknown_source[2] = ("unknown", "unrecognized", *unknown_source[2][2:])
     blanks = poll("blank-snapshot", lambda source: f"blank-snapshot-{source}")
     blanks[2] = (*blanks[2][:2], " ", *blanks[2][3:])
+    mixed_time = poll("mixed-time", lambda source: f"mixed-time-{source}")
+    mixed_time[0] = (*mixed_time[0][:5], datetime(2026, 12, 11), True)
     rows = [*valid, *legacy, *flag_false, *failed, *partial, *same_source_duplicates, *null_timestamp, *zero_count,
+            *mixed_time,
             *unknown_source, *blanks, (None, SOURCES[0], None, 4, "succeeded", stamp, True)]
     schema = "poll_run_id string, source_name string, snapshot_id string, source_rows long, status string, checked_at timestamp"
     if flag_column:
@@ -71,6 +74,12 @@ def test_all_orphans_require_a_committed_poll_for_the_same_source(spark, flag_co
         mixed = poll("mixed", lambda source: f"mixed-{source}")
         mixed[0] = (*mixed[0][:-1], None)
         rows.extend((*row, None, None) for row in mixed)
+        rows.extend((*row, ("123", "456", "123")[idx], "schema-hash") for idx, row in
+                    enumerate(poll("mixed-owner", lambda source: f"mixed-owner-{source}")))
+        rows.extend((*row, ("123", None, "123")[idx], "schema-hash") for idx, row in
+                    enumerate(poll("missing-owner", lambda source: f"missing-owner-{source}")))
+        rows.extend((*row, " 123 ", "schema-hash") for row in
+                    poll("bad-owner", lambda source: f"bad-owner-{source}"))
     else:
         rows = [row[:-1] for row in rows]
     spark.createDataFrame(rows, schema).createOrReplaceTempView("fixture_ops_ingestion_log")
@@ -79,9 +88,10 @@ def test_all_orphans_require_a_committed_poll_for_the_same_source(spark, flag_co
     for index, source in enumerate(SOURCES):
         wrong_source = f"valid-{SOURCES[(index + 1) % len(SOURCES)]}"
         bad_ids = [wrong_source, f"failed-{source}", f"partial-{source}", f"duplicate-{source}",
-                   f"null-time-{source}", f"zero-count-{source}", f"unknown-{source}", f"blank-snapshot-{source}", None]
+                   f"null-time-{source}", f"zero-count-{source}", f"unknown-{source}", f"blank-snapshot-{source}",
+                   f"mixed-time-{source}", None]
         if flag_column:
-            bad_ids.extend(f"{name}-{source}" for name in ("false", "job", "interactive", "mixed"))
+            bad_ids.extend(f"{name}-{source}" for name in ("false", "job", "interactive", "mixed", "mixed-owner", "missing-owner", "bad-owner"))
         all_ids = [*bad_ids, f"valid-{source}", f"legacy-{source}", bad_ids[0]]
         if not flag_column:
             all_ids.append(f"false-{source}")

@@ -42,6 +42,11 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def valid_principal_id(value):
+    return (type(value) is str and 1 <= len(value) <= 1024 and value == value.strip()
+            and not any(ord(char) < 32 or ord(char) == 127 for char in value))
+
+
 def read_workspace_principal(config):
     """Read the server-reported workspace and current runtime SCIM principal."""
     if config.host.rstrip("/") != WORKSPACE_HOST:
@@ -68,7 +73,7 @@ def read_workspace_principal(config):
 
     subject = json.loads(body, object_pairs_hook=unique_pairs)
     principal = subject.get("id") if isinstance(subject, dict) else None
-    if type(principal) is not str or not principal.strip() or principal != principal.strip():
+    if not valid_principal_id(principal):
         raise ValueError("Invalid executing principal identity.")
     return workspace_id, principal
 
@@ -105,15 +110,15 @@ def marketplace_authorized(widgets):
         and grant.effective_on <= today < grant.expires_on
     )
     if (not reviewed or type(grant.allowed_principal_ids) is not frozenset or not grant.allowed_principal_ids
-            or not all(type(principal) is str and principal and principal == principal.strip()
-                       for principal in grant.allowed_principal_ids)):
+            or not all(valid_principal_id(principal) for principal in grant.allowed_principal_ids)):
         return False
     try:
         workspace_id, principal = executing_identity()
     except Exception:
         # Identity service failures must leave all licensed operations closed.
         return False
-    return workspace_id == grant.workspace_id and principal in grant.allowed_principal_ids
+    return (workspace_id == grant.workspace_id and valid_principal_id(principal)
+            and principal in grant.allowed_principal_ids)
 
 
 def require_marketplace_authorization(widgets):

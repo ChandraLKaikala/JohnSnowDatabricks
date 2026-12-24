@@ -260,3 +260,5 @@ The required `validate` job runs for feature pull requests targeting `main` and 
 The public refresh checks the push run and attempt again just before credentialed publication. If GitHub starts a rerun during validation, publication waits for evidence from the new attempt within the existing time budget.
 
 For the bound DrugSafety job, the status report distinguishes the current Marketplace authorization default from execution success. An authorization-only success is not evidence of refreshed licensed data.
+
+Protected job readback requires typed concurrency and queue settings, unique task dependencies, and unambiguous parameters before it can certify the live configuration.

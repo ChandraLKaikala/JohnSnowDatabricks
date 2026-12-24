@@ -87,6 +87,8 @@ This guide follows the `# COMMAND ----------` boundaries in the eight source not
 - Failure messages are assigned by the notebook. Unexpected provider or Spark exceptions produce a fixed stage message in the audit log and task failure. Use the stage, source name, audit identifiers, and schema fingerprint to triage. Access engine diagnostics separately under the workspace's existing access controls.
 - This is a low-cost basis for a freshness/operations report; it does **not** mean every change was immediately observed.
 
+An eligible three-source Bronze poll must have a single commit timestamp. Modern rows must also identify the same job run, or all be marked interactive. The orphan-snapshot diagnostic applies the same rules.
+
 ## Notebook 02_silver_standardize.py — Normalized Silver plus quarantine
 
 ### Cell 1 — Resolve the latest completed poll manifest

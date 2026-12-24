@@ -24,6 +24,8 @@ SQL_POLL_BUDGET_SECONDS = 120
 SQL_REQUEST_TIMEOUT_SECONDS = 40
 SQL_POLL_INTERVAL_SECONDS = 3
 SQL_ROW_LIMIT = 20
+PENDING_STATES = {"PENDING", "RUNNING"}
+TERMINAL_STATES = {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
 MAX_ROWS = 89
 MAX_SIZE = 900_000
 # Staging stores the original objects, not the nested escaped SQL payload.
@@ -89,7 +91,8 @@ def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
 
 def fetch(url):
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != source.HOST or parsed.fragment:
+    if (parsed.scheme != "https" or parsed.netloc != source.HOST
+            or parsed.path != urlsplit(source.SOURCE_URL).path or parsed.fragment):
         raise ValueError("Unexpected public endpoint")
     return request_json(Request(url, headers={
         "User-Agent": "DatabricksFreeEditionStudy/1.0 (github.com/ChandraLKaikala/JohnSnowDatabricks)",
@@ -107,6 +110,14 @@ def pack(rows):
     if len(set(records)) != len(records) or len(payload) > MAX_SIZE:
         raise ValueError("Duplicate record or excessive payload")
     return payload
+
+
+def statement_state(response):
+    status = response.get("status") if isinstance(response, dict) else None
+    state = status.get("state") if isinstance(status, dict) else None
+    if type(state) is not str or state not in PENDING_STATES | TERMINAL_STATES:
+        raise RuntimeError("Warehouse returned an invalid statement status.")
+    return state
 
 
 def statement(sql, params=None, *, require_rows=True):
@@ -129,7 +140,8 @@ def statement(sql, params=None, *, require_rows=True):
     terminal = False
     try:
         deadline = time.monotonic() + SQL_POLL_BUDGET_SECONDS
-        while result["status"]["state"] in {"PENDING", "RUNNING"}:
+        state = statement_state(result)
+        while state in PENDING_STATES:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -138,10 +150,10 @@ def statement(sql, params=None, *, require_rows=True):
             if remaining <= 0:
                 break
             result = api("/" + sid, timeout=min(remaining, SQL_REQUEST_TIMEOUT_SECONDS))
-            if result.get("statement_id") != sid:
+            if not isinstance(result, dict) or result.get("statement_id") != sid:
                 raise RuntimeError("Warehouse verification statement identity changed.")
-        state = result["status"]["state"]
-        terminal = state in {"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"}
+            state = statement_state(result)
+        terminal = state in TERMINAL_STATES
         if not terminal:
             raise RuntimeError(
                 f"Warehouse statement {sid} did not finish. Verify its final state before retrying."
@@ -178,13 +190,21 @@ def statement(sql, params=None, *, require_rows=True):
             or type(count) is not int or not 0 <= count <= SQL_ROW_LIMIT
             or type(chunks) is not int or chunks not in ((0, 1) if count == 0 else (1,))
             or not isinstance(rows, list) or len(rows) != count
-            or any(not isinstance(row, list) for row in rows)
+            or any(not isinstance(row, list) or any(type(value) is not str and value is not None for value in row)
+                   for row in rows)
             or chunk.get("external_links") not in (None, [])
             or chunk.get("next_chunk_index") is not None
             or chunk.get("next_chunk_internal_link") is not None
             or any(key in chunk and (type(chunk[key]) is not int or chunk[key] != expected)
                    for key, expected in (("row_offset", 0), ("chunk_index", 0), ("row_count", count)))):
         raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+    if "schema" in manifest:
+        schema = manifest["schema"]
+        columns = schema.get("columns") if isinstance(schema, dict) else None
+        width = schema.get("column_count") if isinstance(schema, dict) else None
+        if (type(width) is not int or not isinstance(columns, list) or width != len(columns)
+                or any(len(row) != width for row in rows)):
+            raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
     return rows
 
 
@@ -249,6 +269,10 @@ def parameters(rows, observed, revision):
     if not re.fullmatch("[a-f0-9]{40}", revision):
         raise ValueError("Missing source commit")
     payload = pack(rows)
+    daily_counts = [source._positive_integer(row.get("indexed_label_records"))
+                    for row in rows if row.get("record_type") == "effective_day"]
+    if daily_counts:
+        source._positive_integer(sum(daily_counts))
     return dict(id=digest(payload), observed=observed, payload=payload, revision=revision,
                 name=source.SOURCE_NAME, url=source.SOURCE_URL)
 

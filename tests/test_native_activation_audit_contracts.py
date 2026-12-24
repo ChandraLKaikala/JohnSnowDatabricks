@@ -117,3 +117,11 @@ def test_inventory_retains_unknown_entries_but_marks_possible_unwalked_children(
     assert rows == [("/Users/test/subfolder", "UNKNOWN")]
     assert queued == 0 and incomplete
     listing.assert_called_once_with("/Users/test")
+
+
+
+def test_inventory_rejects_blank_workspace_account_before_listing():
+    workspace = Mock()
+    with pytest.raises(ValueError, match="canonical user home"):
+        inventory()(workspace, "/Users/ ", 10, (PermissionError,))
+    workspace.list.assert_not_called()

@@ -40,7 +40,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "5"]], matches, [], [["1", "1", "0"]],
+                    [["1", "1", "5", "0"]], matches, [], [["1", "1", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -170,3 +170,21 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest"):
                 publisher.files_request("PUT", "/Volumes/fixture", path, expected_digest=digest)
             opener.return_value.open.assert_not_called()
+
+    def test_history_content_receipt_preflight_is_required_before_delta_merge(self):
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            with (
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [["1", "1", "8", "1"]],
+                ]) as sql,
+                patch.object(publisher, "files_request"),
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "evidence"):
+                    publisher.publish(path, "a" * 40, digest)
+                self.assertTrue(all("MERGE INTO" not in call.args[0] for call in sql.call_args_list))

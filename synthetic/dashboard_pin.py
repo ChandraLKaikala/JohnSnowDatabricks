@@ -1,6 +1,7 @@
 """Verify a validated synthetic release before pinning its dashboard."""
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,13 @@ import time
 DASHBOARD = Path(__file__).with_name("change_intelligence.lvdash.json")
 RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
-PINNED_DATASETS = {"publication", "attempts", "change_details"}
+# SHA-256 of each reviewed SQL body after replacing only the release pin.
+REVIEWED_QUERY_SHA256 = {
+    "publication": "1afef087caa13b8a2e79dfa0588d85c45a3b579d0b36e5572007a4b9db295098",
+    "attempts": "6ab24ab784ef83fda8ad5515cb683f354f9bed07cb14f0851d6113dbcad174c2",
+    "change_details": "2aaf1f06f2ce5ca4db995a56cfdf6b93d67fb6a32e714fdb12d99e6e0baea909",
+}
+PINNED_DATASETS = frozenset(REVIEWED_QUERY_SHA256)
 STATEMENTS = "/api/2.0/sql/statements"
 PENDING_STATES = {"PENDING", "RUNNING"}
 VERIFICATION_STATES = PENDING_STATES | {"CANCELED", "CLOSED", "FAILED", "SUCCEEDED"}
@@ -52,7 +59,7 @@ def pin_definition(definition, release_id):
             or {dataset["name"] for dataset in datasets} != PINNED_DATASETS):
         raise ValueError("Expected exactly the three synthetic release datasets.")
 
-    # Validate every predicate before mutating any dataset.
+    # Match reviewed SQL bodies before altering any of the datasets.
     replacements = []
     previous_markers = set()
     for dataset in datasets:
@@ -61,8 +68,9 @@ def pin_definition(definition, release_id):
             raise ValueError("Expected explicit dashboard query lines")
         query = "".join(lines)
         matches = RELEASE_MARKER.findall(query)
-        if len(matches) != 1:
-            raise ValueError(f"Expected one historical release predicate in {dataset['name']}.")
+        normalized = RELEASE_MARKER.sub("<reviewed-release>", query)
+        if len(matches) != 1 or sha256(normalized.encode()).hexdigest() != REVIEWED_QUERY_SHA256[dataset["name"]]:
+            raise ValueError(f"Expected the reviewed historical release predicate and SQL in {dataset['name']}.")
         previous_markers.add(matches[0])
         pinned = RELEASE_MARKER.sub(f"manifest.id = '{release_id}'", query)
         replacements.append((dataset, pinned))

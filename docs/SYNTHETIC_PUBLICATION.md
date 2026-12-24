@@ -208,7 +208,7 @@ runtime, physical maintenance, or Databricks consumption units.
 ### Consistent release-pin updates
 
 The pin utility rejects non-string release identifiers, mixed existing
-release predicates, and missing or ambiguous predicates. It validates every
+release predicates, and missing or ambiguous predicates. It also compares each query with a checksum of the reviewed SQL so comments or extra conditions cannot impersonate the release binding. A deliberate dataset query change requires updating the reviewed checksum and checking the dashboard tests. It validates every
 dataset before changing any in-memory query, so a later invalid dataset
 cannot partially repin an earlier one. Existing on-disk atomic replacement
 and read-only warehouse verification remain unchanged. The regression tests
@@ -457,7 +457,7 @@ report cannot alias the SQLite database, and successful rendering replaces
 the previous report atomically.
 
 The native generated-data inventory validates candidate IDs and row limits
-even without an age qualifier. Noncanonical stale receipt or previous-release
+even without an age qualifier. A historical manifest with a missing, mismatched, or malformed release identity blocks the preview. Noncanonical stale receipt or previous-release
 identities stop cleanup before any receipt update. These checks use generated
 data and do not change Marketplace access.
 

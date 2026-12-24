@@ -151,7 +151,7 @@ run_log = []
 # templates and nonnumeric identities are rejected before any provider read/write.
 def validated_job_run_id(raw):
     value = raw.strip()
-    if value and not re.fullmatch(r"[0-9]{1,32}", value):
+    if value and not re.fullmatch(r"[1-9][0-9]{0,31}", value):
         raise ValueError("Invalid job_run_id; expected the numeric Databricks job run identity.")
     return value
 

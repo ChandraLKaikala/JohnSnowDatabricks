@@ -18,6 +18,7 @@ GOLD_MARTS = {
 MART_NAMES = frozenset(name for marts in GOLD_MARTS.values() for name in marts)
 GENERATION_FIELD = "_publication_generation_id"
 MANIFEST = "publication_manifest"
+MAX_PUBLICATION_SEQUENCE = 2**63 - 1
 
 
 def generation_table(gold, mart):
@@ -44,7 +45,7 @@ def parse_manifest(row):
     ):
         raise RuntimeError("Gold publication manifest has an invalid generation map.")
     if (not isinstance(row["release_id"], str) or not re.fullmatch("[0-9a-f]{32}", row["release_id"])
-            or type(row["sequence"]) is not int or row["sequence"] < 1
+            or type(row["sequence"]) is not int or not 1 <= row["sequence"] <= MAX_PUBLICATION_SEQUENCE
             or not isinstance(row["poll_id"], str) or not row["poll_id"].strip()):
         raise RuntimeError("Gold publication manifest has an invalid release identity.")
     return {"release_id": row["release_id"], "sequence": row["sequence"],
@@ -106,6 +107,8 @@ def build_gold_plan(spark, gold, affected_sources):
         if any(mart not in previous or not spark.catalog.tableExists(generation_table(gold, mart))
                for mart in marts):
             affected.add(source)
+    if head and affected and head["sequence"] == MAX_PUBLICATION_SEQUENCE:
+        raise RuntimeError("Gold publication sequence is exhausted.")
     generation = uuid4().hex
     return {
         "gold": [source for source in GOLD_MARTS if source in affected],
@@ -200,6 +203,9 @@ def sql_text(value):
 
 
 def atomic_merge(spark, gold, plan):
+    expected_sequence = plan["gold_expected_sequence"]
+    if type(expected_sequence) is not int or not 0 <= expected_sequence < MAX_PUBLICATION_SEQUENCE:
+        raise ValueError("Gold publication sequence cannot be incremented.")
     table = f"{gold}.{MANIFEST}"
     spark.sql(f"""
         CREATE TABLE IF NOT EXISTS {table} (
@@ -210,7 +216,7 @@ def atomic_merge(spark, gold, plan):
     """).collect()
     target = plan["gold_release_id"]
     generations = json.dumps(plan["gold_generations"], sort_keys=True)
-    sequence = plan["gold_expected_sequence"] + 1
+    sequence = expected_sequence + 1
     latest = sql_text(plan["gold_expected_head"])
     poll = sql_text(plan["poll_id"])
     common = (f"{sql_text(target)} AS release_id, {sequence} AS sequence, "

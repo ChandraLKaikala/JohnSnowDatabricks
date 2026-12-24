@@ -45,6 +45,7 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 -- ), poll_rows AS (
 --     SELECT *, GET_JSON_OBJECT(receipt, '$.poll_complete') AS flag,
 --            GET_JSON_OBJECT(receipt, '$.status') AS status,
+--            GET_JSON_OBJECT(receipt, '$.job_run_id') AS owner,
 --            GET_JSON_OBJECT(receipt, '$.job_run_id') IS NULL
 --                AND GET_JSON_OBJECT(receipt, '$.source_schema_fingerprint') IS NULL AS legacy
 --     FROM receipts
@@ -54,9 +55,12 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --     GROUP BY poll_run_id
 --     HAVING COUNT(*) = 3 AND COUNT(DISTINCT source_name) = 3
 --        AND COUNT(flag) IN (0, 3)
+--        AND COUNT(owner) IN (0, 3) AND COUNT(DISTINCT owner) <= 1
+--        AND COUNT(DISTINCT checked_at) = 1
 --        AND EVERY(COALESCE(
 --            (flag = 'true' OR (flag IS NULL AND legacy))
 --            AND (status = 'succeeded' OR (status IS NULL AND legacy))
+--            AND (owner IS NULL OR owner = '' OR owner RLIKE '^[1-9][0-9]{0,31}$')
 --            AND source_name IN ('adr_reference', 'chemical_annotations', 'narrative_labels')
 --            AND LENGTH(TRIM(snapshot_id)) > 0
 --            AND source_rows > 0 AND checked_at IS NOT NULL, FALSE))

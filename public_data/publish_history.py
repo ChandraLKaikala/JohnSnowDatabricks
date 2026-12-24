@@ -163,10 +163,20 @@ def publish(path, revision, expected_digest):
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path, expected_digest=expected_digest)
-    result = sql(f"SELECT count(*), count(DISTINCT {primary_key}), min(length(trim(CAST({primary_key} AS STRING)))) FROM {staging}")
-    if (len(result) != 1 or not 0 < int(result[0][0]) <= MAX_ROWS
-            or result[0][0] != result[0][1] or int(result[0][2]) < 1):
-        raise ValueError("History batch keys are missing, duplicated or oversized")
+    result = sql(f"""SELECT count(*), count(DISTINCT {primary_key}),
+       min(length(trim(CAST({primary_key} AS STRING)))),
+       count_if(effective_date IS NULL OR product_type IS NULL
+           OR product_type NOT IN ('HUMAN PRESCRIPTION DRUG', 'HUMAN OTC DRUG')
+           OR indexed_label_records IS NULL OR indexed_label_records < 0
+           OR source_last_updated IS NULL
+           OR NOT ({primary_key} <=> concat(CAST(effective_date AS STRING), ':', product_type)))
+FROM {staging}""")
+    if (len(result) != 1 or len(result[0]) != 4
+            or any(type(value) is not str or not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
+                   for value in result[0])
+            or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
+            or int(result[0][2]) < 1 or result[0][3] != "0"):
+        raise ValueError("History batch has missing, invalid, duplicated or oversized record evidence")
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
 FROM {staging} src

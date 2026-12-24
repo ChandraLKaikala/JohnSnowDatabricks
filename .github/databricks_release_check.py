@@ -79,22 +79,37 @@ def check_compatibility(config):
                 execution_budget(job)
             except ValueError as error:
                 sys.exit(f"Invalid execution budget for jobs.{key}: {error}")
-        tasks = job["tasks"]
-        loop_tasks = [task["for_each_task"]["task"] for task in tasks if "for_each_task" in task]
+        tasks = job.get("tasks")
+        if not isinstance(tasks, list) or not tasks or any(not isinstance(task, dict) for task in tasks):
+            sys.exit(f"Invalid serverless task declaration: {key}")
+        loop_tasks = []
+        for task in tasks:
+            if "for_each_task" not in task:
+                continue
+            container = task["for_each_task"]
+            child = container.get("task") if isinstance(container, dict) else None
+            if not isinstance(child, dict) or "for_each_task" in child:
+                sys.exit(f"Unsupported nested for_each serverless task declaration: {key}")
+            loop_tasks.append(child)
         if job.get("job_clusters") or any(
             compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
         environments = {}
-        for item in job.get("environments", []):
-            environment = item.get("environment_key")
-            if (not isinstance(environment, str) or not environment.strip()
+        raw_environments = job.get("environments", [])
+        if not isinstance(raw_environments, list):
+            sys.exit(f"Invalid serverless environment declaration: {key}")
+        for item in raw_environments:
+            environment = item.get("environment_key") if isinstance(item, dict) else None
+            if (not isinstance(environment, str) or not environment or environment != environment.strip()
                     or environment in environments or not isinstance(item.get("spec"), dict)):
                 sys.exit(f"Invalid or duplicate serverless environment declaration: {key}")
             environments[environment] = item["spec"]
         for task in (*tasks, *loop_tasks):
-            if task.get("environment_key") and task["environment_key"] not in environments:
-                sys.exit(f"Undefined serverless task environment: {key}")
+            if "environment_key" in task:
+                environment = task["environment_key"]
+                if type(environment) is not str or environment not in environments:
+                    sys.exit(f"Undefined serverless task environment: {key}")
         for environment, spec in environments.items():
             dependencies = spec.get("dependencies", [])
             if not isinstance(dependencies, list):
@@ -193,9 +208,15 @@ def check_job_timeouts(live, expected, resource):
     if (not positive_timeout(expected) or not positive_timeout(live)
             or live["timeout_seconds"] != expected["timeout_seconds"]):
         sys.exit(f"Invalid or changed job timeout: {resource}")
-    if "max_concurrent_runs" in expected and live.get("max_concurrent_runs") != expected["max_concurrent_runs"]:
+    if "max_concurrent_runs" in expected and (
+            type(expected["max_concurrent_runs"]) is not int or expected["max_concurrent_runs"] < 1
+            or type(live.get("max_concurrent_runs")) is not int
+            or live["max_concurrent_runs"] != expected["max_concurrent_runs"]):
         sys.exit(f"Live job concurrency differs from the deployment target: {resource}")
-    if "enabled" in expected.get("queue", {}) and live.get("queue", {}).get("enabled") is not expected["queue"]["enabled"]:
+    target_queue, live_queue = expected.get("queue", {}), live.get("queue", {})
+    if (type(target_queue) is not dict or type(live_queue) is not dict
+            or ("enabled" in target_queue and
+                (type(target_queue["enabled"]) is not bool or live_queue.get("enabled") is not target_queue["enabled"]))):
         sys.exit(f"Live job queue differs from the deployment target: {resource}")
 
     def task_map(settings):
@@ -204,6 +225,8 @@ def check_job_timeouts(live, expected, resource):
             sys.exit(f"Missing task timeout metadata: {resource}")
         result = {}
         for task in tasks:
+            if not isinstance(task, dict):
+                sys.exit(f"Invalid task timeout metadata: {resource}")
             key = task.get("task_key")
             if (not isinstance(key, str) or not key.strip() or key in result
                     or ("condition_task" not in task and not positive_timeout(task))
@@ -232,7 +255,15 @@ def check_job_timeouts(live, expected, resource):
                 sys.exit(f"Live retry budget policy differs from the deployment target: {resource}/{target_task['task_key']}")
 
     def dependencies(task):
-        return sorted((item["task_key"], item.get("outcome") or "") for item in task.get("depends_on", []))
+        rows = task.get("depends_on", [])
+        if (not isinstance(rows, list)
+                or any(not isinstance(item, dict) or set(item) - {"task_key", "outcome"}
+                       or type(item.get("task_key")) is not str or item["task_key"] not in planned
+                       or item.get("outcome") not in (None, "true", "false")
+                       for item in rows)
+                or len({item["task_key"] for item in rows}) != len(rows)):
+            sys.exit(f"Invalid live task dependency metadata: {resource}")
+        return sorted((item["task_key"], item.get("outcome") or "") for item in rows)
 
     for key, task in planned.items():
         observed = actual[key]
@@ -246,13 +277,19 @@ def check_job_timeouts(live, expected, resource):
         if "max_retries" in task and observed.get("max_retries", 0) != task["max_retries"]:
             sys.exit(f"Live task retry count differs from the deployment target: {resource}/{key}")
     # The provider job's explicit authorization flag is part of its safety contract.
-    expected_flags = [p.get("default") for p in expected.get("parameters", [])
-                      if p.get("name") == "marketplace_use_authorized"]
-    if expected_flags:
-        actual_flags = [p.get("default") for p in live.get("parameters", [])
-                        if p.get("name") == "marketplace_use_authorized"]
-        if expected_flags != ["false"] or actual_flags != ["false"]:
-            sys.exit(f"Provider authorization must default to false: {resource}")
+    def parameters(settings):
+        rows = settings.get("parameters", [])
+        if (not isinstance(rows, list)
+                or any(not isinstance(row, dict) or type(row.get("name")) is not str
+                       or not row["name"].strip() for row in rows)
+                or len({row["name"] for row in rows}) != len(rows)):
+            sys.exit(f"Invalid job parameter evidence: {resource}")
+        return {row["name"]: row.get("default") for row in rows}
+
+    target_parameters, live_parameters = parameters(expected), parameters(live)
+    flag = "marketplace_use_authorized"
+    if flag in target_parameters and (target_parameters[flag] != "false" or live_parameters.get(flag) != "false"):
+        sys.exit(f"Provider authorization must default to false: {resource}")
 
 
 def check_job_environments(observed, expected, resource, *, saved_plan=False):

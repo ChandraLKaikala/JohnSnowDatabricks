@@ -15,6 +15,8 @@ from databricks.sdk.errors import NotFound, PermissionDenied
 
 client = WorkspaceClient()
 user_name = client.current_user.me().user_name
+if type(user_name) is not str or not user_name.strip():
+    raise RuntimeError("The workspace did not report a usable current account name.")
 root = f"/Users/{user_name}"
 MAX_OBJECTS = 5000
 
@@ -30,7 +32,7 @@ def inventory(workspace, root, max_objects, unreadable_errors):
     if type(max_objects) is not int or not 1 <= max_objects <= 5000:
         raise ValueError("Inventory limit must be 1 through 5000")
     if (not isinstance(root, str) or not root.startswith("/Users/")
-            or root.count("/") != 2 or not root.split("/")[-1]
+            or root.count("/") != 2 or not root.split("/")[-1].strip()
             or root.split("/")[-1] in (".", "..")
             or any(ord(c) < 32 or ord(c) == 127 for c in root)):
         raise ValueError("Inventory root must be a canonical user home")

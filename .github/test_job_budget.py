@@ -49,6 +49,36 @@ class BudgetTests(unittest.TestCase):
             with self.subTest(deps=deps), self.assertRaises(ValueError):
                 execution_budget(invalid)
 
+    def test_rejects_malformed_job_container_and_dependency_shape(self):
+        with self.assertRaisesRegex(ValueError, "job object"):
+            execution_budget([])
+        for value in (None, {}, "ingest"):
+            with self.subTest(value=value):
+                job = deepcopy(self.job)
+                job["tasks"][0]["depends_on"] = value
+                with self.assertRaisesRegex(ValueError, "dependency list"):
+                    execution_budget(job)
+
+    def test_rejects_ambiguous_task_keys_and_task_forms(self):
+        for change in ({"task_key": "ingest "}, {"task_key": "x​"},
+                       {"pipeline_task": {}}, {"notebook_task": None}):
+            with self.subTest(change=change):
+                job = deepcopy(self.job)
+                job["tasks"][3].update(change)
+                with self.assertRaisesRegex(ValueError, "task key|task type"):
+                    execution_budget(job)
+
+    def test_rejects_task_graph_beyond_job_service_limit(self):
+        job = {"timeout_seconds": 1200,
+               "tasks": [task(f"task_{i}", 100) for i in range(1001)]}
+        with self.assertRaisesRegex(ValueError, "1000"):
+            execution_budget(job)
+
+    def test_long_valid_graph_does_not_depend_on_python_recursion_limit(self):
+        tasks = [task(f"t{i}", 1, [f"t{i - 1}"] if i else []) for i in range(1000)]
+        job = {"timeout_seconds": 1600, "tasks": list(reversed(tasks))}
+        self.assertEqual(execution_budget(job)["critical_path_seconds"], 1000)
+
     def test_repository_jobs_have_explicit_sufficient_budgets(self):
         root = Path(__file__).resolve().parents[1]
         jobs = []

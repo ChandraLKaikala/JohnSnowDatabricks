@@ -118,11 +118,11 @@ def maintain_tables(tables, report_row_counts, consumer_retention_verified=False
         if files >= MIN_FILES_FOR_COMPACTION and size_bytes < files * SMALL_FILE_BYTES:
             _, files_now, bytes_now = recheck(table_fqn, identity)
             if files_now >= MIN_FILES_FOR_COMPACTION and bytes_now < files_now * SMALL_FILE_BYTES:
-                spark.sql(f"OPTIMIZE {table_fqn}")
+                spark.sql(f"OPTIMIZE {table_fqn}").collect()
                 optimized += 1
         if consumer_retention_verified:
             recheck(table_fqn, identity)
-            spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS")
+            spark.sql(f"VACUUM {table_fqn} RETAIN 168 HOURS").count()
             vacuumed += 1
         row_counts = ""
         if report_row_counts:

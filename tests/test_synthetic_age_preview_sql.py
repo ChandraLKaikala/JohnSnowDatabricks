@@ -59,6 +59,14 @@ def test_age_preview_rejects_changed_or_ambiguous_immutable_evidence():
             with pytest.raises(RuntimeError, match="invalid manifest history"):
                 preview.unreferenced_generations(minimum_age_hours=48)
 
+        missing_identity = ("manifest", "3" * 32, None, manifest[3])
+        mismatched_identity = ("manifest", "4" * 32, "5" * 32, manifest[3])
+        malformed_identity = ("manifest", "not-a-release", "not-a-release", manifest[3])
+        for bad_state in (missing_identity, mismatched_identity, malformed_identity):
+            set_state(active, manifest, receipt, bad_state)
+            with pytest.raises(RuntimeError, match="invalid manifest history"):
+                preview.unreferenced_generations(minimum_age_hours=48)
+
         reused = dict.fromkeys(identities, valid[0])
         bad_history = ("manifest", "2" * 32, None, json.dumps({"generations": reused}))
         set_state(active, manifest, receipt, bad_history)
