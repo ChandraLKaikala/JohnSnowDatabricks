@@ -1,12 +1,13 @@
 """Write allowlisted, commit-specific acceptance stages without saving secrets."""
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import tempfile
 
 REPOSITORIES = {
     "ChandraLKaikala/retail-ai-free-edition": "free",
@@ -16,15 +17,82 @@ REPOSITORIES = {
 STAGES = ("source_validation", "workspace_authentication", "plan", "core_deployment", "core_readback",
           "optional_app", "workload_execution", "model_acceptance")
 STATUSES = {"not_run", "passed", "failed", "skipped"}
+OPERATIONS = {"status", "plan", "deploy", "app", "local_validation"}
+INPUT_NAMES = {"configuration", "plan", "summary"}
+MAX_RECORD_BYTES = 65_536
+MAX_INPUT_BYTES = 16 * 1024 * 1024
+
+
+def _utc_timestamp(value):
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.utcoffset() == timedelta(0):
+            return instant
+    except (TypeError, ValueError):
+        pass
+    raise ValueError("Invalid UTC release evidence timestamp")
+
+
+def _pairs(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate release evidence field")
+        fields[key] = value
+    return fields
+
+
+def _check_stage(operation, stage, status):
+    if stage not in STAGES or status not in STATUSES:
+        raise ValueError("Unknown evidence stage or status")
+    if stage in {"workload_execution", "model_acceptance"} and status == "passed":
+        raise ValueError("Runtime acceptance requires its separate run-specific evidence validator")
+    if operation in {"status", "plan", "local_validation"} and stage in {
+        "core_deployment", "core_readback", "optional_app"
+    } and status == "passed":
+        raise ValueError("Read-only evidence cannot certify deployment")
+
+
+def load_record(path, fresh):
+    with Path(path).open("rb") as stream:
+        raw = stream.read(MAX_RECORD_BYTES + 1)
+    if len(raw) > MAX_RECORD_BYTES:
+        raise ValueError("Release evidence is too large")
+    record = json.loads(raw, object_pairs_hook=_pairs)
+    mutable = {"observed_at", "stages", "input_sha256"}
+    if (type(record) is not dict or set(record) != set(fresh)
+            or type(record["schema_version"]) is not int
+            or any(record[key] != fresh[key] for key in set(fresh) - mutable)):
+        raise ValueError("Cannot reuse evidence for another commit, target, operation, or run attempt")
+    started = _utc_timestamp(record["observed_at"])
+    stages = record["stages"]
+    if type(stages) is not dict or set(stages) != set(STAGES):
+        raise ValueError("Unexpected release evidence stages")
+    for name, stage in stages.items():
+        if type(stage) is not dict or type(stage.get("status")) is not str:
+            raise ValueError("Invalid recorded release stage")
+        status = stage["status"]
+        _check_stage(fresh["operation"], name, status)
+        expected = {"status"} if status == "not_run" else {"status", "observed_at"}
+        if set(stage) != expected or (status != "not_run" and _utc_timestamp(stage["observed_at"]) < started):
+            raise ValueError("Invalid recorded release stage fields or chronology")
+    digests = record["input_sha256"]
+    if (type(digests) is not dict or set(digests) - INPUT_NAMES
+            or any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)
+                   for value in digests.values())):
+        raise ValueError("Invalid recorded release input digest")
+    return record
 
 
 def new_record(repository, commit_sha, target, operation, *, run_id=None, attempt=None):
-    if REPOSITORIES.get(repository) != target or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+    if REPOSITORIES.get(repository) != target or type(commit_sha) is not str or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
         raise ValueError("Evidence requires a known repository/target and full commit SHA")
-    if operation not in {"status", "plan", "deploy", "app", "local_validation"}:
+    if operation not in OPERATIONS:
         raise ValueError("Invalid evidence operation")
+    if (run_id is None) != (attempt is None):
+        raise ValueError("Workflow run and attempt must be supplied together")
     for value in (run_id, attempt):
-        if value is not None and not re.fullmatch(r"[1-9][0-9]*", str(value)):
+        if value is not None and (type(value) not in (str, int) or not re.fullmatch(r"[1-9][0-9]{0,19}", str(value))):
             raise ValueError("Invalid workflow execution identity")
     return {"schema_version": 1, "repository": repository, "commit_sha": commit_sha,
             "target": target, "operation": operation,
@@ -36,37 +104,38 @@ def new_record(repository, commit_sha, target, operation, *, run_id=None, attemp
 
 
 def record_stage(record, stage, status):
-    if stage not in STAGES or status not in STATUSES:
-        raise ValueError("Unknown evidence stage or status")
-    # A plan, local check, or deployed definition cannot certify workload/model execution.
-    if stage in {"workload_execution", "model_acceptance"} and status == "passed":
-        raise ValueError("Runtime acceptance requires its separate run-specific evidence validator")
-    if record["operation"] in {"status", "plan", "local_validation"} and stage in {
-        "core_deployment", "core_readback", "optional_app"
-    } and status == "passed":
-        raise ValueError("Read-only evidence cannot certify deployment")
+    _check_stage(record["operation"], stage, status)
     previous = record["stages"][stage]["status"]
     if previous != "not_run" and previous != status:
         raise ValueError("A terminal stage cannot be rewritten; use a new run attempt")
-    record["stages"][stage] = {"status": status, "observed_at": datetime.now(timezone.utc).isoformat()}
+    if previous == "not_run" and status != "not_run":
+        record["stages"][stage] = {"status": status, "observed_at": datetime.now(timezone.utc).isoformat()}
     return record
 
 
 def add_digest(record, name, path):
-    if name not in {"configuration", "plan", "summary"}:
+    if name not in INPUT_NAMES:
         raise ValueError("Only reviewed release input hashes may be recorded")
-    raw = Path(path).read_bytes()
-    if len(raw) > 16 * 1024 * 1024:
+    with Path(path).open("rb") as stream:
+        raw = stream.read(MAX_INPUT_BYTES + 1)
+    if len(raw) > MAX_INPUT_BYTES:
         raise ValueError("Release input is too large")
-    record["input_sha256"][name] = hashlib.sha256(raw).hexdigest()
+    digest = hashlib.sha256(raw).hexdigest()
+    if record["input_sha256"].setdefault(name, digest) != digest:
+        raise ValueError("Release input hash changed within the same attempt")
 
 
 def save_record(record, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-    os.replace(temporary, path)
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def main():
@@ -79,14 +148,14 @@ def main():
     parser.add_argument("--stage", choices=STAGES)
     parser.add_argument("--status", choices=sorted(STATUSES))
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--input-digest", nargs=2, action="append", default=[], metavar=("NAME", "PATH"))
     args = parser.parse_args()
     fresh = new_record(args.repository, args.commit, args.target, args.operation,
                        run_id=os.environ.get("GITHUB_RUN_ID"), attempt=os.environ.get("GITHUB_RUN_ATTEMPT"))
     path = Path(args.path)
-    record = json.loads(path.read_text()) if path.exists() else fresh
-    for field in ("schema_version", "repository", "commit_sha", "target", "operation", "github_run_id", "github_run_attempt"):
-        if record.get(field) != fresh[field]:
-            raise ValueError("Cannot reuse evidence for another commit, target, operation, or run attempt")
+    record = load_record(path, fresh) if path.exists() else fresh
+    for name, source in args.input_digest:
+        add_digest(record, name, source)
     if bool(args.stage) != bool(args.status):
         raise ValueError("Stage and status must be supplied together")
     if args.stage:
