@@ -574,11 +574,14 @@ class DeltaPublication:
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
         rows = self.run_sql(f"""
             WITH manifests AS (
-                SELECT id, from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
+                SELECT id, manifest_id,
+                       from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
                 FROM {self.state_table} WHERE kind='manifest'
             ), invalid AS (
                 SELECT count(*) AS n FROM manifests
-                WHERE refs IS NULL OR size(refs) <> {len(VERSIONS)}
+                WHERE id IS NULL OR length(id) <> 32 OR NOT id RLIKE '^[0-9a-f]{{32}}$'
+                   OR NOT (id <=> manifest_id)
+                   OR refs IS NULL OR size(refs) <> {len(VERSIONS)}
                    OR array_sort(map_keys(refs)) <> array({expected_sources})
                    OR size(array_distinct(map_values(refs))) <> {len(VERSIONS)}
                    OR exists(map_values(refs), value -> value IS NULL OR length(value) <> 64

@@ -43,3 +43,5 @@ expiry values are not calendar dates, or the operations are not an immutable
 set of nonempty strings. The UTC half-open validity interval and required
 operation coverage remain in force. Regression tests use fabricated grants
 only. The checked-in provider grant remains unset and the daily job skips provider processing.
+
+The authorization gate rejects blank, oversized, or control-bearing principal IDs in both the approved grant and the runtime identity. An unset grant continues to deny processing.

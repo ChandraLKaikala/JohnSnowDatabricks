@@ -197,3 +197,9 @@ def test_scheduled_guard_short_circuits_without_any_data_access(monkeypatch):
         )},
     )
     assert values == {"authorized": "false"}
+
+
+@pytest.mark.parametrize("identifier", ["identity\ninvalid", "x" * 2049])
+def test_malformed_runtime_principal_cannot_match_a_reviewed_grant(identifier):
+    assert not allowed(grant(allowed_principal_ids=frozenset({identifier})),
+                       (POLICY["WORKSPACE_ID"], identifier))

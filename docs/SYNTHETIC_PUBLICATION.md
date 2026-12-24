@@ -457,7 +457,7 @@ report cannot alias the SQLite database, and successful rendering replaces
 the previous report atomically.
 
 The native generated-data inventory validates candidate IDs and row limits
-even without an age qualifier. Noncanonical stale receipt or previous-release
+even without an age qualifier. A historical manifest with a missing, mismatched, or malformed release identity blocks the preview. Noncanonical stale receipt or previous-release
 identities stop cleanup before any receipt update. These checks use generated
 data and do not change Marketplace access.
 
