@@ -252,3 +252,5 @@ using its evidence, and cannot replace a previously recorded input digest.
 The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
 
 The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
+
+The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
