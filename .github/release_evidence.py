@@ -19,12 +19,19 @@ STAGES = ("source_validation", "workspace_authentication", "plan", "core_deploym
 STATUSES = {"not_run", "passed", "failed", "skipped"}
 OPERATIONS = {"status", "plan", "deploy", "app", "local_validation"}
 INPUT_NAMES = {"configuration", "plan", "summary"}
+PREVIOUS_STAGE = {"workspace_authentication": "source_validation", "plan": "workspace_authentication",
+                  "core_deployment": "plan", "core_readback": "core_deployment",
+                  "optional_app": "core_readback"}
 MAX_RECORD_BYTES = 65_536
 MAX_INPUT_BYTES = 16 * 1024 * 1024
 
 
 def _utc_timestamp(value):
     try:
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:\+00:00|Z)", value
+        ):
+            raise ValueError("Invalid UTC release evidence timestamp")
         instant = datetime.fromisoformat(value)
         if instant.utcoffset() == timedelta(0):
             return instant
@@ -51,6 +58,20 @@ def _check_stage(operation, stage, status):
         "core_deployment", "core_readback", "optional_app"
     } and status == "passed":
         raise ValueError("Read-only evidence cannot certify deployment")
+
+
+def _check_predecessor(record, stage, observed_at):
+    predecessor = PREVIOUS_STAGE.get(stage)
+    if predecessor is None:
+        return
+    earlier = record["stages"][predecessor]
+    allowed = {"passed"}
+    if stage == "workspace_authentication" and record["operation"] == "status":
+        allowed.add("skipped")
+    if earlier["status"] not in allowed:
+        raise ValueError("Required release stage prerequisite has not succeeded")
+    if _utc_timestamp(earlier["observed_at"]) > _utc_timestamp(observed_at):
+        raise ValueError("Invalid release stage prerequisite chronology")
 
 
 def load_record(path, fresh):
@@ -80,6 +101,9 @@ def load_record(path, fresh):
         if set(stage) != expected or (status != "not_run" and
                                       not started <= _utc_timestamp(stage["observed_at"]) <= upper_bound):
             raise ValueError("Invalid recorded release stage fields or chronology")
+    for name, stage in stages.items():
+        if stage["status"] == "passed":
+            _check_predecessor(record, name, stage["observed_at"])
     digests = record["input_sha256"]
     if (type(digests) is not dict or set(digests) - INPUT_NAMES
             or any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)
@@ -113,7 +137,10 @@ def record_stage(record, stage, status):
     if previous != "not_run" and previous != status:
         raise ValueError("A terminal stage cannot be rewritten; use a new run attempt")
     if previous == "not_run" and status != "not_run":
-        record["stages"][stage] = {"status": status, "observed_at": datetime.now(timezone.utc).isoformat()}
+        observed_at = datetime.now(timezone.utc).isoformat()
+        if status == "passed":
+            _check_predecessor(record, stage, observed_at)
+        record["stages"][stage] = {"status": status, "observed_at": observed_at}
     return record
 
 
@@ -154,6 +181,8 @@ def main():
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--input-digest", nargs=2, action="append", default=[], metavar=("NAME", "PATH"))
     args = parser.parse_args()
+    if args.summary and (args.stage or args.status or args.input_digest):
+        raise ValueError("Release evidence summary is read-only")
     fresh = new_record(args.repository, args.commit, args.target, args.operation,
                        run_id=os.environ.get("GITHUB_RUN_ID"), attempt=os.environ.get("GITHUB_RUN_ATTEMPT"))
     path = Path(args.path)
@@ -166,7 +195,7 @@ def main():
         raise ValueError("Stage and status must be supplied together")
     if args.stage:
         record_stage(record, args.stage, args.status)
-    if not args.summary or args.stage or args.input_digest:
+    if not args.summary:
         save_record(record, path)
     if args.summary:
         print("### Release acceptance stages\n")

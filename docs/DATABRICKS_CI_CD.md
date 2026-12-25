@@ -256,6 +256,11 @@ or contradictory run timestamps cannot establish a missing or successful schedul
 A terminal `SUCCESS_WITH_FAILURES` remains visible as `SUCCEEDED_WITH_FAILURES`
 without serving as evidence of a fully successful scheduled run.
 
+Deployment evidence accepts successful stages only after their prerequisites and
+checks their recorded order when resuming. A status-only check may record source
+validation as skipped before its read-only authentication. The summary command
+accepts an existing evidence file and no mutation arguments.
+
 The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
 
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.
