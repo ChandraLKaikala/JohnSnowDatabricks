@@ -38,7 +38,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## FDA human drug labeling\n",
-                "The openFDA index covers human prescription and over-the-counter drug labeling records. This view groups indexed documents by their label effective date across 12 completed Monday–Sunday weeks in UTC. Weeks without matching records are omitted. FDA index updates can revise counts for earlier weeks.\n\n",
+                "The openFDA index covers human prescription and over-the-counter drug labeling records. This view groups indexed documents by their label effective date across 12 completed Monday–Sunday weeks in UTC. Weeks without matching records are omitted. FDA index updates can revise counts for earlier weeks.\n",
+                "\n",
                 "These figures describe labeling documents only. They cannot establish adverse event incidence, causality or treatment recommendations. [FDA drug labeling documentation](https://open.fda.gov/apis/drug/label/) · [openFDA terms](https://open.fda.gov/terms/)"
               ]
             }

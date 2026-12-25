@@ -42,7 +42,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## FDA human drug labeling history\n",
-                "Counts describe documents in the openFDA index with Structured Product Labeling effective dates from 2010 through the last completed Monday–Sunday week in UTC. Earlier years can be sparse because the current index does not contain all superseded labeling. Zero means no matching documents in the FDA index for that period. The newest month can be partial.\n\n",
+                "Counts describe documents in the openFDA index with Structured Product Labeling effective dates from 2010 through the last completed Monday–Sunday week in UTC. Earlier years can be sparse because the current index does not contain all superseded labeling. Zero means no matching documents in the FDA index for that period. The newest month can be partial.\n",
+                "\n",
                 "The coverage table shows the latest FDA index date retained for each product type. These figures describe labeling documents only. They cannot establish adverse event incidence, causality or treatment recommendations. [FDA drug labeling documentation](https://open.fda.gov/apis/drug/label/) · [openFDA terms](https://open.fda.gov/terms/)"
               ]
             }
