@@ -585,7 +585,7 @@ class DeltaPublication:
         if minimum_age_hours is not None and (type(minimum_age_hours) is not int
                                                or not 24 <= minimum_age_hours <= 168):
             raise ValueError("Choose a preview age of 24 to 168 hours.")
-        self.active_manifest()
+        active_id, _ = self.active_manifest()
         age_join = ""
         age_match = ""
         open_receipt_check = "0"
@@ -605,15 +605,24 @@ class DeltaPublication:
                 AND generation.silver_rows = old.silver_rows AND generation.gold_rows = old.gold_rows
             ) = 1"""
             open_receipt_check = f"""(SELECT count(*) FROM {self.state_table} WHERE kind='attempt'
-                AND (get_json_object(payload, '$.status') IS NULL
+                AND (size(filter(json_object_keys(payload), key -> key = 'status')) <> 1
+                     OR get_json_object(payload, '$.status') IS NULL
                      OR get_json_object(payload, '$.status') NOT IN
                          ('published', 'failed', 'abandoned', 'repaired', 'unchanged')))"""
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
+        scenarios = ", ".join(literal(name) for name in SCENARIOS)
+        # Verify historical commits in the same snapshot as the anti-join.
+        # A missing manifest can hide every generation used by that release.
         rows = self.run_sql(f"""
-            WITH manifests AS (
-                SELECT id, manifest_id,
-                       from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
-                FROM {self.state_table} WHERE kind='manifest'
+            WITH releases AS (
+                SELECT manifest_id, kind, id, recorded_at,
+                       get_json_object(payload, '$.scenario') AS scenario,
+                       json_object_keys(payload) AS fields,
+                       from_json(payload, 'struct<generations:map<string,string>>').generations AS refs
+                FROM {self.state_table}
+                WHERE kind='manifest' OR (kind='attempt' AND get_json_object(payload, '$.status')='published')
+            ), manifests AS (
+                SELECT id, manifest_id, refs, recorded_at FROM releases WHERE kind='manifest'
             ), invalid AS (
                 SELECT count(*) AS n FROM manifests
                 WHERE id IS NULL OR length(id) <> 32 OR NOT id RLIKE '^[0-9a-f]{{32}}$'
@@ -623,8 +632,24 @@ class DeltaPublication:
                    OR size(array_distinct(map_values(refs))) <> {len(VERSIONS)}
                    OR exists(map_values(refs), value -> value IS NULL OR length(value) <> 64
                                                OR NOT value RLIKE '^[0-9a-f]{{64}}$')
-            ), duplicates AS (
-                SELECT count(*) AS n FROM (SELECT id FROM manifests GROUP BY id HAVING count(*) <> 1)
+            ), damaged_releases AS (
+                SELECT manifest_id FROM releases GROUP BY manifest_id
+                HAVING {literal(active_id)} IS NULL
+                    OR count(*) <> 2 OR count_if(kind='manifest') <> 1
+                    OR count_if(kind='attempt' AND length(id)=32 AND id RLIKE '^[0-9a-f]{{32}}$') <> 1
+                    OR count_if(size(array_distinct(fields)) = size(fields)) <> 2
+                    OR count_if(scenario IN ({scenarios})) <> 2 OR min(scenario) <> max(scenario)
+                    OR count(recorded_at) <> 2 OR min(recorded_at) <> max(recorded_at)
+                    OR max(recorded_at) > current_timestamp()
+            ), slot AS (
+                SELECT CASE WHEN count(*) = 1 AND count_if(
+                    active.id='slot' AND active.payload IS NULL AND active.recorded_at <= current_timestamp()
+                    AND (active.manifest_id <=> {literal(active_id)})
+                    AND (active.manifest_id IS NULL OR manifest.recorded_at <= active.recorded_at)
+                ) = 1 THEN 0 ELSE 1 END AS changed
+                FROM {self.state_table} AS active
+                LEFT JOIN manifests AS manifest ON manifest.id=active.manifest_id
+                WHERE active.kind='active'
             ), referenced AS (
                 SELECT explode(map_values(refs)) AS generation_id FROM manifests
             ), candidates AS (
@@ -634,8 +659,9 @@ class DeltaPublication:
                 GROUP BY generation.id HAVING count(*) = 1 {age_match}
                 ORDER BY generation.id LIMIT {limit}
             )
-            SELECT invalid.n + duplicates.n + {open_receipt_check} AS invalid_manifests, candidates.id
-            FROM invalid CROSS JOIN duplicates LEFT JOIN candidates ON true
+            SELECT invalid.n + slot.changed + (SELECT count(*) FROM damaged_releases)
+                   + {open_receipt_check} AS invalid_manifests, candidates.id
+            FROM invalid CROSS JOIN slot LEFT JOIN candidates ON true
             ORDER BY candidates.id
         """)
         if not rows or any(len(row) != 2 or not (
