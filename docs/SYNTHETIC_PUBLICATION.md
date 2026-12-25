@@ -230,6 +230,11 @@ may return a valid empty array where their contract allows it.
 The offline native report verifier checks the reviewed source-manifest fields,
 all file descriptors, and the named harness and stage before recognizing
 evidence. It rejects future or noncanonical UTC acceptance timestamps.
+
+The local SQLite publisher validates retained schema lineage before staging.
+Both changed and unchanged paths compare the complete baseline manifest under
+the activation transaction. Readers reject malformed generation IDs before
+looking up Gold output.
 The local synthetic publisher now validates the previous published Gold and generation references before staging either changed or unchanged data. If the prior publication is inconsistent, it records a failed observation and leaves the existing pointer and generations untouched rather than generating potentially misleading change evidence. This is generated-data recovery behavior, not provider-data authorization.
 The synthetic dashboard repin tool checks the local definition and existing release predicates before submitting SQL. Malformed, oversized or nonfinite JSON stops locally. Verification requires a canonical statement ID, the same ID after polling, and a complete inline result: one row in the first chunk, with no truncation, external links or next-chunk pointer. Where chunk index, row offset and row count are present they must agree with the manifest. A syntactically valid count row without complete evidence cannot change the dashboard draft. See the [Databricks SQL statement execution contract](https://docs.databricks.com/api/statement-execution/v1/execute-statement).
 The local synthetic benchmark now verifies the expected publication transitions: initial all-source build, unchanged reuse, ADR-only rebuild, then unchanged reuse again. A phase with the wrong generation set, publication status or manifest transition fails rather than recording misleading performance samples. Repeated measurements must also use identical input counts and scenario labels. No Marketplace data or Databricks compute is used by these tests.

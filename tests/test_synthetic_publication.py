@@ -822,6 +822,45 @@ def test_changed_local_publication_blocks_corrupt_previous_generation_before_sta
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
     assert db.execute("SELECT COUNT(*) FROM generations").fetchone()[0] == original_count
     assert db.execute("SELECT status FROM observations ORDER BY rowid DESC LIMIT 1").fetchone()[0] == "failed"
+
+
+def test_sqlite_schema_history_rejects_duplicate_lineage_keys_before_staging(db):
+    publication.publish(db, publication.fixture("baseline"))
+    observations = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+    db.execute("UPDATE observations SET schemas=? WHERE status='published'",
+               ('{"adr":{},"adr":{},"chemical":{},"narrative":{}}',))
+    with pytest.raises(RuntimeError, match="schema lineage"):
+        publication.publish(db, publication.fixture("label-change"))
+    assert db.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == observations
+
+
+@pytest.mark.parametrize("scenario", ["baseline", "label-change"])
+def test_sqlite_activation_rejects_a_changed_baseline_payload_with_same_id(db, monkeypatch, scenario):
+    initial = publication.publish(db, publication.fixture("baseline"))
+    validator = publication.validate
+    changed = False
+    def alter_after_validation(*args):
+        nonlocal changed
+        result = validator(*args)
+        if not changed:
+            changed = True
+            with db:
+                db.execute("UPDATE manifests SET changes=? WHERE id=?", ('{"value":"changed"}', initial["manifest"]))
+        return result
+    monkeypatch.setattr(publication, "validate", alter_after_validation)
+    with pytest.raises(RuntimeError, match="baseline changed"):
+        publication.publish(db, publication.fixture(scenario))
+    assert publication.active_manifest(db)["id"] == initial["manifest"]
+
+
+def test_sqlite_reader_rejects_invalid_generation_identifier_before_lookup(db, monkeypatch):
+    publication.publish(db, publication.fixture("baseline"))
+    manifest = dict(publication.active_manifest(db))
+    identifiers = json.loads(manifest["generations"])
+    manifest["generations"] = publication.encode({**identifiers, "adr": "malformed-legacy-id"})
+    monkeypatch.setattr(publication, "generation", lambda *_: pytest.fail("Malformed generation reached lookup."))
+    with pytest.raises(RuntimeError, match="generation map"):
+        publication.published_gold(db, manifest)
 @pytest.mark.parametrize("manifest,extra", [
     (None, {}),
     ({"truncated": False, "total_row_count": 2, "total_chunk_count": 1}, {}),
