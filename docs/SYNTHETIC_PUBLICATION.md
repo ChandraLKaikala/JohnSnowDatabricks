@@ -104,10 +104,15 @@ three datasets. The attempts chart and last successful source check stop at
 the pinned release's committed receipt. A successful check requires a
 unique attempt ID and a scenario matching the manifest of a uniquely
 published release. An orphan receipt or misattributed repair cannot
-advance the freshness clock. The last observed source snapshot
+advance the freshness clock. A historical publication with a missing or
+mismatched commit time also invalidates later repairs and no-op checks for
+that release. The last observed source snapshot
 change compares the three source fingerprints in successive successfully
 published observations through that same boundary. A first observation has no
-previous snapshot for comparison. An ambiguous or incomplete observation
+previous snapshot for comparison. Only 64-character lowercase hexadecimal
+fingerprints participate. Missing detail arrays produce null association
+counts even on SQL engines configured to return -1 for `size(NULL)`.
+An ambiguous or incomplete observation
 breaks the comparison, and a rollback does not count as a new source check.
 Activation remains a separate timestamp. To move the draft, run
 `python -m synthetic.dashboard_pin --publication-id <validated-synthetic-id> --warehouse-id <existing-warehouse-id>`
@@ -120,8 +125,10 @@ file unchanged. Review all three updated predicates in the same Git change.
 Each dataset and the pin utility require one manifest whose row key and stored
 manifest ID both match the selected release. A second row claiming either
 identity blocks the read. They require one timestamped published attempt with
-a 32-character lowercase hexadecimal ID and the same nonempty scenario as
-the manifest. Duplicate or mismatched publication evidence produces no
+a 32-character lowercase hexadecimal ID. Both records must name the same
+supported synthetic scenario and share the same nonfuture commit timestamp.
+Each saved query rechecks these facts on every read, even after a successful
+pin. Duplicate or mismatched publication evidence produces no
 dashboard dataset rows. The CLI only rewrites the local file. Check the
 existing workspace draft and its warehouse separately before deploying
 reviewed query changes. Preserve its release pin, sharing and publication state.

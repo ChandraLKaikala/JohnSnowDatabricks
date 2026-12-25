@@ -398,11 +398,15 @@ class DeltaPublication:
         # identities first could hide a second, conflicting manifest.
         return f"""EXISTS (
             SELECT 1 FROM {self.state_table}
-            WHERE (kind='manifest' AND (id={prior} OR manifest_id={prior}))
+            WHERE kind='active'
+               OR (kind='manifest' AND (id={prior} OR manifest_id={prior}))
                OR (kind='attempt' AND manifest_id={prior}
                    AND get_json_object(payload, '$.status')='published')
-            HAVING count(*)=2
-               AND count(recorded_at)=2 AND min(recorded_at)=max(recorded_at)
+            HAVING count(*)=3 AND count(recorded_at)=3
+               AND max(CASE WHEN kind='manifest' THEN recorded_at END)
+                   = max(CASE WHEN kind='attempt' THEN recorded_at END)
+               AND max(CASE WHEN kind='manifest' THEN recorded_at END)
+                   <= max(CASE WHEN kind='active' THEN recorded_at END)
                AND max(recorded_at) <= current_timestamp()
                AND count_if(kind='manifest' AND id=manifest_id
                             AND get_json_object(payload, '$.scenario') IN ({scenarios}))=1

@@ -138,6 +138,15 @@ def test_freshness_distinguishes_source_change_from_migration_and_rollback(spark
     assert baseline.last_successful_source_check == time(1)
     assert baseline.last_changed_source_snapshot is None
 
+    # A damaged historical publication cannot advance freshness through its subsequent repair.
+    skewed = [(*row[:-1], time(5).replace(microsecond=1))
+              if row[:2] == ("manifest", migrated_id) else row for row in rows]
+    spark.createDataFrame(skewed, "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+                          ).createOrReplaceTempView("fixture_publication")
+    [historical] = spark.sql(statement).collect()
+    assert historical.last_successful_source_check == time(4)
+    assert historical.last_changed_source_snapshot == time(3)
+
     # Neither an orphan publication nor a misattributed no-op can establish
     # freshness. Missing release evidence also interrupts comparisons across
     # that instant, even when both neighboring snapshots are well formed.
@@ -172,3 +181,48 @@ def spark():
         yield session
     finally:
         session.stop()
+
+
+@pytest.mark.parametrize("defect", ["null", "skew", "future", "scenario"])
+def test_saved_datasets_recheck_release_at_read_time(spark, defect):
+    definition = pin_definition(json.loads(DASHBOARD.read_text()), "e" * 32)
+    scenario = "invented" if defect == "scenario" else "baseline"
+    stamp = datetime(2999 if defect == "future" else 2026, 1, 1)
+    manifest_at = {"null": None, "skew": stamp.replace(microsecond=1)}.get(defect, stamp)
+    rows = [
+        ("manifest", "e" * 32, "e" * 32,
+         json.dumps({"scenario": scenario, "change_details": [{"kind": "added"}]}), manifest_at),
+        ("attempt", "a" * 32, "e" * 32, json.dumps({"scenario": scenario, "status": "published"}), stamp),
+    ]
+    spark.createDataFrame(rows, "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+                          ).createOrReplaceTempView("fixture_publication")
+    counts = {}
+    for dataset in definition["datasets"]:
+        statement = "".join(dataset["queryLines"]).replace(
+            "workspace.drugsafety360_synthetic.publication_state", "fixture_publication")
+        counts[dataset["name"]] = spark.sql(statement).count()
+    assert counts == {"publication": 0, "attempts": 0, "change_details": 0}
+
+
+def test_noncanonical_fingerprint_cannot_establish_a_source_change(spark):
+    definition = pin_definition(json.loads(DASHBOARD.read_text()), "e" * 32)
+    [publication] = [dataset for dataset in definition["datasets"] if dataset["name"] == "publication"]
+    sql = "".join(publication["queryLines"]).replace(
+        "workspace.drugsafety360_synthetic.publication_state", "fixture_publication")
+    rows = []
+    for day, key in enumerate("de", start=1):
+        timestamp = datetime(2026, 1, day)
+        contracts = {source: [fingerprint(data), "1"] for source, data in fixture("baseline").items()}
+        if day == 2:
+            contracts["adr"][0] += "\n"
+        rows.extend([
+            ("manifest", key * 32, key * 32, json.dumps({"scenario": "baseline", "contracts": contracts}), timestamp),
+            ("attempt", key * 32, key * 32, '{"scenario":"baseline","status":"published"}', timestamp),
+        ])
+    spark.createDataFrame(rows, "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+                          ).createOrReplaceTempView("fixture_publication")
+    [publication_row] = spark.sql(sql).collect()
+    assert publication_row.last_changed_source_snapshot is None
+    assert publication_row.added_associations is None
+    assert publication_row.removed_associations is None
+    assert publication_row.revised_associations is None

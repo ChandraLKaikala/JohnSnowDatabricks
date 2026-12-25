@@ -59,6 +59,10 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
         state(manifest, receipt, ("active", "slot", target, "unexpected"))
         assert recovery_evidence(read, target)["pointer_state"] == "malformed"
 
+        stale = datetime(2026, 12, 9, 23, 59, 59, 999999)
+        state(manifest, receipt, ("active", "slot", target, None, stale))
+        assert recovery_evidence(read, target)["pointer_state"] == "malformed"
+
         future = datetime(2999, 1, 1)
         state((*manifest, future), (*receipt, future))
         with pytest.raises(RuntimeError, match="identity is invalid"):
@@ -131,3 +135,30 @@ def test_recovery_validates_release_and_generated_schema_before_querying():
                             ("a" * 32, "workspace.drugsafety360_gold")):
         with pytest.raises(ValueError):
             recovery_evidence(unexpected, release, schema_name=schema)
+
+
+def test_recovery_rejects_different_instants_with_the_same_local_clock(monkeypatch):
+    spark = SparkSession.builder.master("local[1]").appName("Synthetic recovery time").getOrCreate()
+    target = "a" * 32
+    from synthetic import pointer_recovery
+
+    def unexpected(*_):
+        pytest.fail("Mismatched publication instants must be rejected before reading a generation")
+
+    monkeypatch.setattr(pointer_recovery.DeltaPublication, "verified_generation", unexpected)
+    payload = encode({"scenario": "baseline", "generations": dict(zip(VERSIONS, [c * 64 for c in "abc"]))})
+    old_zone = spark.conf.get("spark.sql.session.timeZone")
+    try:
+        spark.conf.set("spark.sql.session.timeZone", "America/New_York")
+        spark.sql(f"""
+            SELECT 'manifest' AS kind, '{target}' AS id, '{target}' AS manifest_id, '{payload}' AS payload,
+                   TIMESTAMP '2025-11-02 05:30:00Z' AS recorded_at
+            UNION ALL
+            SELECT 'attempt', '{"b"*32}', '{target}', '{{"status":"published","scenario":"baseline"}}',
+                   TIMESTAMP '2025-11-02 06:30:00Z'
+        """).createOrReplaceTempView("recovery_overlap")
+        with pytest.raises(RuntimeError, match="identity is invalid"):
+            recovery_evidence(lambda sql: spark.sql(sql.replace(STATE, "recovery_overlap")).collect(), target)
+    finally:
+        spark.conf.set("spark.sql.session.timeZone", old_zone)
+        spark.stop()
