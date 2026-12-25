@@ -71,6 +71,8 @@ def pin_definition(definition, release_id):
     replacements = []
     previous_markers = set()
     for dataset in datasets:
+        if "query" in dataset:
+            raise ValueError("Competing dashboard query alongside reviewed query lines")
         lines = dataset.get("queryLines")
         if not isinstance(lines, list) or not lines or any(not isinstance(line, str) for line in lines):
             raise ValueError("Expected explicit dashboard query lines")
@@ -155,7 +157,7 @@ def verify_published_release(warehouse_id, release_id):
         raise
     if time.monotonic() >= deadline:
         raise RuntimeError("Timed out verifying the synthetic release.")
-    if state != "SUCCEEDED":
+    if state != "SUCCEEDED" or response["status"].get("error") is not None:
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
     manifest = response.get("manifest")
     result = response.get("result")
@@ -175,12 +177,17 @@ def verify_published_release(warehouse_id, release_id):
             or result.get("next_chunk_index") is not None
             or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
+    sizes = [manifest["total_byte_count"]] if "total_byte_count" in manifest else []
     if "chunks" in manifest:
         chunks = manifest["chunks"]
         expected = {"chunk_index": 0, "row_offset": 0, "row_count": 1}
         if (not isinstance(chunks, list) or len(chunks) != 1 or not isinstance(chunks[0], dict)
                 or any(type(chunks[0].get(k)) is not int or chunks[0][k] != v for k, v in expected.items())):
             raise RuntimeError("Inconsistent synthetic verification chunk metadata.")
+        if "byte_count" in chunks[0]:
+            sizes.append(chunks[0]["byte_count"])
+    if any(type(size) is not int or size < 0 or size != sizes[0] for size in sizes):
+        raise RuntimeError("Inconsistent synthetic verification byte counts.")
     if "schema" in manifest:
         schema = manifest["schema"]
         columns = schema.get("columns") if isinstance(schema, dict) else None
@@ -190,6 +197,14 @@ def verify_published_release(warehouse_id, release_id):
                     type(column["position"]) is not int or column["position"] != index))
                        for index, column in enumerate(columns))):
             raise RuntimeError("Inconsistent synthetic verification schema.")
+        names = ("manifest_count", "published_receipts", "complete_manifests", "timestamped_receipts")
+        for name, column in zip(names, columns):
+            if column.get("name", name) != name:
+                raise RuntimeError("Unexpected synthetic verification column name.")
+            for key in ("type_name", "type_text"):
+                reported = column.get(key, "BIGINT")
+                if not isinstance(reported, str) or reported.upper() not in ("BIGINT", "LONG"):
+                    raise RuntimeError("Unexpected synthetic verification column type.")
     rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 4:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")

@@ -150,7 +150,11 @@ manifest digest, execution and independent run-record verification.
 Generated scenarios also cover duplicate multiplicity, quarantine and missing
 terminology, and additive schema changes. New publications retain exact
 added/removed rows and before/after field evidence for all three sources.
-Missing identity fields remain unpaired, and absent fields remain distinct
-from explicit nulls. The local change explorer shows this evidence. Existing
-historical manifests and the pinned Databricks dashboard keep their original
-content until a separately reviewed publication or repin.
+Missing and whitespace-only identities remain unpaired. Field history
+distinguishes absent fields from nulls and JSON booleans from numbers.
+The local SQLite publisher checks changes against both releases before
+displaying or reusing the active publication. Historical manifests and
+release predicates stay unchanged. The three public and synthetic dashboard
+files use version 2 table widgets. The local pin tool checks verification
+metadata before replacement, and the benchmark checks the active release,
+source fingerprints and actual recomputations before reporting timings.

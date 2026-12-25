@@ -40,3 +40,7 @@ The refresh reads at most 20 inline JSON rows per verification query. It rejects
 The HTTP reader checks any supplied content length against the actual response bytes. An openFDA error invalidates the response even if results are also present. The SQL publisher rejects a successful status accompanied by an error or received after the polling deadline. A late acknowledgement may still correspond to a committed write. Inspect the statement before retrying.
 
 Snapshot readback limits Gold to the twelve requested weeks and requires the originating observation to fall after the final covered Sunday in UTC. The staging reader accepts regular files and rejects symbolic links. See [public history](HISTORY.md) for the Parquet upload checks.
+
+### Table widget compatibility
+
+The dashboard files use the Databricks AI/BI version 2 table specification. Each column binds its query field and display label. Review the [Databricks Labs Lakeview model](https://github.com/databrickslabs/lsql/blob/main/src/databricks/labs/lsql/lakeview/model.py) before adding legacy rendering options. After sync, check table rendering separately from SQL results and published dashboard access.

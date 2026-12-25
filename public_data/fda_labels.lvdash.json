@@ -85,38 +85,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "window_start",
-                    "displayName": "Window starts",
-                    "type": "string"
+                    "displayName": "Window starts"
                   },
                   {
                     "fieldName": "window_end",
-                    "displayName": "Window ends",
-                    "type": "string"
+                    "displayName": "Window ends"
                   },
                   {
                     "fieldName": "index_updated_on",
-                    "displayName": "FDA index updated",
-                    "type": "string"
+                    "displayName": "FDA index updated"
                   },
                   {
                     "fieldName": "fetched_at",
-                    "displayName": "Fetched at",
-                    "type": "string"
+                    "displayName": "Fetched at"
                   },
                   {
                     "fieldName": "weeks_with_matches",
-                    "displayName": "Weeks with matches",
-                    "type": "integer"
+                    "displayName": "Weeks with matches"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Requested window and source freshness"
@@ -254,33 +248,28 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "effective_week_start",
-                    "displayName": "Week starts",
-                    "type": "string"
+                    "displayName": "Week starts"
                   },
                   {
                     "fieldName": "effective_week_end",
-                    "displayName": "Week ends",
-                    "type": "string"
+                    "displayName": "Week ends"
                   },
                   {
                     "fieldName": "indexed_label_records",
-                    "displayName": "Indexed label documents",
-                    "type": "integer"
+                    "displayName": "Indexed label documents"
                   },
                   {
                     "fieldName": "effective_days",
-                    "displayName": "Effective dates with matches",
-                    "type": "integer"
+                    "displayName": "Effective dates with matches"
                   }
                 ]
               },
-              "invisibleColumns": [],
               "frame": {
                 "showTitle": true,
                 "title": "Weekly counts and date coverage"
