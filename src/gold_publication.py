@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from uuid import uuid4
 
 from pyspark.sql import functions as F
@@ -97,10 +98,13 @@ def read_head(spark, gold, release_id=None):
 
 
 def build_gold_plan(spark, gold, affected_sources):
-    selected = tuple(affected_sources)
-    if any(not isinstance(source, str) or source not in GOLD_MARTS for source in selected):
-        raise ValueError("Unknown Gold source in the refresh selection.")
-    affected = set(selected)
+    if isinstance(affected_sources, (str, bytes, dict)) or not isinstance(affected_sources, Iterable):
+        raise ValueError("Expected a Gold source selection.")
+    affected = set()
+    for source in affected_sources:
+        if not isinstance(source, str) or source not in GOLD_MARTS or source in affected:
+            raise ValueError("Unknown Gold source or repeated selection in the refresh plan.")
+        affected.add(source)
     head = read_head(spark, gold)
     previous = head["generations"] if head else {}
     for source, marts in GOLD_MARTS.items():
