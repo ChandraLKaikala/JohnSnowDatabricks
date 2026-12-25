@@ -422,12 +422,14 @@ def _verify_case_evidence(report, harness, schemas):
         raise ValueError("Missing or ambiguous synthetic acceptance release IDs")
 
     baseline, _, _, _, restored, _ = releases
+    # The fresh v1 namespace has three baseline sources. Only ADR changes
+    # before the injected failure, so a stable count alone cannot prove reuse.
     staged = failure.get("staged_generation_count")
     reused = retry.get("generation_count")
     if (any(type(item.get("marts_validated")) is not int or item["marts_validated"] != 7
             for item in (initial, rollback))
             or failure.get("preserved_manifest_id") != baseline
-            or type(staged) is not int or staged < 1 or type(reused) is not int or reused != staged
+            or type(staged) is not int or staged != 4 or type(reused) is not int or reused != staged
             or stale.get("interleaving") != "second writer commits before first activation"
             or rollback.get("rollback_target") != baseline
             or duplicate.get("schema") != schemas[1] or duplicate.get("result") != "duplicate pointer rejected"
@@ -471,7 +473,7 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
             or any(key in report for key in ("error_type", "evidence_write_error_type"))
             or report.get("manifest_sha256") != expected_manifest_sha256
             or report.get("commit_sha") != manifest["commit_sha"] or report.get("git_tree") != manifest["git_tree"]
-            or report.get("source_files") != manifest["files"] or report.get("provider_data_used") is not False
+            or _canonical(report.get("source_files")) != _canonical(manifest["files"]) or report.get("provider_data_used") is not False
             or _canonical(report.get("scope")) != _canonical(_execution_scope())
             or report.get("runtime_reference_method") != "operator_supplied_verify_against_run_record"
             or type(report.get("approval_reference")) is not str or not report["approval_reference"].strip()
@@ -503,7 +505,10 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
     _verify_case_evidence(report, harness, schemas)
     tables = report.get("delta_tables", {})
     expected_tables = {f"{schema}.{suffix}" for schema in schemas for suffix in TABLE_NAMES}
-    if (type(tables) is not dict or set(tables) != expected_tables or any(not _valid_delta_record(item) for item in tables.values())
+    # Every namespace first creates empty tables, then publishes a baseline.
+    # A successful suite cannot leave either table at its creation version.
+    if (type(tables) is not dict or set(tables) != expected_tables
+            or any(not _valid_delta_record(item) or item["version"] == 0 for item in tables.values())
             or len({item["table_id"].lower() for item in tables.values()}) != 6):
         raise ValueError("Missing or ambiguous Delta table evidence")
     final_versions = harness["cases"][-1].get("evidence", {}).get("delta_versions", {})

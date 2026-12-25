@@ -494,3 +494,5 @@ For changed inputs, the publisher verifies the replaced generation against the p
 The typed SQL reader checks uniqueness of grouping keys, requires positive counts for populated groups, and bounds component counts by each row total. Empty grouped marts and nullable substances remain supported. ADR product and reaction keys must be populated where projected. The benchmark rejects sums outside the range possible for the observed number of signed 64-bit hashes.
 
 Before replacing the dashboard file, the pin utility checks the formatted byte size, requires an unambiguous CLI response by the deadline, and reconciles any reported chunk and column metadata with the single four-count verification row.
+
+For native acceptance v1, both the failed staging case and the successful retry must report exactly four generations. The three baseline sources and one changed ADR generation account for all four. Each of the six Delta tables must have advanced beyond its empty creation version. The report's source descriptors must also preserve the reviewed integer byte counts. These checks detect inconsistent reports and cannot independently attest to execution.
