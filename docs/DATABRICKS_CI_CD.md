@@ -276,3 +276,9 @@ The public refresh checks the push run and attempt again just before credentiale
 For the bound DrugSafety job, the status report distinguishes the current Marketplace authorization default from execution success. An authorization-only success is not evidence of refreshed licensed data.
 
 Protected job readback requires typed concurrency and queue settings, unique task dependencies, and unambiguous parameters before it can certify the live configuration.
+
+## Schedule evidence and task budgets
+
+Use an observation timestamp with an explicit timezone. The schedule report requests the previous 192 elapsed hours in UTC, including across daylight saving changes. It rejects responses outside that interval or over the 25-run limit. A skipped or repeated local clock slot cannot establish a unique expected trigger. Runs tied for the latest start time cannot identify a single latest run in that category.
+
+The retry budget covers this repository’s serverless notebook and condition tasks. Each task must have one unambiguous task type. Condition tasks have no compute budget and any explicit timeout or retry count must be integer zero. Review the cost model before introducing a different task type.

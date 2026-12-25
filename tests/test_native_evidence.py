@@ -696,3 +696,22 @@ def test_report_rejects_malformed_source_descriptors_even_when_digest_matches(ch
     report["manifest_sha256"], report["source_files"] = manifest["manifest_sha256"], manifest["files"]
     with pytest.raises(ValueError, match="reviewed source identities"):
         evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])
+
+
+@pytest.mark.parametrize("problem", ["unexplained_generation", "untouched_table", "floating_descriptor"])
+def test_completed_report_requires_the_fixture_writes_and_exact_source_sizes(checkout, problem):
+    _, manifest = checkout
+    report = deepcopy(complete_fixture(manifest))
+    cases = report["harness_report"]["cases"]
+    if problem == "unexplained_generation":
+        cases[1]["evidence"]["staged_generation_count"] = 5
+        cases[2]["evidence"]["generation_count"] = 5
+    elif problem == "untouched_table":
+        table = next(iter(cases[-1]["evidence"]["delta_versions"]))
+        report["delta_tables"][table]["version"] = 0
+        cases[-1]["evidence"]["delta_versions"][table] = 0
+    else:
+        entry = next(iter(report["source_files"].values()))
+        entry["bytes"] = float(entry["bytes"])
+    with pytest.raises(ValueError):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])

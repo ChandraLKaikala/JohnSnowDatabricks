@@ -1,4 +1,5 @@
 """Offline fail-closed tests for synthetic pointer and retained history."""
+from datetime import datetime
 import json
 import pytest
 from synthetic.delta_publication import DeltaPublication, GENERATIONS, STATE
@@ -41,7 +42,8 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
 
     spark = (SparkSession.builder.master("local[1]").appName("Synthetic manifest guard")
              .config("spark.sql.shuffle.partitions", "1").getOrCreate())
-    state_schema = "kind string, id string, manifest_id string, payload string"
+    stamp = datetime(2025, 1, 1)
+    state_schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
     release = "a" * 32
     payload = {"scenario": "baseline", "generations": VALID}
     manifest = ("manifest", release, release, json.dumps(payload))
@@ -50,6 +52,7 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
     published = ("attempt", "b" * 32, release, '{"status":"published","scenario":"baseline"}')
 
     def set_state(*rows):
+        rows = [(*row, stamp) if len(row) == 4 else row for row in rows]
         spark.createDataFrame(rows, state_schema).createOrReplaceTempView("manifest_state")
 
     def execute(sql):
@@ -100,6 +103,18 @@ def test_manifest_and_bootstrap_guards_execute_in_spark():
         set_state(pointer, manifest, failed, published)
         publisher.initialize()
         assert publisher.active_manifest() == (release, payload)
+
+        future = datetime(2999, 1, 1)
+        for damaged in (
+            (pointer, manifest, (*published, datetime(2025, 1, 2))),
+            (pointer, (*manifest, future), (*published, future)),
+            ((*pointer, future), manifest, published),
+            ((*pointer, datetime(2024, 1, 1)), manifest, published),
+            ((*empty, None),),
+        ):
+            set_state(*damaged)
+            with pytest.raises(RuntimeError, match="Malformed"):
+                publisher.active_manifest()
 
         alias = ("manifest", "e" * 32, *manifest[2:])
         set_state(pointer, manifest, alias, published)

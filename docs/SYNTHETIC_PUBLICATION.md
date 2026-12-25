@@ -484,3 +484,15 @@ identities stop cleanup before any receipt update. These checks use generated
 data and do not change Marketplace access.
 
 Reviewed native source files are byte-bounded and checked against their Git sizes before loading. Runtime versions and Delta protocol evidence must fit the recorded types and ranges. Generated records preserve the declared types in core fields, and the local dashboard rejects nonfinite or duplicate retained evidence.
+
+## Release consistency checks
+
+The synthetic Delta reader requires a timestamped pointer and a successful receipt recorded at the same instant as its manifest. The pointer cannot predate that release or lie in the future. Activation checks the predecessor's receipt and manifest timestamps again, along with the slot and started attempt, in the MERGE source. If the evidence changes, inspect the [recovery report](SYNTHETIC_POINTER_RECOVERY.md) before retrying.
+
+For changed inputs, the publisher verifies the replaced generation against the previous fixture before computing differences. For unchanged inputs, it rereads the entire baseline manifest before recording the result. Legacy conversion validates the generated detail rows before activation. Retained rows must agree with their recorded changes when both are present. Each association can be added, removed or revised. Revisions must name a supported field and describe different before and after counts without duplicate values.
+
+The typed SQL reader checks uniqueness of grouping keys, requires positive counts for populated groups, and bounds component counts by each row total. Empty grouped marts and nullable substances remain supported. ADR product and reaction keys must be populated where projected. The benchmark rejects sums outside the range possible for the observed number of signed 64-bit hashes.
+
+Before replacing the dashboard file, the pin utility checks the formatted byte size, requires an unambiguous CLI response by the deadline, and reconciles any reported chunk and column metadata with the single four-count verification row.
+
+For native acceptance v1, both the failed staging case and the successful retry must report exactly four generations. The three baseline sources and one changed ADR generation account for all four. Each of the six Delta tables must have advanced beyond its empty creation version. The report's source descriptors must also preserve the reviewed integer byte counts. These checks detect inconsistent reports and cannot independently attest to execution.

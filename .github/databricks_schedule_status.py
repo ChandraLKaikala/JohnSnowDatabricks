@@ -36,14 +36,20 @@ def latest_daily_tick(schedule, now):
         return None
     try:
         clock = time(int(match[2]), int(match[1]))
+        if (len(timezone_id) > 255 or timezone_id in {"localtime", "posixrules"}
+                or timezone_id.startswith(("right/", "posix/"))):
+            return None
         zone = ZoneInfo(timezone_id)
-    except (ValueError, ZoneInfoNotFoundError):
+    except (OSError, ValueError, ZoneInfoNotFoundError):
         return None
 
     now = now.astimezone(timezone.utc)
     day = now.astimezone(zone).date()
     tick = datetime.combine(day, clock, zone)
-    if tick.astimezone(timezone.utc) > now:
+    # During a spring gap the nonexistent time can map to a future UTC
+    # instant even though the wall clock has already passed the slot.
+    if (tick.astimezone(timezone.utc) > now
+            and now.astimezone(zone).time() < clock):
         tick = datetime.combine(day - timedelta(days=1), clock, zone)
     if tick.utcoffset() != tick.replace(fold=1).utcoffset():
         return None
@@ -66,7 +72,7 @@ def validated_history(runs, now, history_limit):
         stamp = run.get("start_time")
         state = run.get("state")
         trigger = run.get("trigger")
-        if (type(identity) is not int or identity <= 0 or identity in seen
+        if (type(identity) is not int or not 0 < identity < 2**63 or identity in seen
                 or type(stamp) is not int or stamp <= 0
                 or not isinstance(state, dict)
                 or not isinstance(trigger, str) or trigger not in TRIGGER_TYPES):
@@ -80,7 +86,7 @@ def validated_history(runs, now, history_limit):
         if result in {"SUCCESS", "SUCCESS_WITH_FAILURES"} and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
             return None
         duration = run.get("run_duration")
-        if duration is not None and (type(duration) is not int or duration < 0):
+        if duration is not None and (type(duration) is not int or not 0 <= duration < 2**63):
             return None
         try:
             if start_time(run) > now:
@@ -125,6 +131,15 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
         "latest_scheduled_success": next(filter(terminal_success, scheduled), None),
         "last_failure": failed[0] if failed else None,
     }
+    # Numeric run IDs are identities, not a tie breaker for start times.
+    for key, candidates in (("latest", scheduled), ("last_failure", failed),
+                            ("latest_success", runs), ("latest_scheduled_success", scheduled)):
+        selected = snapshot[key]
+        if selected and sum(
+            row["start_time"] == selected["start_time"]
+            and (not key.endswith("success") or terminal_success(row)) for row in candidates
+        ) > 1:
+            snapshot[key] = None
     if not isinstance(schedule, dict):
         return {"status": "SCHEDULE_NOT_EVALUATED", **snapshot}
     if schedule.get("pause_status") == "PAUSED":
@@ -167,8 +182,10 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
 
 def recent_runs(job_id, now):
     # Both ends use the same UTC observation instant as the classifier.
-    end = int(now.timestamp() * 1000)
-    start = int((now - timedelta(days=8)).timestamp() * 1000)
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("Schedule history requires an aware observation time")
+    end = (now.astimezone(timezone.utc) - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+    start = end - 8 * 86400000
     try:
         call = subprocess.run(
             ["databricks", "jobs", "list-runs", "--job-id", job_id, "--limit",
@@ -189,6 +206,10 @@ def recent_runs(job_id, now):
             for run in data
         ):
             sys.exit("Databricks Jobs history did not confirm the requested job.")
+        if len(data) > HISTORY_LIMIT or any(
+            type(run.get("start_time")) is not int or not start <= run["start_time"] <= end for run in data
+        ):
+            sys.exit("Databricks Jobs history exceeded its bounded observation window.")
         return data
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")

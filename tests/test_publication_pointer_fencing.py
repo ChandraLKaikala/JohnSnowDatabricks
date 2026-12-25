@@ -29,7 +29,8 @@ def test_activation_rechecks_the_whole_active_set():
 
     def set_control(*rows):
         expanded = [(*row, *prior_evidence) if len(row) == 6 else row for row in rows]
-        spark.createDataFrame(expanded, schema).createOrReplaceTempView("fixture_control")
+        expanded = [(*row, row[8]) for row in expanded]
+        spark.createDataFrame(expanded, schema + ", recorded_at timestamp").createOrReplaceTempView("fixture_control")
 
     def execute(sql):
         if sql.strip().startswith("CREATE"):
@@ -64,6 +65,15 @@ def test_activation_rechecks_the_whole_active_set():
         with pytest.raises(RuntimeError, match="superseded"):
             publish_gold(previous, {"narrative_label_summary": "f" * 32})
         publish_synthetic()
+        future = datetime(2999, 1, 1)
+        for invalid in (pointer, started, manifest, published):
+            set_control(*[(*row, *prior_evidence[:2], future) if row == invalid else row
+                          for row in (pointer, started, manifest, published)])
+            with pytest.raises(RuntimeError, match="superseded"):
+                publish_synthetic()
+        set_control(pointer, started, manifest, (*published, *prior_evidence[:2], datetime(2025, 1, 1)))
+        with pytest.raises(RuntimeError, match="superseded"):
+            publish_synthetic()
         # An old receipt may have disappeared, even while the active release
         # still uses a generation with that ID. Never rewrite that generation.
         inherited = json.dumps({**prior_map, "narrative_label_summary": release})

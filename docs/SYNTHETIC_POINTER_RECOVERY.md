@@ -27,3 +27,5 @@ nor locks the tables. If pointer history is corrupt, retain the incident evidenc
 and use a reviewed recovery procedure. Normal rollback applies only when the
 current pointer is already readable. Source and receipt checks still need to be
 repeated if a separate maintenance change is approved.
+
+The diagnostic uses the SQL server clock. A future-dated active slot is reported as malformed. A future-dated manifest and receipt cannot certify a recovery target even if their timestamps agree.

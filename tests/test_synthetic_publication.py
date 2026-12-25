@@ -322,7 +322,7 @@ def test_stale_receipt_cleanup_is_bounded_and_preserves_a_racing_commit(monkeypa
 
 @pytest.mark.parametrize("recorded_case", [
     "missing_details", "null_details", "already_typed", "invalid_details",
-    "missing_changes", "empty_changes", "incomplete_changes",
+    "missing_changes", "empty_changes", "incomplete_changes", "bad_legacy_product",
 ])
 def test_legacy_unchanged_manifest_uses_only_recorded_change_evidence(monkeypatch, recorded_case):
     publisher = delta_publication.DeltaPublication(lambda _: [])
@@ -344,6 +344,8 @@ def test_legacy_unchanged_manifest_uses_only_recorded_change_evidence(monkeypatc
         old["change_details"] = []
     elif recorded_case == "invalid_details":
         old["change_details"] = "invalid"
+    elif recorded_case == "bad_legacy_product":
+        changes["added_associations"].append([None, "ingredient", "reaction"])
     elif recorded_case == "missing_changes":
         del old["changes"]
     elif recorded_case == "empty_changes":
@@ -374,7 +376,7 @@ def test_legacy_unchanged_manifest_uses_only_recorded_change_evidence(monkeypatc
         assert publisher.publish("label-change") == ("unchanged", "legacy")
         assert finished == [("unchanged", "legacy")] and not activated
         return
-    if recorded_case in {"invalid_details", "missing_changes", "empty_changes", "incomplete_changes"}:
+    if recorded_case in {"invalid_details", "missing_changes", "empty_changes", "incomplete_changes", "bad_legacy_product"}:
         with pytest.raises(RuntimeError, match="change evidence"):
             publisher.publish("label-change")
         assert finished == [("failed", "legacy")] and not activated

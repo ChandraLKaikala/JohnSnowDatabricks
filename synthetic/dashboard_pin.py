@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+from synthetic.delta_publication import strict_object
 from synthetic.publication import SCENARIOS
 
 DASHBOARD = Path(__file__).with_name("change_intelligence.lvdash.json")
@@ -97,7 +98,7 @@ def cli_api(method, path, body=None):
             command, input=json.dumps(body) if body is not None else None,
             text=True, capture_output=True, check=True, timeout=45,
         )
-        response = json.loads(result.stdout)
+        response = strict_object(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         raise RuntimeError("The Databricks CLI could not verify the synthetic release.") from None
     if not isinstance(response, dict):
@@ -152,6 +153,8 @@ def verify_published_release(warehouse_id, release_id):
             except Exception:
                 pass
         raise
+    if time.monotonic() >= deadline:
+        raise RuntimeError("Timed out verifying the synthetic release.")
     if state != "SUCCEEDED":
         raise RuntimeError(f"Synthetic release verification did not succeed ({state or 'unknown status'}).")
     manifest = response.get("manifest")
@@ -172,6 +175,21 @@ def verify_published_release(warehouse_id, release_id):
             or result.get("next_chunk_index") is not None
             or result.get("next_chunk_internal_link") is not None):
         raise RuntimeError("Synthetic release verification result is incomplete.")
+    if "chunks" in manifest:
+        chunks = manifest["chunks"]
+        expected = {"chunk_index": 0, "row_offset": 0, "row_count": 1}
+        if (not isinstance(chunks, list) or len(chunks) != 1 or not isinstance(chunks[0], dict)
+                or any(type(chunks[0].get(k)) is not int or chunks[0][k] != v for k, v in expected.items())):
+            raise RuntimeError("Inconsistent synthetic verification chunk metadata.")
+    if "schema" in manifest:
+        schema = manifest["schema"]
+        columns = schema.get("columns") if isinstance(schema, dict) else None
+        if (not isinstance(columns, list) or len(columns) != 4
+                or type(schema.get("column_count")) is not int or schema["column_count"] != 4
+                or any(not isinstance(column, dict) or ("position" in column and (
+                    type(column["position"]) is not int or column["position"] != index))
+                       for index, column in enumerate(columns))):
+            raise RuntimeError("Inconsistent synthetic verification schema.")
     rows = result.get("data_array", [])
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], list) or len(rows[0]) != 4:
         raise RuntimeError("Unexpected response from the synthetic release verification query.")
@@ -212,6 +230,8 @@ def pin_dashboard(path, warehouse_id, release_id):
                          parse_constant=invalid_constant)
     updated = pin_definition(current, release_id)
     encoded = json.dumps(updated, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    if len(encoded.encode("utf-8")) > DASHBOARD_BYTES:
+        raise ValueError("Formatted dashboard definition is too large")
     verify_published_release(warehouse_id, release_id)
     handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     temporary = Path(name)

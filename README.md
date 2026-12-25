@@ -6,6 +6,8 @@ The historical loader queries daily openFDA counts for human prescription and ov
 
 The John Snow Labs Marketplace reference pipeline remains separately authorization-gated. A successful gate alone does not indicate a provider refresh. This repository does not redistribute provider data.
 
+The [generated-data checks](docs/SYNTHETIC_PUBLICATION.md#release-consistency-checks) verify release timestamps, recorded changes and grouped Gold metrics. [Schedule diagnostics](docs/DATABRICKS_CI_CD.md#schedule-evidence-and-task-budgets) use bounded UTC history and leave ambiguous daily slots unresolved.
+
 ## Verified deployment
 
 The records below are dated historical evidence. The [December 14 repository audit](FULL_REPOSITORY_AUDIT.md) records the exact source revision and fresh local checks; current workspace state remains unverified because authorized workspace access was unavailable.
