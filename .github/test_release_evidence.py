@@ -12,8 +12,49 @@ class EvidenceTests(unittest.TestCase):
         return new_record("ChandraLKaikala/retail-ai-free-edition", "a" * 40, "free", operation,
                           run_id=12, attempt=1)
 
+    def test_unknown_repository_cannot_match_an_absent_target(self):
+        with self.assertRaises(ValueError):
+            new_record("unknown", "a" * 40, None, "status")
+
+    def test_inapplicable_workspace_stages_cannot_pass(self):
+        local = self.record("local_validation")
+        record_stage(local, "source_validation", "passed")
+        with self.assertRaises(ValueError):
+            record_stage(local, "workspace_authentication", "passed")
+        status = self.record("status")
+        record_stage(status, "source_validation", "skipped")
+        record_stage(status, "workspace_authentication", "passed")
+        with self.assertRaises(ValueError):
+            record_stage(status, "plan", "passed")
+
+    def test_passing_plan_and_readback_need_their_reviewed_input_digests(self):
+        result = self.record()
+        record_stage(result, "source_validation", "passed")
+        record_stage(result, "workspace_authentication", "passed")
+        for name in ("configuration", "plan"):
+            with self.assertRaisesRegex(ValueError, "digest"):
+                record_stage(result, "plan", "passed")
+            result["input_sha256"][name] = "a" * 64
+        record_stage(result, "plan", "passed")
+        record_stage(result, "core_deployment", "passed")
+        with self.assertRaisesRegex(ValueError, "digest"):
+            record_stage(result, "core_readback", "passed")
+        result["input_sha256"]["summary"] = "b" * 64
+        record_stage(result, "core_readback", "passed")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "record.json"
+            save_record(result, path)
+            self.assertEqual(load_record(path, self.record()), result)
+            for missing in ("configuration", "plan", "summary"):
+                altered = json.loads(json.dumps(result))
+                del altered["input_sha256"][missing]
+                path.write_text(json.dumps(altered))
+                with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "digest"):
+                    load_record(path, self.record())
+
     def test_unexecuted_stages_are_not_claimed(self):
         result = self.record()
+        result["input_sha256"] = {"configuration": "a" * 64, "plan": "b" * 64}
         for stage in ("source_validation", "workspace_authentication", "plan"):
             record_stage(result, stage, "passed")
         record_stage(result, "core_deployment", "passed")
@@ -59,6 +100,7 @@ class EvidenceTests(unittest.TestCase):
 
     def test_identical_stage_repeat_preserves_original_evidence_time(self):
         result = self.record()
+        result["input_sha256"] = {"configuration": "a" * 64, "plan": "b" * 64}
         record_stage(result, "source_validation", "passed")
         record_stage(result, "workspace_authentication", "passed")
         record_stage(result, "plan", "passed")
