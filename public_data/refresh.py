@@ -255,6 +255,18 @@ def install():
                 or (name != "snapshots" and kind != "VIEW")):
             raise ValueError("Unrecognized object or view revision. Review migration before publishing.")
         existing.add(name)
+    existing_views = existing & objects.keys()
+    if existing_views:
+        rows = statement(
+            "SELECT table_name, view_definition FROM workspace.information_schema.views "
+            "WHERE table_schema = :schema",
+            {"schema": SCHEMA.split(".")[1]},
+        )
+        if (len(rows) != len(existing_views)
+                or {row[0] for row in rows if len(row) == 2} != existing_views
+                or any(len(row) != 2 or type(row[1]) is not str
+                       or row[1].strip() != objects[row[0]].strip() for row in rows)):
+            raise ValueError("Public view definition differs from the reviewed SQL.")
     if "snapshots" not in existing:
         statement(f"""CREATE TABLE {SCHEMA}.snapshots (
             snapshot_id STRING NOT NULL, observed_at TIMESTAMP NOT NULL, payload STRING NOT NULL,
@@ -296,8 +308,12 @@ def publish(rows, observed, revision):
         )""", params, require_rows=False)
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
-    receipt = statement(f"""SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
-        FROM {SCHEMA}.snapshots ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1""")
+    receipt = statement(f"""WITH latest AS (
+        SELECT snapshot_id, payload, source_revision, observed_at
+        FROM {SCHEMA}.snapshots ORDER BY observed_at DESC LIMIT 2
+    )
+    SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
+    FROM latest WHERE observed_at = (SELECT max(observed_at) FROM latest)""")
     if after != before or len(receipt) != 1 or len(receipt[0]) != 4 or receipt[0][:2] != [params["id"]] * 2:
         raise ValueError("Current snapshot readback did not match the validated window")
     _, _, origin, origin_time = receipt[0]

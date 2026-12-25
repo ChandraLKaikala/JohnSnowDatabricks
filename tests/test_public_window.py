@@ -99,9 +99,36 @@ class PublicWindowTests(unittest.TestCase):
         objects = [["snapshots", runner.MARKER, "MANAGED", "DELTA"]]
         objects += [[name, runner.MARKER + " " + runner.digest(sql), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]
                     for name, sql in defs.items()]
-        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], objects]) as sql:
+        views = [[name, definition.strip()] for name, definition in defs.items()]
+        with patch.object(runner, "statement", side_effect=[[], [[runner.MARKER]], objects, views]) as sql:
             runner.install()
-        self.assertEqual(sql.call_count, 3)
+        self.assertEqual(sql.call_count, 4)
+
+    def test_public_view_comment_cannot_certify_a_changed_definition(self):
+        definitions = runner.definitions(runner.SCHEMA + ".")
+        definition = definitions["gold"]
+        objects = [["snapshots", runner.MARKER, "MANAGED", "DELTA"],
+                   ["gold", runner.MARKER + " " + runner.digest(definition), "VIEW", "UNKNOWN_DATA_SOURCE_FORMAT"]]
+        for evidence in ([], [["gold", None]], [["gold", "SELECT 0"]], [["gold", definition]] * 2):
+            with self.subTest(evidence=evidence), patch.object(
+                    runner, "statement", side_effect=[[], [[runner.MARKER]], objects, evidence],
+            ) as sql:
+                with self.assertRaisesRegex(ValueError, "view definition"):
+                    runner.install()
+                self.assertEqual(sql.call_count, 4)
+
+    def test_source_changed_after_count_verification_does_not_satisfy_reconciliation(self):
+        observed = datetime.now(timezone.utc).isoformat()
+        rows = [{"code": "fixture"}]
+        result = [["1", "1", "1", "true"]]
+        identity = runner.digest(runner.pack(rows))
+        conflicting = [[identity, identity, SHA, observed]] * 2
+        with patch.object(runner, "install"), patch.object(
+            runner, "statement", side_effect=[result, [], result, conflicting],
+        ) as sql:
+            with self.assertRaisesRegex(ValueError, "readback"):
+                runner.publish(rows, observed, SHA)
+        self.assertRegex(sql.call_args.args[0], r"(?is)LIMIT\s+2")
 
     def test_sql_bindings_and_post_commit_reconciliation(self):
         now = datetime.now(timezone.utc).isoformat()

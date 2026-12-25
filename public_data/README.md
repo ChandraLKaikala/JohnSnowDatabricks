@@ -23,3 +23,4 @@ SELECT observed_at, source_name, snapshot_id, source_revision
 FROM workspace.drugsafety360_public.snapshots
 ORDER BY observed_at DESC LIMIT 5
 ```
+An existing public view must match the reviewed SQL and its ownership marker before publication. Snapshot readback rejects competing records at the latest observation time.
