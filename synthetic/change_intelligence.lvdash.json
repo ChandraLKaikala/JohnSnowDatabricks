@@ -465,38 +465,31 @@
                 "columns": [
                   {
                     "fieldName": "change_kind",
-                    "displayName": "Change",
-                    "type": "string"
+                    "displayName": "Change"
                   },
                   {
                     "fieldName": "product",
-                    "displayName": "Product",
-                    "type": "string"
+                    "displayName": "Product"
                   },
                   {
                     "fieldName": "substance",
-                    "displayName": "Substance",
-                    "type": "string"
+                    "displayName": "Substance"
                   },
                   {
                     "fieldName": "reaction",
-                    "displayName": "Reaction",
-                    "type": "string"
+                    "displayName": "Reaction"
                   },
                   {
                     "fieldName": "changed_field",
-                    "displayName": "Field",
-                    "type": "string"
+                    "displayName": "Field"
                   },
                   {
                     "fieldName": "before_values",
-                    "displayName": "Before × count",
-                    "type": "string"
+                    "displayName": "Before × count"
                   },
                   {
                     "fieldName": "after_values",
-                    "displayName": "After × count",
-                    "type": "string"
+                    "displayName": "After × count"
                   }
                 ]
               },
@@ -504,9 +497,8 @@
                 "showTitle": true,
                 "title": "Added, removed, and revised associations"
               },
-              "version": 1,
-              "widgetType": "table",
-              "invisibleColumns": []
+              "version": 2,
+              "widgetType": "table"
             }
           },
           "position": {
@@ -559,33 +551,27 @@
                 "columns": [
                   {
                     "fieldName": "publication_id",
-                    "displayName": "Publication ID",
-                    "type": "string"
+                    "displayName": "Publication ID"
                   },
                   {
                     "fieldName": "scenario",
-                    "displayName": "Scenario",
-                    "type": "string"
+                    "displayName": "Scenario"
                   },
                   {
                     "fieldName": "activated_at",
-                    "displayName": "Activated",
-                    "type": "datetime"
+                    "displayName": "Activated"
                   },
                   {
                     "fieldName": "last_successful_source_check",
-                    "displayName": "Last successful source check",
-                    "type": "datetime"
+                    "displayName": "Last successful source check"
                   },
                   {
                     "fieldName": "last_changed_source_snapshot",
-                    "displayName": "Last observed source snapshot change",
-                    "type": "datetime"
+                    "displayName": "Last observed source snapshot change"
                   },
                   {
                     "fieldName": "source_checks",
-                    "displayName": "Quality checks by source",
-                    "type": "string"
+                    "displayName": "Quality checks by source"
                   }
                 ]
               },
@@ -593,9 +579,8 @@
                 "showTitle": true,
                 "title": "Publication freshness and source quality"
               },
-              "version": 1,
-              "widgetType": "table",
-              "invisibleColumns": []
+              "version": 2,
+              "widgetType": "table"
             }
           },
           "position": {

@@ -33,8 +33,6 @@
     {
       "name": "fda_label_history",
       "displayName": "FDA Human Drug Labeling History",
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -42,7 +40,8 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## FDA human drug labeling history\n",
-                "Counts describe documents in the openFDA index with Structured Product Labeling effective dates from 2010 through the last completed Monday–Sunday week in UTC. Earlier years can be sparse because the current index does not contain all superseded labeling. Zero means no matching documents in the FDA index for that period. The newest month can be partial.\n\n",
+                "Counts describe documents in the openFDA index with Structured Product Labeling effective dates from 2010 through the last completed Monday–Sunday week in UTC. Earlier years can be sparse because the current index does not contain all superseded labeling. Zero means no matching documents in the FDA index for that period. The newest month can be partial.\n",
+                "\n",
                 "The coverage table shows the latest FDA index date retained for each product type. These figures describe labeling documents only. They cannot establish adverse event incidence, causality or treatment recommendations. [FDA drug labeling documentation](https://open.fda.gov/apis/drug/label/) · [openFDA terms](https://open.fda.gov/terms/)"
               ]
             }
@@ -89,42 +88,36 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "label_type",
-                    "displayName": "Human drug product type",
-                    "type": "string"
+                    "displayName": "Human drug product type"
                   },
                   {
                     "fieldName": "first_covered_date",
-                    "displayName": "Coverage starts",
-                    "type": "string"
+                    "displayName": "Coverage starts"
                   },
                   {
                     "fieldName": "last_covered_date",
-                    "displayName": "Coverage ends",
-                    "type": "string"
+                    "displayName": "Coverage ends"
                   },
                   {
                     "fieldName": "latest_retained_index_date",
-                    "displayName": "Latest retained FDA index date",
-                    "type": "string"
+                    "displayName": "Latest retained FDA index date"
                   },
                   {
                     "fieldName": "indexed_label_records",
-                    "displayName": "Indexed label documents",
-                    "type": "integer"
+                    "displayName": "Indexed label documents"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "Effective dates and FDA index freshness"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
@@ -230,37 +223,32 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
                     "fieldName": "month_label",
-                    "displayName": "Month starts",
-                    "type": "string"
+                    "displayName": "Month starts"
                   },
                   {
                     "fieldName": "label_type",
-                    "displayName": "Human drug product type",
-                    "type": "string"
+                    "displayName": "Human drug product type"
                   },
                   {
                     "fieldName": "indexed_label_records",
-                    "displayName": "Indexed label documents",
-                    "type": "integer"
+                    "displayName": "Indexed label documents"
                   },
                   {
                     "fieldName": "effective_days",
-                    "displayName": "Effective dates with matches",
-                    "type": "integer"
+                    "displayName": "Effective dates with matches"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
                 "title": "Monthly counts and effective-date coverage"
-              },
-              "invisibleColumns": []
+              }
             }
           },
           "position": {
@@ -270,7 +258,9 @@
             "height": 5
           }
         }
-      ]
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
     }
   ]
 }

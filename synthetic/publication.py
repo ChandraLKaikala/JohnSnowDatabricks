@@ -193,12 +193,16 @@ def build_marts(source, silver):
 
 
 
+def _has_identity(row, fields):
+    return all(isinstance(row.get(field), str) and row[field].strip() for field in fields)
+
+
 def record_changes(source, before, after):
     """Reconcile exact row occurrences and compare only known identity groups."""
     key = SOURCE_KEYS[source]
 
     def identity_groups(rows):
-        return groups([row for row in rows if all(row.get(field) not in (None, "") for field in key)], key)
+        return groups([row for row in rows if _has_identity(row, key)], key)
 
     old_rows, new_rows = Counter(map(encode, before)), Counter(map(encode, after))
     old_groups, new_groups = identity_groups(before), identity_groups(after)
@@ -230,7 +234,7 @@ def record_change_details(source, before, after):
     identity_fields = SOURCE_KEYS[source]
 
     def identity(row):
-        if all(row.get(field) not in (None, "") for field in identity_fields):
+        if _has_identity(row, identity_fields):
             return {field: row[field] for field in identity_fields}
         return None
 
@@ -255,7 +259,7 @@ def record_change_details(source, before, after):
                 counted = Counter(encode({"present": field in row, "value": row.get(field)}) for row in rows)
                 return [{**json.loads(value), "count": count} for value, count in sorted(counted.items())]
             previous, current = values(old), values(new)
-            if previous != current:
+            if encode(previous) != encode(current):
                 changed_fields.append(field)
                 details.append({"source": source, "kind": "field_changed",
                                 "identity": dict(zip(identity_fields, key)), "field": field,
@@ -315,6 +319,17 @@ def change_summary(before, after):
         "current_reference_rows": len(after),
     }
 
+
+
+def _change_evidence(before, after):
+    changes = change_summary(before.get("adr", []), after["adr"])
+    changes["source_changes"] = {source: record_changes(source, before.get(source, []), rows)
+                                 for source, rows in after.items()}
+    changes["source_change_details"] = {
+        source: record_change_details(source, before.get(source, []), rows)
+        for source, rows in after.items()
+    }
+    return changes
 
 
 def typed_changes(changes):
@@ -398,7 +413,33 @@ def published_gold(db, manifest=None):
     return _read_gold(db, manifest, {})
 
 
+def _previous_manifest(db, manifest_id):
+    # SQLite appends one manifest per activation. Legacy rows have no
+    # predecessor ID, and publication timestamps can tie within a second.
+    return db.execute(
+        "SELECT * FROM manifests WHERE rowid < (SELECT rowid FROM manifests WHERE id=?) "
+        "ORDER BY rowid DESC LIMIT 1", (manifest_id,)
+    ).fetchone()
+
+
 def _read_gold(db, manifest, snapshots):
+    published, current, changes = _read_generations(db, manifest, snapshots)
+    previous = _previous_manifest(db, manifest["id"])
+    previous_id = previous["id"] if previous else None
+    if changes.get("previous_manifest_id", previous_id) != previous_id:
+        raise RuntimeError("Missing or mismatched synthetic change baseline")
+    before = _read_generations(db, previous, snapshots)[1] if previous else {}
+    expected = _change_evidence(before, current)
+    # Exact field detail was added before generation digests. Never backfill
+    # missing detail into an older release on read or repeat publication.
+    if not {"generation_digests", "previous_manifest_id", "source_change_details"} & changes.keys():
+        del expected["source_change_details"]
+    if any(key not in changes or encode(changes[key]) != encode(value) for key, value in expected.items()):
+        raise RuntimeError("Inconsistent synthetic change evidence")
+    return published
+
+
+def _read_generations(db, manifest, snapshots):
     mart_versions = generation_map(manifest)
     checks = _retained_json(manifest["checks"])
     changes = _retained_json(manifest["changes"])
@@ -409,9 +450,9 @@ def _read_gold(db, manifest, snapshots):
     digests = changes.get("generation_digests")
     if "generation_digests" in changes and (type(digests) is not dict or set(digests) != set(MARTS)):
         raise RuntimeError("Incomplete synthetic generation digests")
-    published = {}
+    published, current = {}, {}
     for source, version in mart_versions.items():
-        candidate = generation(db, version)
+        candidate = snapshots.get(version) or generation(db, version)
         if candidate is None or candidate["source"] != source:
             raise RuntimeError("Missing or mismatched synthetic generation")
         gold = _retained_json(candidate["gold_rows"])
@@ -441,7 +482,8 @@ def _read_gold(db, manifest, snapshots):
             raise RuntimeError("Synthetic generation digest differs from the recorded publication")
         snapshots[version] = candidate
         published.update(gold)
-    return published
+        current[source] = silver["current"]
+    return published, current, changes
 
 
 def validate(source, expected_input, candidate):
@@ -554,15 +596,18 @@ def publish(db, sources, versions=VERSIONS):
 
 
 def _finish_observation(db, poll_id, status, evidence, snapshots):
+    updated = db.execute("""UPDATE observations SET status=? WHERE id=? AND status='staged'
+                            AND schemas=? AND detail=?""", (status, poll_id, *evidence))
+    if updated.rowcount != 1 or db.execute(
+        "SELECT 1 FROM observations WHERE id=? AND status=? AND schemas=? AND detail=?",
+        (poll_id, status, *evidence),
+    ).fetchone() is None:
+        raise RuntimeError("Synthetic publication observation is no longer open or changed")
     # The writer lock is already held. Recheck both inherited and staged rows
     # against the exact bytes used to calculate the proposed change history.
     for key, snapshot in snapshots.items():
         if generation(db, key) != snapshot:
             raise RuntimeError("Synthetic generation changed during validation")
-    updated = db.execute("""UPDATE observations SET status=? WHERE id=? AND status='staged'
-                            AND schemas=? AND detail=?""", (status, poll_id, *evidence))
-    if updated.rowcount != 1:
-        raise RuntimeError("Synthetic publication observation is no longer open")
 
 
 def publish_staged(db, sources, versions, poll_id, drift):
@@ -613,18 +658,15 @@ def publish_staged(db, sources, versions, poll_id, drift):
             if active_manifest(db) != baseline:
                 raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
             _finish_observation(db, poll_id, "unchanged", evidence, snapshots)
+            if active_manifest(db) != baseline:
+                raise RuntimeError("Synthetic activation changed during observation")
         return {"manifest": baseline["id"], "recomputed": [], "published": False}
     before = {source: _retained_json(snapshots[version]["silver_rows"])["current"]
               for source, version in active_ids.items()}
     after = {source: _retained_json(snapshots[version]["silver_rows"])["current"]
              for source, version in next_ids.items()}
-    changes = change_summary(before.get("adr", []), after["adr"])
-    changes["source_changes"] = {source: record_changes(source, before.get(source, []), rows)
-                                 for source, rows in after.items()}
-    changes["source_change_details"] = {
-        source: record_change_details(source, before.get(source, []), rows)
-        for source, rows in after.items()
-    }
+    changes = _change_evidence(before, after)
+    changes["previous_manifest_id"] = baseline["id"] if baseline else None
     changes["generation_digests"] = {source: fingerprint([dict(snapshots[key])])
                                      for source, key in next_ids.items()}
     changes["transform_versions"] = versions
@@ -637,11 +679,16 @@ def publish_staged(db, sources, versions, poll_id, drift):
         latest = active_manifest(db)
         if latest != baseline:
             raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
-        db.execute("INSERT INTO manifests(id,generations,checks,changes) VALUES(?,?,?,?)",
-                   (new_manifest, encode(next_ids), encode(checks), encode(changes)))
+        expected = (new_manifest, encode(next_ids), encode(checks), encode(changes))
+        db.execute("INSERT INTO manifests(id,generations,checks,changes) VALUES(?,?,?,?)", expected)
         db.execute("INSERT INTO active VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET manifest_id=excluded.manifest_id",
                    (new_manifest,))
         _finish_observation(db, poll_id, "published", evidence, snapshots)
+        activated = active_manifest(db)
+        if activated is None or tuple(activated[k] for k in ("id", "generations", "checks", "changes")) != expected:
+            raise RuntimeError("Synthetic activation differs from the validated manifest")
+        if _previous_manifest(db, new_manifest) != baseline:
+            raise RuntimeError("Synthetic activation baseline changed")
     return {"manifest": new_manifest, "recomputed": [s for s in next_ids if next_ids[s] != active_ids.get(s)],
             "published": True}
 
@@ -650,6 +697,7 @@ def render_dashboard(db, *, product=None, substance=None):
     manifest = active_manifest(db)
     if manifest is None:
         raise ValueError("Publish a synthetic fixture before rendering the dashboard.")
+    published = published_gold(db, manifest)
     observations = [
         {"checked_at_utc": row["observed_at"], "status": row["status"],
          "schema": _retained_json(row["schemas"]), "detail": _retained_json(row["detail"])}
@@ -674,7 +722,7 @@ def render_dashboard(db, *, product=None, substance=None):
                      "checks": _retained_json(row["checks"])}
                     for row in db.execute("SELECT id,published_at,checks FROM manifests ORDER BY rowid DESC LIMIT 20")
                 ]),
-                ("Published Gold counts", {mart: len(rows) for mart, rows in published_gold(db, manifest).items()})]
+                ("Published Gold counts", {mart: len(rows) for mart, rows in published.items()})]
     cards = "".join(f"<section><h2>{escape(title)}</h2><pre>{escape(json.dumps(data, indent=2))}</pre></section>"
                     for title, data in sections)
     return ("""<!doctype html><html lang="en"><meta charset="utf-8">

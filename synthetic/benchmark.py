@@ -3,10 +3,13 @@
 import argparse
 from contextlib import closing
 import json
+import math
 from statistics import median
 from time import perf_counter
 
-from synthetic.publication import MARTS, connect, fixture, publish
+from synthetic.publication import (
+    MARTS, active_manifest, connect, fingerprint, fixture, generation, generation_map, publish,
+)
 
 
 def benchmark(copies):
@@ -18,25 +21,37 @@ def benchmark(copies):
                 ("label-change", {"adr"}, True),
                 ("label-change", set(), False))
     last_manifest = None
+    last_ids = {}
     with closing(connect(":memory:")) as db:
         for scenario, expected_recomputed, expected_publication in expected:
             generated = {name: rows * copies for name, rows in fixture(scenario).items()}
+            fingerprints = {source: fingerprint(rows) for source, rows in generated.items()}
             start = perf_counter()
             result = publish(db, generated)
+            elapsed = perf_counter() - start
+            if not math.isfinite(elapsed) or elapsed < 0:
+                raise RuntimeError("Invalid synthetic publication timing.")
+            active = active_manifest(db)
+            ids = generation_map(active) if active else {}
+            actual_rebuilds = {source for source, key in ids.items() if last_ids.get(source) != key}
             manifest = result.get("manifest")
             rebuilt = result.get("recomputed")
-            if (not isinstance(manifest, str) or not manifest
+            if (not isinstance(manifest, str) or not manifest or not active or manifest != active["id"]
+                    or actual_rebuilds != expected_recomputed
+                    or any(not (candidate := generation(db, key)) or candidate["source"] != source
+                           or candidate["fingerprint"] != fingerprints[source] for source, key in ids.items())
                     or not isinstance(rebuilt, list) or len(rebuilt) != len(set(rebuilt))
                     or set(rebuilt) != expected_recomputed
                     or result.get("published") is not expected_publication
                     or (manifest != last_manifest) is not expected_publication):
                 raise RuntimeError("Synthetic benchmark publication violated its expected phase contract.")
             last_manifest = manifest
+            last_ids = ids
             results.append({
                 "scenario": scenario,
                 "input_records": sum(map(len, generated.values())),
                 "recomputed": result["recomputed"],
-                "publication_seconds": round(perf_counter() - start, 6),
+                "publication_seconds": round(elapsed, 6),
             })
     return results
 

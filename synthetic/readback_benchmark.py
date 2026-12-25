@@ -1,7 +1,7 @@
 """Measure release-pinned synthetic Gold reads without persisting data."""
 
-from collections.abc import Sequence
 from decimal import Decimal
+import math
 import re
 from statistics import median
 from time import perf_counter
@@ -24,8 +24,8 @@ FROM (
 
 
 def signature(rows):
-    if (not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or len(rows) != 1
-            or not isinstance(rows[0], Sequence) or isinstance(rows[0], (str, bytes)) or len(rows[0]) != 3):
+    if (not isinstance(rows, (list, tuple)) or len(rows) != 1
+            or not isinstance(rows[0], (list, tuple)) or len(rows[0]) != 3):
         raise RuntimeError("Expected one synthetic readback signature row.")
     values = []
     for value in rows[0]:
@@ -59,7 +59,11 @@ def benchmark_readback(run_sql, release_id, *, runtime_reference, repeats=3):
             start = perf_counter()
             rows = run_sql(query, {"publication_id": release_id})
             elapsed = perf_counter() - start
+            if not math.isfinite(elapsed) or elapsed < 0:
+                raise RuntimeError("Invalid synthetic readback timing.")
             observed = signature(rows)
+            if mart == "executive_metrics" and observed[0] != 1:
+                raise RuntimeError("Expected one synthetic executive metrics row.")
             if signatures.setdefault(mart, observed) != observed:
                 raise RuntimeError(f"Synthetic readback results changed between samples for {mart}.")
             timings[mart].append(round(elapsed, 6))

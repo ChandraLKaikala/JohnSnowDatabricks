@@ -205,7 +205,13 @@ report = benchmark_readback(
 )
 ```
 
-The read-only benchmark returns one aggregate signature per mart and sample.
+The local publication benchmark times the publisher call and then checks
+the active manifest, actual generation changes and source fingerprints.
+Both benchmarks reject nonfinite or negative elapsed times.
+
+The read-only benchmark expects one aggregate signature per mart and sample.
+Return a list or tuple containing one three-field list, tuple or Spark Row.
+The executive metrics mart must contain exactly one row.
 It reports row counts, two deterministic checksums and wall-clock timings, and
 rejects a changed, empty, malformed or out-of-range result. The timing includes result
 delivery and may include runtime warmup or caching. An existing SQL warehouse
@@ -214,6 +220,12 @@ These measurements cover reads of generated data. They do not measure provider
 runtime, physical maintenance, or Databricks consumption units.
 
 ### Consistent release-pin updates
+
+The version 2 table widgets bind fields and display labels. Changing their
+rendering leaves the reviewed query lines and release ID intact. A competing
+`query` body alongside `queryLines` blocks a repin. The verifier rejects
+success accompanied by an error, mismatched single-chunk byte counts and
+reported column names or types inconsistent with the four SQL counts.
 
 The pin utility rejects non-string release identifiers, mixed existing
 release predicates, and missing or ambiguous predicates. It also compares each query with a checksum of the reviewed SQL so comments or extra conditions cannot impersonate the release binding. A deliberate dataset query change requires updating the reviewed checksum and checking the dashboard tests. It validates every
@@ -277,6 +289,24 @@ The local HTML report includes this evidence and escapes generated values.
 Earlier manifests remain immutable, so an unchanged rerun does not backfill
 new detail into an old publication. The existing dashboard draft is not
 repinned or expanded by this change.
+
+### Verify local change history
+
+SQLite stores the preceding manifest ID on each new publication. The reader
+compares it with the previous activation in insertion order, so activations in
+the same second stay ordered. It reconstructs association edits, row totals,
+frequency distributions, source summaries and exact details from both sets of
+Silver records. The first publication uses an empty baseline. Whitespace-only
+identity components leave rows unpaired. Field comparisons use the encoded
+values, so changing an optional field from `true` to `1` is a field edit.
+
+Keep the preceding release and its generations with the selected release.
+Older manifests use insertion order alone. Older records predating both
+digests and exact field detail can still be read without backfilling detail.
+If retained evidence disagrees with the generated records, preserve the
+database for inspection and replay the scenarios in a separate database.
+Before committing, SQLite checks the final observation and generation rows,
+the selected manifest and the preceding activation under the writer lock.
 
 ## Execute the native publication failure matrix
 

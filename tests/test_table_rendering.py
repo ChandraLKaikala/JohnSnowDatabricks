@@ -1,0 +1,62 @@
+"""Check the TableV2Spec and RenderFieldEncoding contract used by AI/BI."""
+import json
+from pathlib import Path
+import unittest
+
+
+TABLES = {
+    "public_data/fda_label_history.lvdash.json": [
+        "coverage",
+        "monthly_detail"
+    ],
+    "public_data/fda_labels.lvdash.json": [
+        "freshness",
+        "weekly_table"
+    ],
+    "synthetic/change_intelligence.lvdash.json": [
+        "change_details",
+        "publication_freshness"
+    ]
+}
+
+
+class RenderingTests(unittest.TestCase):
+    def test_public_descriptions_survive_workspace_line_serialization(self):
+        public = Path(__file__).resolve().parents[1] / "public_data"
+        for path in public.glob("*.lvdash.json"):
+            for page in json.loads(path.read_text())["pages"]:
+                self.assertEqual(list(page), ["name", "displayName", "layout", "pageType", "layoutVersion"])
+                for entry in page["layout"]:
+                    text = entry["widget"].get("multilineTextboxSpec")
+                    if text:
+                        lines = text["lines"]
+                        self.assertEqual(lines, "".join(lines).splitlines(keepends=True), path.name)
+
+    def test_all_tables_bind_the_requested_fields(self):
+        for filename, names in TABLES.items():
+            doc = json.loads((Path(__file__).resolve().parents[1] / filename).read_text())
+            datasets = {d["name"] for d in doc["datasets"]}
+            seen = []
+            for page in doc["pages"]:
+                for entry in page["layout"]:
+                    widget = entry["widget"]
+                    spec = widget.get("spec", {})
+                    if spec.get("widgetType") != "table":
+                        continue
+                    seen.append(widget["name"])
+                    with self.subTest(file=filename, widget=widget["name"]):
+                        self.assertEqual(spec["version"], 2)
+                        self.assertNotIn("invisibleColumns", spec)
+                        fields = []
+                        for ref in widget["queries"]:
+                            query = ref["query"]
+                            self.assertIn(query["datasetName"], datasets)
+                            fields.extend(field["name"] for field in query["fields"])
+                        columns = spec["encodings"]["columns"]
+                        self.assertTrue(columns)
+                        self.assertEqual(len(set(fields)), len(fields))
+                        self.assertCountEqual([c["fieldName"] for c in columns], fields)
+                        for column in columns:
+                            self.assertEqual(set(column), {"fieldName", "displayName"})
+                            self.assertTrue(column["displayName"].strip())
+            self.assertCountEqual(seen, names)
