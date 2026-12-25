@@ -1,4 +1,5 @@
 """Offline native Delta recovery and age-evidence guards."""
+from datetime import datetime, timezone
 import json
 from copy import deepcopy
 import pytest
@@ -46,31 +47,42 @@ def test_stale_receipts_are_prevalidated_before_mutation(monkeypatch):
     with pytest.raises(RuntimeError, match="duplicate stale"):
         publisher.abandon_stale_attempts()
 
+def recent_history(sql, result):
+    if sql.startswith("DESCRIBE HISTORY"):
+        return [[22, "2026-12-10T08:23:22.420Z"]]
+    if sql.startswith("SELECT unix_micros"):
+        return [[1735689600000000]]
+    return result
+
+
 def test_age_preview_requires_retained_snapshot_and_valid_age(monkeypatch):
     calls = []
-    publisher = DeltaPublication(lambda sql: calls.append(sql) or [[0, "a"*64]])
+    publisher = DeltaPublication(lambda sql: calls.append(sql) or recent_history(sql, [[0, "a"*64]]))
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     assert publisher.unreferenced_generations(minimum_age_hours=48) == ["a"*64]
-    assert "TIMESTAMP AS OF current_timestamp() - INTERVAL 48 HOURS" in calls[0]
-    assert "LEFT ANTI JOIN referenced" in calls[0]
-    assert "status') NOT IN" in calls[0]
-    assert "generation.gold_rows = old.gold_rows" in calls[0]
+    assert "INTERVAL 48 HOURS" in calls[1]
+    assert "TIMESTAMP AS OF timestamp_micros(1735689600000000)" in calls[2]
+    assert "LEFT ANTI JOIN referenced" in calls[2]
+    assert "status') NOT IN" in calls[2]
+    assert "generation.gold_rows = old.gold_rows" in calls[2]
     for age in (True, 23, 169, "48"):
         with pytest.raises(ValueError, match="preview age"):
             publisher.unreferenced_generations(minimum_age_hours=age)
-    assert len(calls) == 1
+    assert len(calls) == 4
 
 def test_age_preview_blocks_unfinished_receipts_and_malformed_candidates(monkeypatch):
-    publisher = DeltaPublication(lambda _: [[1, None]])
+    publisher = DeltaPublication(lambda sql: recent_history(sql, [[1, None]]))
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     with pytest.raises(RuntimeError, match="invalid manifest history"):
         publisher.unreferenced_generations(minimum_age_hours=48)
-    publisher.run_sql = lambda _: [[0, "not-an-id"]]
+    publisher.run_sql = lambda sql: recent_history(sql, [[0, "not-an-id"]])
     with pytest.raises(RuntimeError, match="Malformed age-qualified"):
         publisher.unreferenced_generations(minimum_age_hours=48)
 
 def test_age_preview_does_not_fallback_when_history_expired(monkeypatch):
-    def expired(_):
+    def expired(sql):
+        if not sql.lstrip().startswith("WITH"):
+            return recent_history(sql, None)
         raise RuntimeError("history expired")
     publisher = DeltaPublication(expired)
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
@@ -162,3 +174,76 @@ def test_stale_cleanup_rejects_malformed_attempt_and_manifest_ids(monkeypatch):
     monkeypatch.setattr(publisher, "finish_attempt", lambda *a: pytest.fail("malformed receipt reached update"))
     with pytest.raises(RuntimeError, match="Malformed"):
         publisher.abandon_stale_attempts()
+
+
+@pytest.mark.parametrize("latest", [
+    (7, "2025-01-01T00:00:00Z"),
+    ("7", "2025-01-01T01:00:00.000000+01:00"),
+    (7, datetime(2025, 1, 1, tzinfo=timezone.utc)),
+])
+def test_idle_age_preview_uses_exact_version_at_or_before_server_cutoff(monkeypatch, latest):
+    calls = []
+
+    def execute(query):
+        calls.append(query)
+        if query.startswith("DESCRIBE HISTORY"):
+            assert query == f"DESCRIBE HISTORY {publisher.generations_table} LIMIT 1"
+            return [latest]
+        if query.startswith("SELECT unix_micros"):
+            assert query == "SELECT unix_micros(current_timestamp() - INTERVAL 24 HOURS)"
+            return [["1735689600000000"]]
+        if "TIMESTAMP AS OF" in query:
+            raise RuntimeError("DELTA_TIMESTAMP_GREATER_THAN_COMMIT")
+        assert "VERSION AS OF 7" in query
+        assert "generation.gold_rows = old.gold_rows" in query and "damaged_releases" in query
+        return [[0, "a" * 64]]
+
+    publisher = DeltaPublication(execute)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("a" * 32, {}))
+    assert publisher.unreferenced_generations(minimum_age_hours=24) == ["a" * 64]
+    assert sum(q.startswith("DESCRIBE HISTORY") for q in calls) == 2
+
+
+@pytest.mark.parametrize("second", [
+    [(8, "2025-01-01T00:00:00Z")], [(7, "2025-01-01T00:00:00.000001Z")],
+])
+def test_history_change_blocks_even_empty_inventory(monkeypatch, second):
+    history = iter([[(7, "2025-01-01T00:00:00Z")], second])
+
+    def execute(query):
+        if query.startswith("DESCRIBE HISTORY"):
+            return next(history)
+        if query.startswith("SELECT unix_micros"):
+            return [[1735689600000001]]
+        return [[0, None]]
+
+    publisher = DeltaPublication(execute)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("a" * 32, {}))
+    with pytest.raises(RuntimeError, match="changed"):
+        publisher.unreferenced_generations(minimum_age_hours=24)
+
+
+@pytest.mark.parametrize("bad", [None, [], [(0,)], [(0, None)], [(True, "2025-01-01T00:00:00Z")],
+                                 [("-1", "2025-01-01T00:00:00Z")], [(2**63, "2025-01-01T00:00:00Z")],
+                                 [(1, "2025-01-01")], [(1, "2025-01-01T00:00:00Z")] * 2])
+def test_age_preview_blocks_malformed_history_before_candidate_query(monkeypatch, bad):
+    def execute(sql):
+        assert sql.startswith("DESCRIBE HISTORY")
+        return bad
+    publisher = DeltaPublication(execute)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("a" * 32, {}))
+    with pytest.raises(RuntimeError, match="history"):
+        publisher.unreferenced_generations(minimum_age_hours=24)
+
+
+@pytest.mark.parametrize("clock", [None, [], [[None]], [[True]], [["01"]], [[1, 2]], [[1], [2]]])
+def test_age_preview_rejects_ambiguous_cutoff(monkeypatch, clock):
+    def execute(query):
+        if query.startswith("DESCRIBE HISTORY"):
+            return [(22, "2026-12-10T08:23:22.420Z")]
+        assert query.startswith("SELECT unix_micros")
+        return clock
+    publisher = DeltaPublication(execute)
+    monkeypatch.setattr(publisher, "active_manifest", lambda: ("a" * 32, {}))
+    with pytest.raises(RuntimeError, match="history"):
+        publisher.unreferenced_generations(minimum_age_hours=24)

@@ -156,7 +156,23 @@ to validate an exact retained synthetic release before deciding how to recover.
 
 `publisher.abandon_stale_attempts(age_minutes=60, limit=25)` marks stale open
 receipts without changing the active pointer. `publisher.unreferenced_generations()`
-is a read-only preview across retained manifests. For a bounded local replay,
+is a read-only preview across retained manifests. It rechecks the active slot
+in the inventory query. An empty slot is valid only before the first publication.
+Every retained release requires one manifest and one
+published receipt with a matching scenario and commit instant. Duplicate
+top-level fields can conceal generation references and invalidate the release.
+If the active selection changes or historical evidence is incomplete, inspect
+the retained control table before repeating the preview. Preserve all data.
+
+With `minimum_age_hours` set to 24 through 168, the preview also checks the
+[retained Delta snapshot](NATIVE_RECOVERY_AGE_GUARDS.md) for matching
+payloads and blocks unfinished or ambiguous attempts. Idle tables use the
+latest version only when its commit predates or equals the server cutoff.
+A concurrent generation commit invalidates the result.
+An age-qualified result cannot authorize deletion. Keep
+the single-writer maintenance window and obtain a separate retention decision.
+
+For a bounded local replay,
 run `python -m synthetic.benchmark --copies 2000` (8,000 generated inputs per
 scenario). See [checklist evidence](REQUIREMENTS_VERIFICATION.md) for limits.
 

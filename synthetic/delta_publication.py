@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import re
@@ -17,6 +18,14 @@ GENERATIONS = f"{SCHEMA_NAME}.source_generations"
 STATE = f"{SCHEMA_NAME}.publication_state"
 _RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 _GENERATION_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def _history_integer(value):
+    if type(value) is str and re.fullmatch(r"0|[1-9][0-9]{0,18}", value):
+        value = int(value)
+    if type(value) is not int or not 0 <= value <= 2**63 - 1:
+        raise RuntimeError("Invalid Delta history integer evidence.")
+    return value
 
 
 def literal(value):
@@ -578,6 +587,28 @@ class DeltaPublication:
                     "changes": changes, "change_details": typed_changes(changes)}
         return self.commit_publication(attempt, previous_id, uuid4().hex, manifest, report)
 
+    def _latest_generation_commit(self):
+        rows = self.run_sql(f"DESCRIBE HISTORY {self.generations_table} LIMIT 1")
+        if (not isinstance(rows, (list, tuple)) or len(rows) != 1
+                or not isinstance(rows[0], (list, tuple)) or len(rows[0]) < 2):
+            raise RuntimeError("Missing or ambiguous Delta history.")
+        version = _history_integer(rows[0][0])
+        stamp = rows[0][1]
+        try:
+            # SQL Statement Execution returns ISO text. PySpark collect() returns
+            # a datetime in the local Python timezone, including its DST fold.
+            if type(stamp) is str:
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                                    r"(?:[.][0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})", stamp):
+                    raise ValueError
+                stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            if type(stamp) is not datetime:
+                raise ValueError
+            elapsed = stamp.astimezone(timezone.utc) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+            return version, _history_integer(elapsed // timedelta(microseconds=1))
+        except (ValueError, OverflowError, OSError):
+            raise RuntimeError("Invalid Delta history commit timestamp.") from None
+
     def unreferenced_generations(self, *, limit=25, minimum_age_hours=None):
         """Read-only preview; optional age is evidenced by a retained Delta snapshot."""
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -585,17 +616,25 @@ class DeltaPublication:
         if minimum_age_hours is not None and (type(minimum_age_hours) is not int
                                                or not 24 <= minimum_age_hours <= 168):
             raise ValueError("Choose a preview age of 24 to 168 hours.")
-        self.active_manifest()
+        active_id, _ = self.active_manifest()
         age_join = ""
         age_match = ""
         open_receipt_check = "0"
         if minimum_age_hours is not None:
-            # Historical existence is evidence of age, not permission to delete.
-            # Missing or expired time travel raises rather than guessing an age.
+            latest = self._latest_generation_commit()
+            clock = self.run_sql(f"SELECT unix_micros(current_timestamp() - INTERVAL {minimum_age_hours} HOURS)")
+            if (not isinstance(clock, (list, tuple)) or len(clock) != 1
+                    or not isinstance(clock[0], (list, tuple)) or len(clock[0]) != 1):
+                raise RuntimeError("Missing server cutoff for Delta history.")
+            cutoff = _history_integer(clock[0][0])
+            # Delta rejects timestamps newer than its last commit. Freeze the
+            # cutoff once and never retry an expired historical read as current.
+            snapshot = (f"VERSION AS OF {latest[0]}" if latest[1] <= cutoff
+                        else f"TIMESTAMP AS OF timestamp_micros({cutoff})")
             age_join = f"""INNER JOIN (
                 SELECT id, source, fingerprint, transform_version, silver_rows, gold_rows
                 FROM {self.generations_table}
-                TIMESTAMP AS OF current_timestamp() - INTERVAL {minimum_age_hours} HOURS
+                {snapshot}
             ) AS old ON generation.id=old.id"""
             # Join on identity first so duplicate current or historical rows
             # cannot disappear by filtering on matching payloads before counting.
@@ -605,15 +644,24 @@ class DeltaPublication:
                 AND generation.silver_rows = old.silver_rows AND generation.gold_rows = old.gold_rows
             ) = 1"""
             open_receipt_check = f"""(SELECT count(*) FROM {self.state_table} WHERE kind='attempt'
-                AND (get_json_object(payload, '$.status') IS NULL
+                AND (size(filter(json_object_keys(payload), key -> key = 'status')) <> 1
+                     OR get_json_object(payload, '$.status') IS NULL
                      OR get_json_object(payload, '$.status') NOT IN
                          ('published', 'failed', 'abandoned', 'repaired', 'unchanged')))"""
         expected_sources = ", ".join(f"'{source}'" for source in sorted(VERSIONS))
+        scenarios = ", ".join(literal(name) for name in SCENARIOS)
+        # Verify historical commits in the same snapshot as the anti-join.
+        # A missing manifest can hide every generation used by that release.
         rows = self.run_sql(f"""
-            WITH manifests AS (
-                SELECT id, manifest_id,
-                       from_json(get_json_object(payload, '$.generations'), 'map<string,string>') AS refs
-                FROM {self.state_table} WHERE kind='manifest'
+            WITH releases AS (
+                SELECT manifest_id, kind, id, recorded_at,
+                       get_json_object(payload, '$.scenario') AS scenario,
+                       json_object_keys(payload) AS fields,
+                       from_json(payload, 'struct<generations:map<string,string>>').generations AS refs
+                FROM {self.state_table}
+                WHERE kind='manifest' OR (kind='attempt' AND get_json_object(payload, '$.status')='published')
+            ), manifests AS (
+                SELECT id, manifest_id, refs, recorded_at FROM releases WHERE kind='manifest'
             ), invalid AS (
                 SELECT count(*) AS n FROM manifests
                 WHERE id IS NULL OR length(id) <> 32 OR NOT id RLIKE '^[0-9a-f]{{32}}$'
@@ -623,8 +671,24 @@ class DeltaPublication:
                    OR size(array_distinct(map_values(refs))) <> {len(VERSIONS)}
                    OR exists(map_values(refs), value -> value IS NULL OR length(value) <> 64
                                                OR NOT value RLIKE '^[0-9a-f]{{64}}$')
-            ), duplicates AS (
-                SELECT count(*) AS n FROM (SELECT id FROM manifests GROUP BY id HAVING count(*) <> 1)
+            ), damaged_releases AS (
+                SELECT manifest_id FROM releases GROUP BY manifest_id
+                HAVING {literal(active_id)} IS NULL
+                    OR count(*) <> 2 OR count_if(kind='manifest') <> 1
+                    OR count_if(kind='attempt' AND length(id)=32 AND id RLIKE '^[0-9a-f]{{32}}$') <> 1
+                    OR count_if(size(array_distinct(fields)) = size(fields)) <> 2
+                    OR count_if(scenario IN ({scenarios})) <> 2 OR min(scenario) <> max(scenario)
+                    OR count(recorded_at) <> 2 OR min(recorded_at) <> max(recorded_at)
+                    OR max(recorded_at) > current_timestamp()
+            ), slot AS (
+                SELECT CASE WHEN count(*) = 1 AND count_if(
+                    active.id='slot' AND active.payload IS NULL AND active.recorded_at <= current_timestamp()
+                    AND (active.manifest_id <=> {literal(active_id)})
+                    AND (active.manifest_id IS NULL OR manifest.recorded_at <= active.recorded_at)
+                ) = 1 THEN 0 ELSE 1 END AS changed
+                FROM {self.state_table} AS active
+                LEFT JOIN manifests AS manifest ON manifest.id=active.manifest_id
+                WHERE active.kind='active'
             ), referenced AS (
                 SELECT explode(map_values(refs)) AS generation_id FROM manifests
             ), candidates AS (
@@ -634,10 +698,13 @@ class DeltaPublication:
                 GROUP BY generation.id HAVING count(*) = 1 {age_match}
                 ORDER BY generation.id LIMIT {limit}
             )
-            SELECT invalid.n + duplicates.n + {open_receipt_check} AS invalid_manifests, candidates.id
-            FROM invalid CROSS JOIN duplicates LEFT JOIN candidates ON true
+            SELECT invalid.n + slot.changed + (SELECT count(*) FROM damaged_releases)
+                   + {open_receipt_check} AS invalid_manifests, candidates.id
+            FROM invalid CROSS JOIN slot LEFT JOIN candidates ON true
             ORDER BY candidates.id
         """)
+        if minimum_age_hours is not None and self._latest_generation_commit() != latest:
+            raise RuntimeError("Delta generation history changed during the preview.")
         if not rows or any(len(row) != 2 or not (
                 type(row[0]) is int and row[0] == 0 or type(row[0]) is str and row[0] == "0")
                 for row in rows):
