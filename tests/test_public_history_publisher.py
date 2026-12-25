@@ -124,7 +124,7 @@ class HistoryPublicationTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
                             publisher.publish(batch, "a" * 40, digest, OBSERVED)
                 queries = [call.args[0] for call in sql.call_args_list]
-                self.assertIn("LEFT JOIN", queries[6])
+                self.assertIn("FULL OUTER JOIN", queries[6])
                 self.assertTrue(queries[6].startswith("SELECT count(*)"))
                 self.assertEqual(sum("MERGE INTO" in query for query in queries), int(can_merge))
                 self.assertEqual(

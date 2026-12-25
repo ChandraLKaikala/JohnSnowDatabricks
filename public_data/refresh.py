@@ -110,13 +110,19 @@ def parse_json(data):
                       parse_float=finite_float)
 
 
+def check_content_length(headers, data):
+    # Message.items() preserves repeated fields, including on HTTP errors.
+    lengths = [value for key, value in headers.items() if key.lower() == "content-length"]
+    if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])
+                    or int(lengths[0]) != len(data)):
+        raise ValueError("Unexpected response size")
+
+
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
-        lengths = response.headers.get_all("Content-Length", [])
-        if (response.status != 200 or len(data) > limit
-                or lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])
-                                or int(lengths[0]) != len(data))):
+        check_content_length(response.headers, data)
+        if response.status != 200 or len(data) > limit:
             raise ValueError("Unexpected response status or size")
         return parse_json(data)
 
@@ -246,6 +252,7 @@ def statement(sql, params=None, *, require_rows=True):
                     type(column["position"]) is not int or column["position"] != index))
                        for index, column in enumerate(columns))):
             raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
+    sizes = [manifest["total_byte_count"]] if "total_byte_count" in manifest else []
     if "chunks" in manifest:
         parts = manifest["chunks"]
         if not isinstance(parts, list) or len(parts) != manifest.get("total_chunk_count", int(bool(rows))):
@@ -254,6 +261,10 @@ def statement(sql, params=None, *, require_rows=True):
                       or any(type(parts[0].get(key)) is not int or parts[0][key] != expected
                              for key, expected in (("chunk_index", 0), ("row_offset", 0), ("row_count", len(rows))))):
             raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+        if parts and "byte_count" in parts[0]:
+            sizes.append(parts[0]["byte_count"])
+    if any(type(size) is not int or size < 0 or size != sizes[0] for size in sizes):
+        raise RuntimeError("Warehouse inline byte counts are inconsistent.")
     return rows
 
 
