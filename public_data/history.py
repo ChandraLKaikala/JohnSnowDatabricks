@@ -20,6 +20,10 @@ FIRST_YEAR = 2010
 TYPE_FIELD = "openfda.product_type.exact"
 
 
+def coverage_dates(today):
+    return date(FIRST_YEAR, 1, 1), today - timedelta(days=today.weekday() + 1)
+
+
 def _counts(fetch, start: date, end: date, products: tuple[str, ...], field: str, today: date):
     types = " OR ".join(f'{TYPE_FIELD}:"{product}"' for product in products)
     query = urlencode({
@@ -46,8 +50,7 @@ def _counts(fetch, start: date, end: date, products: tuple[str, ...], field: str
 
 
 def _rows(fetch: Callable[[str], object], today: date) -> list[tuple[str, date, str, int, date]]:
-    coverage_start = date(FIRST_YEAR, 1, 1)
-    coverage_end = today - timedelta(days=today.weekday() + 1)
+    coverage_start, coverage_end = coverage_dates(today)
     counts = {}
     index_updated = None
     for year in range(FIRST_YEAR, coverage_end.year + 1):
