@@ -30,3 +30,7 @@ SELECT observed_at, source_name, snapshot_id, source_revision
 FROM workspace.drugsafety360_public.snapshots
 ORDER BY observed_at DESC LIMIT 5
 ```
+
+### SQL result integrity
+
+The refresh reads at most 20 inline JSON rows per verification query. It rejects inconsistent column positions, row widths and chunk metadata before using results as publication evidence. A successful empty query can return zero chunks.
