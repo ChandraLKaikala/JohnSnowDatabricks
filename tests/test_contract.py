@@ -390,8 +390,8 @@ def test_bronze_job_linkage_uses_public_dynamic_parameter():
     exec(compile(ast.Module(body=[function], type_ignores=[]), "<job-id>", "exec"), namespace)
     validate = namespace["validated_job_run_id"]
     assert validate("") == ""
-    assert validate(" 123456 ") == "123456"
-    for invalid in ("{{job.run_id}}", "other", "-1", "1.5", "0", "01"):
+    assert validate("123456") == "123456"
+    for invalid in ("{{job.run_id}}", "other", "-1", "1.5", "0", "01", " 123456 ", " ", 42):
         try:
             validate(invalid)
         except ValueError:

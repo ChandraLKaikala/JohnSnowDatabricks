@@ -223,3 +223,7 @@ checks the exact affected-row result before confirming the new release.
 Source preflight validates the exact-count widget and reports successful checks
 after all expected tables pass. The read-only workspace inventory requires a
 canonical user home and skips malformed child paths.
+
+Bronze checks case-insensitive source-column uniqueness, exact run identity
+and typed multiset signatures before reporting an observed snapshot. These
+checks preserve legitimate duplicate source rows.
