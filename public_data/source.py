@@ -48,6 +48,8 @@ def _uuid(value: object) -> str:
 def _response(payload: object, today: date) -> tuple[date, dict, list]:
     if not isinstance(payload, dict):
         raise ValueError("openFDA response is not an object")
+    if payload.get("error") is not None:
+        raise ValueError("openFDA returned an error alongside its response")
     meta = payload.get("meta")
     results = payload.get("results")
     if not isinstance(meta, dict) or not isinstance(results, list) or not results:
