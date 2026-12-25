@@ -190,7 +190,8 @@ def statement(sql, params=None, *, require_rows=True):
             or type(count) is not int or not 0 <= count <= SQL_ROW_LIMIT
             or type(chunks) is not int or chunks not in ((0, 1) if count == 0 else (1,))
             or not isinstance(rows, list) or len(rows) != count
-            or any(not isinstance(row, list) or any(type(value) is not str and value is not None for value in row)
+            or any(not isinstance(row, list) or not row or len(row) != len(rows[0])
+                   or any(type(value) is not str and value is not None for value in row)
                    for row in rows)
             or chunk.get("external_links") not in (None, [])
             or chunk.get("next_chunk_index") is not None
@@ -205,6 +206,18 @@ def statement(sql, params=None, *, require_rows=True):
         if (type(width) is not int or not isinstance(columns, list) or width != len(columns)
                 or any(len(row) != width for row in rows)):
             raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
+        if (any(not isinstance(column, dict) or ("position" in column and (
+                    type(column["position"]) is not int or column["position"] != index))
+                       for index, column in enumerate(columns))):
+            raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
+    if "chunks" in manifest:
+        parts = manifest["chunks"]
+        if not isinstance(parts, list) or len(parts) != manifest.get("total_chunk_count", int(bool(rows))):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
+        if parts and (not isinstance(parts[0], dict)
+                      or any(type(parts[0].get(key)) is not int or parts[0][key] != expected
+                             for key, expected in (("chunk_index", 0), ("row_offset", 0), ("row_count", len(rows))))):
+            raise RuntimeError("Warehouse result is incomplete. Inspect the statement in query history.")
     return rows
 
 
