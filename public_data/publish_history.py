@@ -109,6 +109,7 @@ def merge_sql(table, staging, columns, primary_key):
     fields = (*columns, "history_id", "ingested_at", "source_revision")
     comparable = comparable_columns(columns, primary_key)
     changed = differences(comparable)
+    current_index = "dst.source_last_updated IS NULL OR dst.source_last_updated <= src.source_last_updated"
     updates = ", ".join(f"dst.{name} = src.{name}" for name in fields if name != primary_key)
     return f"""
 MERGE INTO {table} dst USING (
@@ -117,7 +118,7 @@ MERGE INTO {table} dst USING (
     FROM {staging}
 ) src
 ON dst.{primary_key} = src.{primary_key}
-WHEN MATCHED AND ({changed}) THEN UPDATE SET {updates}
+WHEN MATCHED AND ({current_index}) AND ({changed}) THEN UPDATE SET {updates}
 WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
     VALUES ({', '.join('src.' + name for name in fields)})
 """
@@ -126,13 +127,17 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 def staged_history_proof(staging, primary_key):
     return f"""SELECT count(*), count(DISTINCT {primary_key}),
        min(length(trim(CAST({primary_key} AS STRING)))),
-       count_if(effective_date IS NULL OR product_type IS NULL
+       count_if(typeof({primary_key}) <> 'string' OR typeof(effective_date) <> 'date'
+           OR typeof(product_type) <> 'string' OR typeof(indexed_label_records) <> 'bigint'
+           OR typeof(source_last_updated) <> 'date'
+           OR effective_date IS NULL OR product_type IS NULL
            OR effective_date NOT BETWEEN CAST(:coverage_start AS DATE) AND CAST(:coverage_end AS DATE)
            OR product_type NOT IN ('HUMAN PRESCRIPTION DRUG', 'HUMAN OTC DRUG')
            OR indexed_label_records IS NULL OR indexed_label_records < 0
            OR source_last_updated IS NULL OR source_last_updated > CAST(:today AS DATE)
            OR NOT ({primary_key} <=> concat(CAST(effective_date AS STRING), ':', product_type))),
-       count(DISTINCT source_last_updated)
+       count(DISTINCT source_last_updated), CAST(max(source_last_updated) AS STRING),
+       count_if(indexed_label_records > 0)
 FROM {staging}"""
 
 
@@ -182,18 +187,27 @@ def publish(path, revision, expected_digest):
     expected_rows = (1 + (end - start).days) * len(history.source.PRODUCT_TYPES)
     result = sql(staged_history_proof(staging, primary_key),
                  {"coverage_start": start.isoformat(), "coverage_end": end.isoformat(), "today": today.isoformat()})
-    if (not 0 < expected_rows <= MAX_ROWS or len(result) != 1 or len(result[0]) != 5
+    if (not 0 < expected_rows <= MAX_ROWS or len(result) != 1 or len(result[0]) != 7
             or any(type(value) is not str or not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
-                   for value in result[0])
+                   for value in (*result[0][:5], result[0][6]))
             or result[0][:2] != [str(expected_rows)] * 2
-            or int(result[0][2]) < 1 or result[0][3:] != ["0", "1"]):
+            or int(result[0][2]) < 1 or result[0][3:5] != ["0", "1"]
+            or not 1 <= int(result[0][6]) <= expected_rows):
         raise ValueError("History batch has missing, invalid, duplicated or oversized record evidence")
+    source_date = history.source._date(result[0][5])
+    if source_date > today:
+        raise ValueError("History batch has a future index date")
     if table_info:
-        matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
+        matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
+       CAST(max(dst.source_last_updated) AS STRING)
 FROM {staging} src
 LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
-        if matches != [[result[0][0], result[0][0]]]:
+        if (len(matches) != 1 or len(matches[0]) != 3
+                or matches[0][:2] != [str(expected_rows)] * 2):
             raise ValueError("Public history preflight found duplicate existing history keys")
+        last_index_date = matches[0][2]
+        if last_index_date is not None and history.source._date(last_index_date) > source_date:
+            raise ValueError("History batch is older than the stored FDA index date")
     else:
         sql(f"""CREATE TABLE {table} USING DELTA COMMENT '{MARKER}' AS
 SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
@@ -203,7 +217,11 @@ FROM {staging} WHERE FALSE""", require_rows=False)
         {"digest": expected_digest, "revision": revision}, require_rows=False)
     changed = differences(comparable)
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
-count_if(dst.{primary_key} IS NULL OR ({changed}))
+count_if(dst.{primary_key} IS NULL OR ({changed})
+    OR dst.source_last_updated IS NULL OR dst.source_last_updated > src.source_last_updated
+    OR dst.ingested_at IS NULL OR dst.ingested_at > current_timestamp()
+    OR dst.history_id IS NULL OR length(dst.history_id) <> 64 OR dst.history_id NOT RLIKE '^[a-f0-9]+$'
+    OR dst.source_revision IS NULL OR length(dst.source_revision) <> 40 OR dst.source_revision NOT RLIKE '^[a-f0-9]+$')
 FROM {staging} src
 LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
     if checks != [[result[0][0], result[0][0], "0"]]:

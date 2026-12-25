@@ -10,7 +10,8 @@ from unittest.mock import MagicMock, patch
 from public_data import refresh as runner
 
 SHA = "c" * 40
-ROWS = [{"code": "a"}, {"code": "b"}]
+INDEX_DATE = "2025-01-01"
+ROWS = [{"code": value, "source_last_updated": INDEX_DATE} for value in ("a", "b")]
 OK = [["2", "2", "2", "true"]]
 
 
@@ -119,10 +120,10 @@ class PublicWindowTests(unittest.TestCase):
 
     def test_source_changed_after_count_verification_does_not_satisfy_reconciliation(self):
         observed = datetime.now(timezone.utc).isoformat()
-        rows = [{"code": "fixture"}]
+        rows = [{"code": "fixture", "source_last_updated": INDEX_DATE}]
         result = [["1", "1", "1", "true"]]
         identity = runner.digest(runner.pack(rows))
-        conflicting = [[identity, identity, SHA, observed]] * 2
+        conflicting = [[identity, identity, SHA, observed, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]] * 2
         with patch.object(runner, "install"), patch.object(
             runner, "statement", side_effect=[result, [], result, conflicting],
         ) as sql:
@@ -132,11 +133,11 @@ class PublicWindowTests(unittest.TestCase):
 
     def test_sql_bindings_and_post_commit_reconciliation(self):
         now = datetime.now(timezone.utc).isoformat()
-        rows = [{"value": "'; SELECT 9 --"}]
+        rows = [{"value": "'; SELECT 9 --", "source_last_updated": INDEX_DATE}]
         expected = [["1", "1", "1", "true"]]
         snapshot = runner.digest(runner.pack(rows))
         for observed in (snapshot, "incorrect"):
-            proof = [[snapshot, observed, SHA, now]]
+            proof = [[snapshot, observed, SHA, now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL]]
             with patch.object(runner, "install"), patch.object(runner, "statement",
                     side_effect=[expected, [], expected, proof]) as sql:
                 if observed == snapshot:
@@ -170,13 +171,15 @@ class PublicWindowTests(unittest.TestCase):
 
     def test_matching_payload_does_not_certify_invalid_snapshot_provenance(self):
         now = datetime.now(timezone.utc).isoformat()
-        rows = [{"code": "fixture"}]
+        rows = [{"code": "fixture", "source_last_updated": INDEX_DATE}]
         expected = [["1", "1", "1", "true"]]
         key = runner.digest(runner.pack(rows))
         for receipt in (
             [key, key],
-            [key, key, "not-a-revision", now],
-            [key, key, SHA, "not-a-timestamp"],
+            [key, key, "not-a-revision", now, runner.source.SOURCE_NAME, runner.source.SOURCE_URL],
+            [key, key, SHA, "not-a-timestamp", runner.source.SOURCE_NAME, runner.source.SOURCE_URL],
+            [key, key, SHA, now, "Unknown origin", runner.source.SOURCE_URL],
+            [key, key, SHA, now, runner.source.SOURCE_NAME, "https://example.invalid"],
         ):
             with self.subTest(receipt=receipt), patch.object(runner, "install"), patch.object(
                 runner, "statement", side_effect=[expected, [], expected, [receipt]],
@@ -203,3 +206,16 @@ class PublicWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "signed 64-bit"):
                 runner.publish(rows, datetime.now(timezone.utc).isoformat(), SHA)
             sql.assert_not_called()
+
+    def test_new_snapshot_cannot_supersede_a_newer_fda_index(self):
+        observed = datetime.now(timezone.utc).isoformat()
+        rows = [{"source_last_updated": "2025-01-01"}]
+        result = [["1", "1", "1", "true"]]
+        with patch.object(runner, "install"), patch.object(
+            runner, "statement", side_effect=[result, [], result, []],
+        ) as sql:
+            with self.assertRaisesRegex(ValueError, "readback"):
+                runner.publish(rows, observed, SHA)
+        query, params = sql.call_args_list[1].args
+        self.assertIn("source_last_updated > CAST(:index_date AS DATE)", query)
+        self.assertEqual(params["index_date"], "2025-01-01")

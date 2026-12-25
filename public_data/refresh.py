@@ -295,6 +295,7 @@ def publish(rows, observed, revision):
     if instant.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= instant <= now:
         raise ValueError("Stale or invalid fetch timestamp")
     params = parameters(rows, observed, revision)
+    index_date = source._date(rows[0].get("source_last_updated")).isoformat()
     before = preflight(params)
     verify(before, len(rows))
     install()
@@ -305,18 +306,22 @@ def publish(rows, observed, revision):
           SELECT 1 FROM (SELECT snapshot_id, observed_at FROM {SCHEMA}.snapshots
                          ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)
           WHERE snapshot_id = :id OR observed_at >= CAST(:observed AS TIMESTAMP)
-        )""", params, require_rows=False)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM {SCHEMA}.silver
+          WHERE source_last_updated > CAST(:index_date AS DATE)
+        )""", {**params, "index_date": index_date}, require_rows=False)
     after = statement(QUALITY.format(p=SCHEMA + "."))
     verify(after, len(rows))
     receipt = statement(f"""WITH latest AS (
-        SELECT snapshot_id, payload, source_revision, observed_at
+        SELECT snapshot_id, payload, source_revision, observed_at, source_name, source_url
         FROM {SCHEMA}.snapshots ORDER BY observed_at DESC LIMIT 2
     )
-    SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at
+    SELECT snapshot_id, sha2(payload, 256), source_revision, observed_at, source_name, source_url
     FROM latest WHERE observed_at = (SELECT max(observed_at) FROM latest)""")
-    if after != before or len(receipt) != 1 or len(receipt[0]) != 4 or receipt[0][:2] != [params["id"]] * 2:
+    if (after != before or len(receipt) != 1 or len(receipt[0]) != 6
+            or receipt[0][:2] != [params["id"]] * 2 or receipt[0][4:] != [params["name"], params["url"]]):
         raise ValueError("Current snapshot readback did not match the validated window")
-    _, _, origin, origin_time = receipt[0]
+    origin, origin_time = receipt[0][2:4]
     try:
         receipt_time = datetime.fromisoformat(origin_time) if isinstance(origin_time, str) else None
     except ValueError:
