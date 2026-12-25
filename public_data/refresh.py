@@ -357,6 +357,11 @@ def main(command):
         observed, rows, revision = document
         if revision != os.environ["GITHUB_SHA"] or os.environ["GITHUB_REF"] != "refs/heads/main":
             raise ValueError("Unexpected source revision or branch")
+        # The artifact may have changed after the credential-free fetch.
+        # The checked-out adapter contract must still hold at the publish edge.
+        pack(rows)
+        observed_at = datetime.fromisoformat(observed)
+        source.validate_staged_rows(rows, observed_at.date())
         publish(rows, observed, revision)
     else:
         raise ValueError("Specify fetch or publish")

@@ -12,6 +12,10 @@ SOURCE_NAME = "U.S. FDA openFDA Drug Labeling"
 WEEKS = 12
 SAMPLE_LIMIT = 5
 PRODUCT_TYPES = ("HUMAN PRESCRIPTION DRUG", "HUMAN OTC DRUG")
+COMMON_FIELDS = frozenset({"coverage_start", "coverage_end", "source_last_updated",
+                           "record_type", "record_key", "effective_date"})
+LABEL_FIELDS = frozenset({"label_id", "label_set_id", "label_version",
+                          "boxed_warning_present", "adverse_reactions_present"})
 
 
 def _date(value: object, *, compact: bool = False) -> date:
@@ -63,11 +67,58 @@ def _section_present(record: dict, field: str) -> bool:
     return any(value.strip() for value in values)
 
 
+def coverage_dates(today):
+    first_day_this_week = today - timedelta(days=today.weekday())
+    return first_day_this_week - timedelta(weeks=WEEKS), first_day_this_week - timedelta(days=1)
+
+
+def validate_staged_rows(rows, today):
+    """Revalidate the typed, bounded window after reading it back from runner scratch."""
+    start, end = coverage_dates(today)
+    keys, daily, updates = set(), {}, set()
+    samples = Counter()
+    for row in rows:
+        kind = row.get("record_type")
+        fields = COMMON_FIELDS | ({"indexed_label_records"} if kind == "effective_day" else LABEL_FIELDS)
+        if kind not in ("effective_day", "label_sample") or row.keys() != fields:
+            raise ValueError("Invalid staged FDA record shape")
+        stamp = _date(row["effective_date"])
+        update = _date(row["source_last_updated"])
+        if (_date(row["coverage_start"]) != start or _date(row["coverage_end"]) != end
+                or not start <= stamp <= end or update > today):
+            raise ValueError("Invalid staged FDA date or coverage")
+        updates.add(update)
+        if kind == "effective_day":
+            expected_key = f"day:{stamp.isoformat()}"
+            daily[stamp] = _positive_integer(row["indexed_label_records"])
+        else:
+            label_id = _uuid(row["label_id"])
+            if row["label_id"] != label_id or row["label_set_id"] != _uuid(row["label_set_id"]):
+                raise ValueError("Noncanonical staged FDA label identifiers")
+            expected_key = f"label:{label_id}"
+            _positive_integer(row["label_version"])
+            if any(type(row[name]) is not bool for name in ("boxed_warning_present", "adverse_reactions_present")):
+                raise ValueError("Invalid staged FDA label flags")
+            samples[stamp] += 1
+        if row["record_key"] != expected_key or expected_key in keys:
+            raise ValueError("Invalid or duplicate staged FDA business key")
+        keys.add(expected_key)
+    if len(updates) != 1 or not daily:
+        raise ValueError("Missing daily evidence or mixed staged FDA index dates")
+    remaining = min(_positive_integer(sum(daily.values())), SAMPLE_LIMIT)
+    expected_samples = Counter()
+    for stamp, count in sorted(daily.items(), reverse=True):
+        expected_samples[stamp] = min(count, remaining)
+        remaining -= expected_samples[stamp]
+        if remaining == 0:
+            break
+    if samples != expected_samples:
+        raise ValueError("Staged FDA sample coverage does not match daily counts")
+
+
 def feed(fetch: Callable[[str], object], today: date) -> list[dict]:
     """Return validated daily counts and up to five recent label metadata examples."""
-    first_day_this_week = today - timedelta(days=today.weekday())
-    coverage_start = first_day_this_week - timedelta(weeks=WEEKS)
-    coverage_end = first_day_this_week - timedelta(days=1)
+    coverage_start, coverage_end = coverage_dates(today)
     exact_product_filter = " OR ".join(
         f'openfda.product_type.exact:"{product_type}"' for product_type in PRODUCT_TYPES
     )
