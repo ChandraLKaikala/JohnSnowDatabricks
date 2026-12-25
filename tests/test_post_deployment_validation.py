@@ -261,3 +261,37 @@ def test_pinned_gold_readers_require_exact_activated_receipt_and_generation(spar
     generation((publication_id, 0), (publication_id, 0))
     assert [(row["generation_status"], row["reference_rows"]) for row in read(mart)] == [
         ("GENERATION_AMBIGUOUS", None)]
+
+
+def test_bronze_identity_policy_matches_orphan_inventory(spark, monkeypatch):
+    """Exercise identical persisted receipts against Spark and the disabled SQL template."""
+    monkeypatch.syspath_prepend(str(VALIDATION_SQL.parents[1] / "src"))
+    from refresh_state import eligible_bronze_polls
+
+    cases = [
+        ("legacy", None, "old-key", True),
+        ("interactive", "", "manual-key", True),
+        ("max-owner", "9" * 32, "max-key", True),
+        ("long-owner", "9" * 33, "long-key", False),
+    ]
+    for index, blank in enumerate(("\t", "\n", "\r\n", "\u0085", "\u2028", "\u2029", "\u00a0", "\u2003", "\x1c")):
+        cases.extend([
+            (f"owner-{index}", "123" + blank, f"owner-key-{index}", False),
+            (blank, "123", f"poll-key-{index}", False),
+            (f"snapshot-{index}", "123", blank, False),
+        ])
+    rows = [(poll, source, snapshot, 1, datetime(2026, 1, 1),
+             True if owner is not None else None, owner, "succeeded" if owner is not None else None)
+            for poll, owner, snapshot, _ in cases for source in SOURCES]
+    log = spark.createDataFrame(rows, "poll_run_id string, source_name string, snapshot_id string, "
+                                "source_rows long, checked_at timestamp, poll_complete boolean, "
+                                "job_run_id string, status string")
+    log.createOrReplaceTempView("fixture_ops_ingestion_log")
+    for source in SOURCES:
+        spark.createDataFrame([(snapshot,) for _, _, snapshot, _ in cases], "_snapshot_id string")\
+            .createOrReplaceTempView(f"fixture_bronze_{source}_snapshots")
+    [query] = [fixture_sql(q) for q in statements() if "AS orphan_rows" in q]
+    orphans = {(row.source_name, row._snapshot_id) for row in spark.sql(query).collect()}
+    eligible = {row.poll_run_id for row in eligible_bronze_polls(log).collect()}
+    assert eligible == {poll for poll, _, _, valid in cases if valid}
+    assert orphans == {(source, snapshot) for _, _, snapshot, valid in cases if not valid for source in SOURCES}
