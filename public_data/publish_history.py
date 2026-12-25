@@ -220,14 +220,16 @@ def publish(path, revision, expected_digest, observed_at):
     source_date = history.source._date(result[0][5])
     if source_date > observed.date():
         raise ValueError("History batch has a future index date")
+    # The dashboard aggregates the complete destination. Extra destination
+    # keys (including nulls) must invalidate both preflight and readback.
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
        CAST(max(dst.source_last_updated) AS STRING)
 FROM {staging} src
-LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
         if (len(matches) != 1 or len(matches[0]) != 3
                 or matches[0][:2] != [str(expected_rows)] * 2):
-            raise ValueError("Public history preflight found duplicate existing history keys")
+            raise ValueError("Public history preflight found duplicate existing history keys or unexpected stored rows")
         last_index_date = matches[0][2]
         if last_index_date is not None and history.source._date(last_index_date) > source_date:
             raise ValueError("History batch is older than the stored FDA index date")
@@ -243,10 +245,11 @@ FROM {staging} WHERE FALSE""", require_rows=False)
 count_if(dst.{primary_key} IS NULL OR ({changed})
     OR dst.source_last_updated IS NULL OR dst.source_last_updated > src.source_last_updated
     OR dst.ingested_at IS NULL OR dst.ingested_at > current_timestamp()
+    OR unix_micros(dst.ingested_at) < unix_date(dst.source_last_updated) * 86400000000L
     OR dst.history_id IS NULL OR length(dst.history_id) <> 64 OR dst.history_id NOT RLIKE '^[a-f0-9]+$'
     OR dst.source_revision IS NULL OR length(dst.source_revision) <> 40 OR dst.source_revision NOT RLIKE '^[a-f0-9]+$')
 FROM {staging} src
-LEFT JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
+FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
     if checks != [[result[0][0], result[0][0], "0"]]:
         raise ValueError("History readback found differences")
     files_request("DELETE", remote)

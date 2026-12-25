@@ -273,3 +273,28 @@ def test_gold_no_source_or_patient_text_queries():
     assert "GOLD-BACKED" in text
     assert "NOT patient incidence" in text
     assert "not incidence" in text.lower()
+
+
+def test_gold_native_git_serialization():
+    """Keep the disabled template stable across Databricks Git folder exports."""
+    saved = GOLD_DASH.read_bytes()
+    expected = json.loads(saved)
+    for dataset in expected["datasets"]:
+        dataset["queryLines"] = "".join(dataset["queryLines"]).splitlines(keepends=True)
+    for page in expected["pages"]:
+        for entry in page["layout"]:
+            textbox = entry["widget"].get("multilineTextboxSpec")
+            if textbox is not None:
+                textbox["lines"] = "".join(textbox["lines"]).splitlines(keepends=True)
+    assert saved == (json.dumps(expected, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def test_repinning_preserves_native_query_lines():
+    from synthetic.dashboard_pin import DASHBOARD, pin_definition
+
+    data = json.loads(DASHBOARD.read_text())
+    before = ["".join(dataset["queryLines"]) for dataset in data["datasets"]]
+    updated = pin_definition(data, "a" * 32)
+    for previous, dataset in zip(before, updated["datasets"]):
+        expected = re.sub(r"manifest.id = '[0-9a-f]{32}'", "manifest.id = '" + "a" * 32 + "'", previous)
+        assert dataset["queryLines"] == expected.splitlines(keepends=True)

@@ -7,10 +7,10 @@ from public_data import refresh
 
 
 class PublicResultIntegrity(unittest.TestCase):
-    def read(self, manifest, rows):
+    def read(self, manifest, rows, **metadata):
         reply = {"statement_id": "12345678-1234-1234-1234-123456789abc",
                  "status": {"state": "SUCCEEDED"}, "manifest": manifest,
-                 "result": {"data_array": rows} if rows else {}}
+                 "result": dict({"data_array": rows} if rows else {}, **metadata)}
         with patch.dict(os.environ, {"DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture"}), \
                 patch.object(refresh, "request_json", return_value=reply):
             return refresh.statement("SELECT 1")
@@ -40,3 +40,21 @@ class PublicResultIntegrity(unittest.TestCase):
                              ({"total_row_count": 21}, rows * 21)):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 self.read({**base, **change}, data)
+
+    def test_byte_counts_describe_the_same_inline_chunk(self):
+        part = {"chunk_index": 0, "row_offset": 0, "row_count": 1, "byte_count": 5}
+        manifest = {"total_row_count": 1, "total_chunk_count": 1, "truncated": False,
+                    "chunks": [part], "total_byte_count": 5}
+        self.assertEqual(self.read(manifest, [["1"]]), [["1"]])
+        for size in (6, True, "5", -1):
+            with self.subTest(size=size), self.assertRaises(RuntimeError):
+                self.read(dict(manifest, total_byte_count=size), [["1"]])
+        with self.assertRaises(RuntimeError):
+            self.read(dict(manifest, chunks=[dict(part, byte_count=4)]), [["1"]])
+
+    def test_empty_external_links_are_compatible_with_inline_results(self):
+        for rows in ([], [["1"]]):
+            manifest = {"total_row_count": len(rows), "total_chunk_count": len(rows), "truncated": False}
+            for links in (None, []):
+                with self.subTest(rows=rows, links=links):
+                    self.assertEqual(self.read(manifest, rows, external_links=links), rows)

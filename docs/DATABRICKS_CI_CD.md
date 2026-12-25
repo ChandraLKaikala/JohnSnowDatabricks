@@ -186,6 +186,13 @@ the Git commit on `main` and inspect the resulting plan.
 
 The bundle deploys notebook source to its own workspace root. Databricks Git folders are independent checkouts and must be pulled separately. Pick the existing Workspace Gold Explorer draft in the Git folder for dashboard checks. Bundle sync excludes both dashboard definitions.
 
+Gold Explorer uses UTF-8 JSON with two-space indentation and a final newline.
+Keep each SQL or text line in its own array element, including its line ending
+when present. Run `python -m pytest tests/test_dashboard_contract.py` to check
+the format before syncing a Git folder. If an export differs, compare the
+joined SQL and text as well as every other JSON field before accepting a
+formatting change. Preserve the disabled queries and provider approval checks.
+
 
 ## Verify the existing DrugSafety360 deployment
 

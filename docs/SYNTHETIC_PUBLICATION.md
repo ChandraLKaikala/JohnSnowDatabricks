@@ -221,6 +221,7 @@ runtime, physical maintenance, or Databricks consumption units.
 
 ### Consistent release-pin updates
 
+Repinning preserves the Databricks Git folder format with one element per SQL line in `queryLines`.
 The version 2 table widgets bind fields and display labels. Changing their
 rendering leaves the reviewed query lines and release ID intact. A competing
 `query` body alongside `queryLines` blocks a repin. The verifier rejects

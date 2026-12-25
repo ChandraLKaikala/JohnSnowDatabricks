@@ -138,3 +138,24 @@ def test_typed_parquet_contract(monkeypatch, tmp_path):
         assert tuple(column[0] for column in cursor.description) == history.COLUMNS
         assert tuple(str(column[1]) for column in cursor.description) == ("VARCHAR", "DATE", "VARCHAR", "BIGINT", "DATE")
         assert cursor.fetchall() == [row]
+
+
+@pytest.mark.parametrize("lengths", [["99"], ["2", "30"], ["-1"]])
+def test_incomplete_no_match_response_cannot_zero_an_entire_year(monkeypatch, lengths):
+    from email.message import Message
+
+    monkeypatch.setattr(history, "FIRST_YEAR", 2025)
+    headers = Message()
+    for value in lengths:
+        headers["Content-Length"] = value
+    results = iter([None, totals(), days("20260104")])
+
+    def fetch(url):
+        result = next(results)
+        if result is None:
+            body = BytesIO(b'{"error":{"code":"NOT_FOUND","message":"No matches found!"}}')
+            raise HTTPError(url, 404, "Not Found", headers, body)
+        return result
+
+    with pytest.raises((HTTPError, ValueError)):
+        history._rows(fetch, TODAY)

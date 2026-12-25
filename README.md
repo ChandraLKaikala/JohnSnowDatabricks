@@ -41,7 +41,7 @@ Marketplace / Unity Catalog (source share, read-only) → Bronze (`workspace.dru
 
 The adopted `dev` Databricks job runs daily at midnight America/Chicago. It evaluates the Marketplace authorization gate before the five sequential processing tasks: **Bronze → Silver → Gold → Quality → Maintenance**. Periodic polling can only detect changes that the Marketplace provider has published; it does **not** create genuine event-stream latency.
 
-The Gold Explorer repository template (`dashboards/gold_explorer.lvdash.json`) retains the seven legacy mart queries as nonexecuting comments. All provider-derived SQL and dashboard data queries fail closed until a reviewed grant and explicit operator approval support a separate query change. Existing live and historical dashboards are untouched. These counts mean reference records or annotations; they do not measure incidence or risk.
+The Gold Explorer repository template follows the Databricks Git folder format. The template (`dashboards/gold_explorer.lvdash.json`) retains the seven legacy mart queries as nonexecuting comments. All provider-derived SQL and dashboard data queries fail closed until a reviewed grant and explicit operator approval support a separate query change. Existing live and historical dashboards are untouched. These counts mean reference records or annotations; they do not measure incidence or risk.
 
 > **No `drugsafety360_quality` schema — BY DESIGN.** There is deliberately no `workspace.drugsafety360_quality` schema. Quality results live in `workspace.drugsafety360_ops.quality_check_log`, written by `src/04_quality_gate.py` alongside the ingestion log. Do not create a `drugsafety360_quality` schema; a missing one is not a gap.
 

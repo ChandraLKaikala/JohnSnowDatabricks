@@ -87,7 +87,7 @@ def pin_definition(definition, release_id):
     if len(previous_markers) != 1:
         raise ValueError("Existing dashboard datasets pin different releases; review before repinning.")
     for dataset, pinned in replacements:
-        dataset["queryLines"] = [pinned]
+        dataset["queryLines"] = pinned.splitlines(keepends=True)
     return definition
 
 

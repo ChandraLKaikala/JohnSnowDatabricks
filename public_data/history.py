@@ -37,6 +37,7 @@ def _counts(fetch, start: date, end: date, products: tuple[str, ...], field: str
         with error:
             if error.code == 404:
                 body = error.read(4097)
+                refresh.check_content_length(error.headers, body)
                 if len(body) <= 4096:
                     try:
                         response = refresh.parse_json(body)
