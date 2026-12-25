@@ -10,6 +10,8 @@ The [generated-data checks](docs/SYNTHETIC_PUBLICATION.md#release-consistency-ch
 
 The [offline SQLite CLI](docs/SYNTHETIC_PUBLICATION.md#local-publication-and-report-integrity) checks retained generation digests on new publications and protects database files when writing reports. The public history uploader streams a private copy of the verified Parquet bytes.
 
+The [release checks](docs/DATABRICKS_CI_CD.md#protected-job-and-release-records) compare execution settings and notification destinations with the reviewed configuration. Saved plans and bundle summaries must identify each protected resource exactly once.
+
 ## Verified deployment
 
 The records below are dated historical evidence. The [December 14 repository audit](FULL_REPOSITORY_AUDIT.md) records the exact source revision and fresh local checks; current workspace state remains unverified because authorized workspace access was unavailable.

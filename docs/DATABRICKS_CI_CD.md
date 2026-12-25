@@ -282,3 +282,11 @@ Protected job readback requires typed concurrency and queue settings, unique tas
 Use an observation timestamp with an explicit timezone. The schedule report requests the previous 192 elapsed hours in UTC, including across daylight saving changes. It rejects responses outside that interval or over the 25-run limit. A skipped or repeated local clock slot cannot establish a unique expected trigger. Runs tied for the latest start time cannot identify a single latest run in that category.
 
 The retry budget covers this repository’s serverless notebook and condition tasks. Each task must have one unambiguous task type. Condition tasks have no compute budget and any explicit timeout or retry count must be integer zero. Review the cost model before introducing a different task type.
+
+## Protected job and release records
+
+The saved plan and bundle summary must identify each protected job under one resource name. A second job entry claiming the same ID stops verification. The release check compares configured execution identity, additional triggers, continuous execution, disabled tasks and per-event email and webhook destinations across the reviewed configuration, saved plan and live readback. Empty notification blocks and an omitted disabled flag match the service defaults. The API’s derived user name is separate from an explicitly configured `run_as` setting.
+
+The live reader rejects error responses and partial pages. The authentication probe also requires any returned job ID to fit a positive signed 64-bit integer. Condition tasks accept an absent deadline or integer zero. A terminal run whose duration exceeds its elapsed interval cannot establish a successful schedule.
+
+For a passing plan, record both configuration and plan digests. For passing core readback, record the summary digest. These requirements apply when resuming an existing release record too. Local validation cannot certify workspace authentication, and a status check cannot certify a plan. Repeat the corresponding reviewed operation if an artifact lacks the required input hashes.

@@ -274,6 +274,16 @@ class ScheduleStatusTests(unittest.TestCase):
         self.assertIsNone(result["latest_scheduled_success"])
         self.assertEqual(result["last_failure"], record)
 
+    def test_reported_duration_must_fit_the_observation_interval(self):
+        run = fake_run(101, self.tick)
+        end = run["start_time"] + 1000
+        for invalid in (dict(run, end_time=end, run_duration=3600000),
+                        dict(run, run_duration=86400000)):
+            with self.subTest(run=invalid):
+                self.assertEqual(summarize(self.schedule, [invalid], self.now)["status"], "HISTORY_NOT_EVALUATED")
+        valid = dict(run, end_time=end, run_duration=1000)
+        self.assertEqual(summarize(self.schedule, [valid], self.now)["status"], "SUCCEEDED")
+
     def test_invalid_termination_chronology_and_duration_cannot_certify_success(self):
         record = fake_run(101, self.tick)
         stamp = record["start_time"]

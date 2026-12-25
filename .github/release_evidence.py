@@ -54,6 +54,10 @@ def _check_stage(operation, stage, status):
         raise ValueError("Unknown evidence stage or status")
     if stage in {"workload_execution", "model_acceptance"} and status == "passed":
         raise ValueError("Runtime acceptance requires its separate run-specific evidence validator")
+    if status == "passed" and (
+            (operation == "local_validation" and stage == "workspace_authentication")
+            or (operation in {"status", "local_validation"} and stage == "plan")):
+        raise ValueError("Requested operation does not perform this workspace stage")
     if operation in {"status", "plan", "local_validation"} and stage in {
         "core_deployment", "core_readback", "optional_app"
     } and status == "passed":
@@ -72,6 +76,12 @@ def _check_predecessor(record, stage, observed_at):
         raise ValueError("Required release stage prerequisite has not succeeded")
     if _utc_timestamp(earlier["observed_at"]) > _utc_timestamp(observed_at):
         raise ValueError("Invalid release stage prerequisite chronology")
+    required = {"plan": ("configuration", "plan"), "core_readback": ("summary",)}
+    for name in required.get(stage, ()):
+        digests = record.get("input_sha256")
+        if (type(digests) is not dict or type(digests.get(name)) is not str
+                or not re.fullmatch(r"[0-9a-f]{64}", digests[name])):
+            raise ValueError(f"Passing {stage} requires the {name} input digest")
 
 
 def load_record(path, fresh):
@@ -113,7 +123,8 @@ def load_record(path, fresh):
 
 
 def new_record(repository, commit_sha, target, operation, *, run_id=None, attempt=None):
-    if REPOSITORIES.get(repository) != target or type(commit_sha) is not str or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+    if (type(repository) is not str or repository not in REPOSITORIES or REPOSITORIES[repository] != target
+            or type(commit_sha) is not str or not re.fullmatch(r"[0-9a-f]{40}", commit_sha)):
         raise ValueError("Evidence requires a known repository/target and full commit SHA")
     if operation not in OPERATIONS:
         raise ValueError("Invalid evidence operation")
