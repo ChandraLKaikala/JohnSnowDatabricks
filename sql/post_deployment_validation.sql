@@ -41,7 +41,7 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --     SELECT log.poll_run_id, log.source_name, log.snapshot_id, log.source_rows, log.checked_at,
 --            TO_JSON(STRUCT(log.*)) AS receipt
 --     FROM workspace.drugsafety360_ops.ingestion_log AS log
---     WHERE LENGTH(TRIM(log.poll_run_id)) > 0
+--     WHERE log.poll_run_id RLIKE r'(?U)[^\s\x1c-\x1f]'
 -- ), poll_rows AS (
 --     SELECT *, GET_JSON_OBJECT(receipt, '$.poll_complete') AS flag,
 --            GET_JSON_OBJECT(receipt, '$.status') AS status,
@@ -60,9 +60,9 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --        AND EVERY(COALESCE(
 --            (flag = 'true' OR (flag IS NULL AND legacy))
 --            AND (status = 'succeeded' OR (status IS NULL AND legacy))
---            AND (owner IS NULL OR owner = '' OR owner RLIKE '^[1-9][0-9]{0,31}$')
+--            AND (owner IS NULL OR owner = '' OR owner RLIKE r'^[1-9][0-9]{0,31}\z')
 --            AND source_name IN ('adr_reference', 'chemical_annotations', 'narrative_labels')
---            AND LENGTH(TRIM(snapshot_id)) > 0
+--            AND snapshot_id RLIKE r'(?U)[^\s\x1c-\x1f]'
 --            AND source_rows > 0 AND checked_at IS NOT NULL, FALSE))
 -- ), committed AS (
 --     SELECT log.source_name, log.snapshot_id

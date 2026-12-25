@@ -39,14 +39,18 @@ def eligible_bronze_polls(log):
     # interactive writer uses an empty (non-NULL) job ID, which is modern too.
     owner = optional("job_run_id", "string")
     legacy = owner.isNull() & optional("source_schema_fingerprint", "string").isNull()
-    valid_owner = owner.isNull() | (owner == "") | owner.rlike(r"^[1-9][0-9]{0,31}$")
+    # Java regex $ also matches before a final line terminator. Require
+    # the exact end, as the writer does with Python fullmatch.
+    valid_owner = owner.isNull() | (owner == "") | owner.rlike(r"^[1-9][0-9]{0,31}\z")
+    # Python strip also treats the four information separators as whitespace.
+    nonblank = r"(?U)[^\s\x1c-\x1f]"
     complete = ((flag | (flag.isNull() & legacy))
                 & ((status == "succeeded") | (status.isNull() & legacy))
                 & valid_owner
                 & F.col("source_name").isin(*SILVER_MARTS)
-                & (F.length(F.trim("snapshot_id")) > 0)
+                & F.col("snapshot_id").rlike(nonblank)
                 & (F.col("source_rows") > 0) & F.col("checked_at").isNotNull())
-    return (log.where(F.length(F.trim("poll_run_id")) > 0).groupBy("poll_run_id")
+    return (log.where(F.col("poll_run_id").rlike(nonblank)).groupBy("poll_run_id")
             .agg(F.count("*").alias("entries"),
                  F.countDistinct("source_name").alias("unique_sources"),
                  F.max("checked_at").alias("at"),

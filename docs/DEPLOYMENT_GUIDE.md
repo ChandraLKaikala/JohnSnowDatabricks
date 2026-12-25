@@ -171,6 +171,13 @@ polls. The older three-source writer predates status and completion fields.
 A structurally valid poll with no flags can qualify only if all entries lack
 both Jobs identity and schema fingerprint. An empty interactive job ID is a
 modern identity. Mixed NULL and populated flags always disqualify the poll.
+
+A populated job ID must contain 1–32 ASCII digits with a nonzero first
+digit. A trailing line break invalidates the job ID. Poll and snapshot
+identifiers must contain at least one non-whitespace character, including
+on legacy receipts. A tab or a nonbreaking space alone fails this check.
+If a receipt fails, preserve the original history and investigate the
+writer before retrying. The policy does not rewrite identifiers.
 The same policy applies to snapshot reuse, Silver selection, quality and
 the disabled orphan diagnostic template.
 
