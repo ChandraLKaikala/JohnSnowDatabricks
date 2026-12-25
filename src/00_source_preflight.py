@@ -43,7 +43,7 @@ EXPECTED = {
 
 # COMMAND ----------
 # MAGIC %md
-# MAGIC **Cell 2:** Verify that every expected table can be read and the required field names have not changed. Check nonempty shares using a bounded existence query by default; exact counts are optional. This does **not** validate clinical meaning.
+# MAGIC **Cell 2:** Verify that every expected table can be read and the required field names have not changed. Check nonempty shares using a bounded existence query by default. Exact counts require the explicit true widget value. Success is reported after every source passes.
 
 # COMMAND ----------
 def verify_sources(spark, source_schema, expected, exact_counts=False):
@@ -60,29 +60,41 @@ def verify_sources(spark, source_schema, expected, exact_counts=False):
                 or any(not isinstance(name, str) or not re.fullmatch(identifier, name) for name in required)
                 or len({name.casefold() for name in required}) != len(required)):
             raise ValueError("Invalid source field contract")
+    if len({name.casefold() for name in expected}) != len(expected):
+        raise ValueError("Ambiguous source table contract")
     prepared = []
     for source_name, required in expected.items():
         table_name = f"{source_schema}.{source_name}"
         frame = spark.table(table_name)
-        if (any(not isinstance(name, str) or not name.strip() for name in frame.columns)
+        if (any(not isinstance(name, str) or not name or name != name.strip() for name in frame.columns)
                 or len({name.casefold() for name in frame.columns}) != len(frame.columns)):
             raise RuntimeError(f"{table_name}: ambiguous source columns")
         missing = sorted(set(required) - set(frame.columns))
         if missing:
             raise RuntimeError(f"{table_name}: missing required columns: {missing}")
         prepared.append((table_name, frame))
+    verified = []
     for table_name, frame in prepared:
         count = frame.count() if exact_counts else frame.limit(1).count()
-        if type(count) is not int or count < 0 or (not exact_counts and count > 1):
+        if type(count) is not int or not 0 <= count <= 2**63 - 1 or (not exact_counts and count > 1):
             raise RuntimeError(f"{table_name}: invalid source count evidence")
         if count == 0:
             raise RuntimeError(f"{table_name}: empty source; stop before writing downstream")
         rows = f"{count:,}" if exact_counts else "nonempty (exact count not requested)"
-        print(f"OK: {table_name}, rows={rows}, columns={len(frame.columns)}")
+        verified.append((table_name, rows, len(frame.columns)))
+    for table_name, rows, column_count in verified:
+        print(f"OK: {table_name}, rows={rows}, columns={column_count}")
+
+
+def exact_count_requested(widgets):
+    value = widgets.get("report_exact_source_counts")
+    if type(value) is not str or value not in ("false", "true"):
+        raise ValueError("Invalid exact source count flag")
+    return value == "true"
 
 
 dbutils.widgets.dropdown("report_exact_source_counts", "false", ["false", "true"])
-verify_sources(spark, SOURCE_SCHEMA, EXPECTED, dbutils.widgets.get("report_exact_source_counts") == "true")
+verify_sources(spark, SOURCE_SCHEMA, EXPECTED, exact_count_requested(dbutils.widgets))
 
 # COMMAND ----------
 # MAGIC %md

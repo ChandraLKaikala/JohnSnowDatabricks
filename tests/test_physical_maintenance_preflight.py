@@ -116,6 +116,35 @@ def test_preflight_rejects_ambiguous_columns_and_invalid_counts():
             verify(spark,"fixture",{"a":["x"]})
 
 
+def test_preflight_rejects_case_insensitive_duplicate_sources_before_lookup():
+    verify = functions("00_source_preflight.py", {"verify_sources"}, {})["verify_sources"]
+    spark = Mock()
+    with pytest.raises(ValueError, match="Ambiguous source table"):
+        verify(spark, "fixture", {"Repeated": ["x"], "repeated": ["x"]})
+    spark.table.assert_not_called()
+
+
+def test_preflight_does_not_print_partial_success_or_impossible_counts(capsys):
+    verify = functions("00_source_preflight.py", {"verify_sources"}, {})["verify_sources"]
+    class Fixture:
+        columns = ["x"]
+        def __init__(self, rows):
+            self.rows = rows
+        def count(self):
+            return self.rows
+    frames = {"fixture.first": Fixture(1), "fixture.second": Fixture(2**63)}
+    with pytest.raises(RuntimeError, match="invalid source count"):
+        verify(NS(table=frames.__getitem__), "fixture", {"first": ["x"], "second": ["x"]}, True)
+    assert "OK:" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mistyped", ["TRUE", " true ", "", None, True])
+def test_source_count_widget_requires_explicit_mode(mistyped):
+    parse = functions("00_source_preflight.py", {"exact_count_requested"}, {})["exact_count_requested"]
+    with pytest.raises(ValueError, match="exact source count flag"):
+        parse(NS(get=lambda _: mistyped))
+
+
 def test_positive_file_count_requires_a_positive_physical_byte_count():
     spark = Mock()
     spark.catalog.tableExists.return_value = True

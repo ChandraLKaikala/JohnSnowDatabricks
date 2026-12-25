@@ -220,3 +220,6 @@ JSON before looking up or writing the state table. Existing Silver lineage
 can be reused only from structured prior snapshot and transformation metadata.
 Gold staging reserves its generation column for the publisher, and activation
 checks the exact affected-row result before confirming the new release.
+Source preflight validates the exact-count widget and reports successful checks
+after all expected tables pass. The read-only workspace inventory requires a
+canonical user home and skips malformed child paths.

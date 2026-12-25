@@ -23,7 +23,7 @@ MAX_OBJECTS = 5000
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC **Cell 2:** Walk the folders in your user home, bounded to 5,000 objects. Unreadable folders are reported, not modified. Folder location has NO connection to Unity Catalog table schemas.
+# MAGIC **Cell 2:** Walk the canonical user home, bounded to 5,000 objects. Malformed or unreadable paths are reported and skipped. Folder location has NO connection to Unity Catalog table schemas.
 
 # COMMAND ----------
 
@@ -31,9 +31,10 @@ def inventory(workspace, root, max_objects, unreadable_errors):
     """Bound API iterator consumption and never traverse outside the user's home."""
     if type(max_objects) is not int or not 1 <= max_objects <= 5000:
         raise ValueError("Inventory limit must be 1 through 5000")
+    home = root.rsplit("/", 1)[-1] if isinstance(root, str) else ""
     if (not isinstance(root, str) or not root.startswith("/Users/")
-            or root.count("/") != 2 or not root.split("/")[-1].strip()
-            or root.split("/")[-1] in (".", "..")
+            or root.count("/") != 2 or not home or home != home.strip()
+            or home in (".", "..") or "\\" in home
             or any(ord(c) < 32 or ord(c) == 127 for c in root)):
         raise ValueError("Inventory root must be a canonical user home")
     queue = deque([root])
@@ -58,7 +59,7 @@ def inventory(workspace, root, max_objects, unreadable_errors):
                     truncated = True
                     kind = "UNKNOWN"
                 child = path[len(folder)+1:] if isinstance(path, str) and path.startswith(folder + "/") else ""
-                if (child and child not in (".", "..") and "/" not in child
+                if (child and child not in (".", "..") and "/" not in child and "\\" not in child
                         and not any(ord(c) < 32 or ord(c) == 127 for c in child)):
                     if path in observed:
                         truncated = True
