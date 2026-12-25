@@ -109,7 +109,7 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 -- SELECT release_id AS publication_id, sequence, poll_id, published_at
 -- FROM matched
 -- WHERE length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
---       AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+--       AND sequence > 0 AND poll_id RLIKE r'(?U)[^\s\x1c-\x1f]' AND published_at IS NOT NULL
 --       AND array_sort(json_object_keys(generations)) = array(
 --         'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
 --         'narrative_label_summary', 'product_reaction_associations',
@@ -124,7 +124,7 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --     WHERE kind = 'release' AND (id = :publication_id OR release_id = :publication_id)
 --     HAVING COUNT(*) = 1 AND COUNT_IF(id = :publication_id AND release_id = :publication_id
 --         AND length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
---         AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+--         AND sequence > 0 AND poll_id RLIKE r'(?U)[^\s\x1c-\x1f]' AND published_at IS NOT NULL
 --         AND array_sort(json_object_keys(generations)) = array(
 --             'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
 --             'narrative_label_summary', 'product_reaction_associations',
@@ -132,17 +132,22 @@ SHOW TABLES IN workspace.drugsafety360_ops;
 --         )
 --         AND forall(map_values(from_json(generations, 'MAP<STRING,STRING>')),
 --                    id -> length(id) = 32 AND id RLIKE '^[0-9a-f]{32}$')) = 1
+-- ), checks AS (
+--     SELECT log.poll_id, log.check_name, log.observed, log.passed, log.run_at,
+--            get_json_object(to_json(struct(log.*)), '$.quality_rule_revision') AS revision,
+--            max(log.run_at) OVER () AS latest_validation_at
+--     FROM release JOIN workspace.drugsafety360_ops.quality_check_log AS log
+--       ON log.candidate_release_id = release.publication_id AND log.poll_id = release.poll_id
+--     WHERE log.run_at <= release.published_at
+-- ), batch AS (
+--     SELECT *, count(revision) OVER () AS tagged, count(*) OVER () AS total,
+--            min(revision) OVER () AS first_revision, max(revision) OVER () AS last_revision
+--     FROM checks WHERE run_at = latest_validation_at
 -- ), latest_checks AS (
---     SELECT log.check_name, log.observed, log.passed
---     FROM workspace.drugsafety360_ops.quality_check_log AS log
---     JOIN release ON log.candidate_release_id = release.publication_id AND log.poll_id = release.poll_id
---     WHERE log.run_at = (
---         SELECT MAX(candidate.run_at)
---         FROM workspace.drugsafety360_ops.quality_check_log AS candidate
---         JOIN release AS pinned ON candidate.candidate_release_id = pinned.publication_id
---                               AND candidate.poll_id = pinned.poll_id
---         WHERE candidate.run_at <= pinned.published_at
---     )
+--     -- Historical batches may have no revision. Never mix policies or fall back to an older batch.
+--     SELECT poll_id, check_name, observed, passed, run_at FROM batch
+--     WHERE tagged = 0 OR (tagged = total AND first_revision = last_revision
+--         AND length(first_revision) = 64 AND first_revision RLIKE '^[0-9a-f]{64}$')
 -- ), expected_checks(mart, check_name) AS (
 --     VALUES
 --         ('executive_metrics', 'single_executive_metrics_row'),
