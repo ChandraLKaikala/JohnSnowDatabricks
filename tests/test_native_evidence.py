@@ -107,7 +107,7 @@ def complete_fixture(manifest):
          "result": "corrupt generation rejected; namespace retained for inspection"},
         {"manifest_id": rollback, "delta_versions": {f"{schemas[0]}.{suffix}": 5 for suffix in evidence.TABLE_NAMES}},
     ]
-    start, finish = "2026-12-24T00:00:00+00:00", "2026-12-24T00:01:00+00:00"
+    start, finish = "2020-01-01T00:00:00+00:00", "2020-01-01T00:01:00+00:00"
     for case, value in zip(cases, values):
         case.update(evidence=value, started_at_utc=start, finished_at_utc=start)
     imports = [{"module": name, "source_path": name.replace(".", "/") + ".py",
@@ -131,6 +131,10 @@ def complete_fixture(manifest):
                         "databricks": json.loads(runtime_row()),
                         "method": "Python runtime, SparkSession.version and current_version SQL"},
             "harness_report": {"status": "passed", "commit_sha": manifest["commit_sha"],
+                               "schema_version": 1, "repository": evidence.REPOSITORY,
+                               "suite": "drugsafety360-native-synthetic-publication-v1",
+                               "stage": "native-synthetic-publication",
+                               "commit_identity_method": "operator-selected checkout plus module source-file digests",
                                "runtime_reference": "generated-test-only", "provider_data_used": False,
                                "module_sha256": {Path(path).name: manifest["files"][path]["sha256"] for path in (
                                    "synthetic/delta_publication.py", "synthetic/publication.py")},
@@ -596,7 +600,7 @@ def test_recorded_evidence_requires_chronology_and_consistent_scope(checkout, pr
     if problem == "missing_finish":
         del report["finished_at_utc"]
     elif problem == "backwards":
-        report["finished_at_utc"] = "2026-12-23T23:59:59+00:00"
+        report["finished_at_utc"] = "2019-12-31T23:59:59+00:00"
     elif problem == "naive":
         report["started_at_utc"] = request["started_at_utc"] = "2026-12-24T00:00:00"
     elif problem == "different_request_start":
@@ -606,7 +610,7 @@ def test_recorded_evidence_requires_chronology_and_consistent_scope(checkout, pr
     elif problem == "failed_metadata":
         report["error_type"] = "PermissionError"
     elif problem == "backwards_case":
-        report["harness_report"]["cases"][2]["started_at_utc"] = "2026-12-23T23:59:59+00:00"
+        report["harness_report"]["cases"][2]["started_at_utc"] = "2019-12-31T23:59:59+00:00"
     with pytest.raises(ValueError):
         evidence.verify_recorded_pair(request, report, manifest, manifest["manifest_sha256"])
 
@@ -646,3 +650,49 @@ def test_delta_evidence_rejects_out_of_range_protocol_and_version(name, value):
     schema = "workspace.drugsafety360_synthetic_acceptance_" + "a" * 32
     retained = evidence._delta_evidence(sql, [schema])
     assert all(item["status"] == "unavailable" for item in retained.values())
+
+
+@pytest.mark.parametrize("field,bad", [
+    ("schema_version", True), ("repository", "unreviewed/example"),
+    ("suite", "another-suite"), ("stage", "other-stage"), ("commit_identity_method", "operator claim"),
+])
+def test_completed_report_rejects_a_different_harness_identity(checkout, field, bad):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    report["harness_report"][field] = bad
+    with pytest.raises(ValueError, match="incomplete"):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])
+
+
+@pytest.mark.parametrize("stamp", ["2999-12-24T00:00:00+00:00", "20300101T000000Z"])
+def test_completed_report_rejects_future_or_noncanonical_timestamps(checkout, stamp):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    report["finished_at_utc"] = stamp
+    with pytest.raises(ValueError, match="timestamps|timestamp"):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])
+
+
+@pytest.mark.parametrize("field,bad", [("provider_grant", "reviewed-elsewhere"), ("repository", "another/repository")])
+def test_report_completeness_requires_manifest_contract_even_when_digest_matches(checkout, field, bad):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    manifest[field] = bad
+    manifest["manifest_sha256"] = evidence._sha(evidence._canonical({
+        key: value for key, value in manifest.items() if key != "manifest_sha256"
+    }))
+    report["manifest_sha256"] = manifest["manifest_sha256"]
+    with pytest.raises(ValueError, match="reviewed source manifest"):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])
+
+
+def test_report_rejects_malformed_source_descriptors_even_when_digest_matches(checkout):
+    _, manifest = checkout
+    report = complete_fixture(manifest)
+    manifest["files"]["synthetic/native_evidence.py"]["bytes"] = True
+    manifest["manifest_sha256"] = evidence._sha(evidence._canonical({
+        key: value for key, value in manifest.items() if key != "manifest_sha256"
+    }))
+    report["manifest_sha256"], report["source_files"] = manifest["manifest_sha256"], manifest["files"]
+    with pytest.raises(ValueError, match="reviewed source identities"):
+        evidence.verify_completed_report(report, manifest, manifest["manifest_sha256"])

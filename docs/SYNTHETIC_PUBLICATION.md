@@ -216,6 +216,20 @@ use the checked-in synthetic definition, not provider data.
 Repinning also requires a reviewed scenario and equal, nonfuture commit timestamps
 on the manifest and its successful receipt. The warehouse response stays in a
 single, bounded JSON array row.
+
+Rollback applies the same paired commit-clock check and validates both the
+target generations and the current baseline before calculating reverse changes.
+Repeating a rollback to the current release also verifies that the baseline
+manifest stayed unchanged. A lost-acknowledgement recovery accepts only a
+historical receipt committed at the same instant as its manifest.
+
+Typed readback checks paired commit time and a reviewed scenario before decoding
+Gold output. The executive metrics mart requires exactly one row. Other marts
+may return a valid empty array where their contract allows it.
+
+The offline native report verifier checks the reviewed source-manifest fields,
+all file descriptors, and the named harness and stage before recognizing
+evidence. It rejects future or noncanonical UTC acceptance timestamps.
 The local synthetic publisher now validates the previous published Gold and generation references before staging either changed or unchanged data. If the prior publication is inconsistent, it records a failed observation and leaves the existing pointer and generations untouched rather than generating potentially misleading change evidence. This is generated-data recovery behavior, not provider-data authorization.
 The synthetic dashboard repin tool checks the local definition and existing release predicates before submitting SQL. Malformed, oversized or nonfinite JSON stops locally. Verification requires a canonical statement ID, the same ID after polling, and a complete inline result: one row in the first chunk, with no truncation, external links or next-chunk pointer. Where chunk index, row offset and row count are present they must agree with the manifest. A syntactically valid count row without complete evidence cannot change the dashboard draft. See the [Databricks SQL statement execution contract](https://docs.databricks.com/api/statement-execution/v1/execute-statement).
 The local synthetic benchmark now verifies the expected publication transitions: initial all-source build, unchanged reuse, ADR-only rebuild, then unchanged reuse again. A phase with the wrong generation set, publication status or manifest transition fails rather than recording misleading performance samples. Repeated measurements must also use identical input counts and scenario labels. No Marketplace data or Databricks compute is used by these tests.
