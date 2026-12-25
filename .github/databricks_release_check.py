@@ -18,6 +18,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 PROTECTED_RESOURCES = {
     "jobs.drugsafety360_refresh": ("job_id", "1006176148395277"),
 }
+CLASSIC_COMPUTE_KEYS = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -70,7 +71,6 @@ def check_compatibility(config):
     if resources.get("clusters"):
         sys.exit("This Free Edition bundle cannot provision classic clusters.")
 
-    compute_keys = {"existing_cluster_id", "new_cluster", "job_cluster_key", "cluster_id"}
     for key, job in resources["jobs"].items():
         if f"jobs.{key}" in PROTECTED_RESOURCES:
             check_single_writer(job, f"jobs.{key}")
@@ -92,7 +92,7 @@ def check_compatibility(config):
                 sys.exit(f"Unsupported nested for_each serverless task declaration: {key}")
             loop_tasks.append(child)
         if job.get("job_clusters") or any(
-            compute_keys.intersection(task) for task in (*tasks, *loop_tasks)
+            CLASSIC_COMPUTE_KEYS.intersection(task) for task in (*tasks, *loop_tasks)
         ):
             sys.exit(f"Free Edition job must use serverless compute: {key}")
         environments = {}
@@ -281,7 +281,8 @@ def check_job_timeouts(live, expected, resource):
         rows = settings.get("parameters", [])
         if (not isinstance(rows, list)
                 or any(not isinstance(row, dict) or type(row.get("name")) is not str
-                       or not row["name"].strip() for row in rows)
+                       or not row["name"] or row["name"] != row["name"].strip()
+                       or type(row.get("default")) is not str for row in rows)
                 or len({row["name"] for row in rows}) != len(rows)):
             sys.exit(f"Invalid job parameter evidence: {resource}")
         return {row["name"]: row.get("default") for row in rows}
@@ -290,6 +291,8 @@ def check_job_timeouts(live, expected, resource):
     flag = "marketplace_use_authorized"
     if flag in target_parameters and (target_parameters[flag] != "false" or live_parameters.get(flag) != "false"):
         sys.exit(f"Provider authorization must default to false: {resource}")
+    if live_parameters != target_parameters:
+        sys.exit(f"Live job parameter defaults differ from the deployment target: {resource}")
 
 
 def check_job_environments(observed, expected, resource, *, saved_plan=False):
@@ -375,9 +378,13 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
     target_tasks, actual_tasks = index_tasks(expected), index_tasks(observed)
     if target_tasks.keys() != actual_tasks.keys():
         mismatch()
+    if any(job.get("job_clusters") or job.get("git_source") for job in (expected, observed)):
+        mismatch()
     check_job_environments(observed, expected, resource, saved_plan=saved_plan)
     for key, target in target_tasks.items():
         actual = actual_tasks[key]
+        if any(CLASSIC_COMPUTE_KEYS.intersection(task) or task.get("libraries") for task in (target, actual)):
+            mismatch(key)
         kinds = {name for name in target if name.endswith("_task") and target[name] is not None}
         actual_kinds = {name for name in actual if name.endswith("_task") and actual[name] is not None}
         if kinds != actual_kinds or len(kinds) != 1 or target.get("environment_key") != actual.get("environment_key"):
@@ -403,7 +410,12 @@ def check_job_entrypoints(observed, expected, resource, *, saved_plan=False):
             actual_id = actual_entry.get("pipeline_id")
             if saved_plan:
                 actual_id = resolve_pipeline(actual_id, key)
-            if actual_id != target_id or actual_entry.get("full_refresh", False) is not target_entry.get("full_refresh", False):
+            target_options = {**target_entry, "pipeline_id": target_id,
+                              "full_refresh": target_entry.get("full_refresh", False)}
+            actual_options = {**actual_entry, "pipeline_id": actual_id,
+                              "full_refresh": actual_entry.get("full_refresh", False)}
+            if (type(target_options["full_refresh"]) is not bool or type(actual_options["full_refresh"]) is not bool
+                    or actual_options != target_options):
                 mismatch(key)
         else:
             mismatch(key)

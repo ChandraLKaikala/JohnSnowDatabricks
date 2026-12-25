@@ -261,6 +261,10 @@ checks their recorded order when resuming. A status-only check may record source
 validation as skipped before its read-only authentication. The summary command
 accepts an existing evidence file and no mutation arguments.
 
+Saved plans and live job readback compare all inherited job parameter defaults
+and full pipeline task options. Protected jobs reject classic compute overrides,
+task libraries outside the reviewed serverless environment and Git source routing.
+
 The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
 
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.

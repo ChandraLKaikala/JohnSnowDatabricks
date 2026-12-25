@@ -352,6 +352,22 @@ class ProtectedTaskEntryPointTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Live job task entry point"):
                 check_job_entrypoints(observed, self.target, "jobs.example")
 
+    def test_protected_job_refuses_unreviewed_runtime_overrides(self):
+        for mutation in (
+                lambda job: job.update(job_clusters=[{"job_cluster_key": "review-needed"}]),
+                lambda job: job["tasks"][0].update(existing_cluster_id="test-other"),
+                lambda job: job["tasks"][0].update(libraries=[{"pypi": {"package": "example==1"}}]),
+                lambda job: job.update(git_source={"git_url": "https://example.invalid/repo"}),
+                lambda job: job["tasks"][1]["pipeline_task"].update(full_refresh_selection=["other"]),
+        ):
+            for plan_path in (True, False):
+                observed = copy.deepcopy(self.target if plan_path else self.live)
+                mutation(observed)
+                with self.subTest(plan_path=plan_path, observed=observed), self.assertRaisesRegex(
+                    SystemExit, "task entry point",
+                ):
+                    check_job_entrypoints(observed, self.target, "jobs.example", saved_plan=plan_path)
+
     def test_saved_job_dependencies_retries_and_timeouts_are_checked_before_apply(self):
         config = {"resources": {"jobs": {"example": self.target}}}
         for action in ("update", "skip"):
@@ -560,6 +576,19 @@ class LiveJobExecutionContractTests(unittest.TestCase):
         live["parameters"] = [{"name": "marketplace_use_authorized", "default": "false"}, None]
         with self.assertRaisesRegex(SystemExit, "parameter"):
             check_job_timeouts(live, self.settings, "jobs.example")
+
+    def test_job_readback_compares_all_inherited_parameter_defaults(self):
+        self.settings["parameters"].append({"name": "target_catalog", "default": "workspace"})
+        for drift in ({"name": "target_catalog", "default": "other"},
+                      {"name": "target_catalog ", "default": "workspace"},
+                      {"name": "target_catalog", "default": 42}):
+            observed = copy.deepcopy(self.settings)
+            observed["parameters"][-1] = drift
+            with self.subTest(drift=drift), self.assertRaisesRegex(SystemExit, "parameter"):
+                check_job_timeouts(observed, self.settings, "jobs.example")
+        observed = copy.deepcopy(self.settings)
+        observed["parameters"].reverse()
+        check_job_timeouts(observed, self.settings, "jobs.example")
 
 
 class AuthenticationTests(unittest.TestCase):
