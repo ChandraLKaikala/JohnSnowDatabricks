@@ -33,6 +33,14 @@ filter.
 
 A source fingerprint preserves row multiplicity. Each source has a transformation version. A change to either rebuilds that source's output only. Every candidate is reconciled against its Silver rows and the grouped Gold outputs before activation. Readers pin one publication manifest and ignore staged artifacts. The tests inject a partial-write failure and then rerun the same input. They also verify that a second reader continues to see the last successful publication until validation completes.
 
+## Local publication and report integrity
+
+Local SQLite publications record a digest for each generation, including its source, fingerprint, transform version, Silver partitions and Gold output. Readers also reconcile routing, typed source fields, quality counts and transform versions. Older manifests without digests remain readable with those consistency checks. A digest stored in the same database helps detect accidental changes and cannot authenticate the database.
+
+The CLI checks the staged observation against the proposed schemas and drift details. It verifies newly inserted generations immediately and compares all generations used for the calculation again under the SQLite write lock. If a generation or observation changes during validation, inspect the retained records before retrying. An empty source gaining its first observed fields now appears in the drift report. A fresh database has no comparison baseline.
+
+Choose an existing parent directory and a regular file path for the optional HTML report. The CLI rejects symbolic links, database files and the selected database’s journal, shared-memory and write-ahead log paths. The report uses the same Unicode case folding for initial and interactive filters. Case-equivalent labels share one menu entry while the detail rows retain their original spelling.
+
 ## Run the isolated Databricks Delta version
 
 Open a Python notebook from the root of the repository’s Databricks Git folder

@@ -26,3 +26,5 @@ The history publisher accepts only a managed Delta observations table. It valida
 GitHub Actions carries a separate SHA-256 digest of the receipt from the history fetch step. Publication verifies this digest before parsing the receipt. Replacing both the scratch receipt and the Parquet file cannot pass this check with the original step output. These checks assume a trusted Actions runner and workflow.
 
 The uploader rechecks the batch digest through the same open file handle it uploads. The staging path uses a canonical positive GitHub run ID and attempt.
+
+The fetch step rejects occupied staging paths, including dangling symbolic links. The publisher reads regular receipt and Parquet files only. During the final digest check it copies the bounded Parquet bytes into a private temporary file and streams that file to the upload request. A concurrent change to shared runner scratch can no longer alter the request body after verification. Allow temporary disk space for a second copy of the batch, up to 200 MiB.

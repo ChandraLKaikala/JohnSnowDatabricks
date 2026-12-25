@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
@@ -41,7 +42,7 @@ def sql_contract():
     return columns, primary_key
 
 
-def parquet_digest(data):
+def parquet_digest(data, *, snapshot=None):
     before = os.fstat(data.fileno())
     if not stat.S_ISREG(before.st_mode) or not 12 <= before.st_size <= MAX_BYTES:
         raise ValueError("Public Parquet batch is missing or oversized")
@@ -58,6 +59,8 @@ def parquet_digest(data):
         if not chunk:
             raise ValueError("Public Parquet batch changed before hashing")
         digest.update(chunk)
+        if snapshot is not None:
+            snapshot.write(chunk)
         remaining -= len(chunk)
     after = os.fstat(data.fileno())
     if (data.read(1)
@@ -69,7 +72,7 @@ def parquet_digest(data):
 
 
 def file_digest(path):
-    with path.open("rb") as data:
+    with refresh.open_staged(path) as data:
         return parquet_digest(data)[0]
 
 
@@ -84,8 +87,11 @@ def files_request(method, remote, local=None, *, expected_digest=None):
     if local is None:
         with opener.open(Request(target, method=method, headers=headers), timeout=45):
             return
-    with local.open("rb") as payload:
-        actual_digest, size = parquet_digest(payload)
+    # Stream only the bytes actually hashed. The shared scratch path can
+    # change after verification while the HTTP transport reads the body.
+    with refresh.open_staged(local) as data, tempfile.TemporaryFile() as payload:
+        actual_digest, size = parquet_digest(data, snapshot=payload)
+        payload.seek(0)
         if actual_digest != expected_digest:
             raise ValueError("Public Parquet digest changed before upload")
         headers.update({"Content-Type": "application/octet-stream", "Content-Length": str(size)})
@@ -263,7 +269,7 @@ def main(command):
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("Unexpected public history revision or branch")
     if command == "fetch":
-        if path.exists() or receipt.exists():
+        if any(item.exists() or item.is_symlink() for item in (path, receipt)):
             raise ValueError("Public history scratch file already exists")
         observed = datetime.now(timezone.utc)
         history.build(path, observed.date())
@@ -273,7 +279,7 @@ def main(command):
             stream.write(data)
         refresh.record_fetch(data)
     elif command == "publish":
-        with receipt.open("rb") as stream:
+        with refresh.open_staged(receipt) as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")

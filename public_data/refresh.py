@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -72,6 +73,21 @@ def verify_fetch(data, variable):
         raise ValueError("Missing or mismatched protected fetch digest")
 
 
+def open_staged(path):
+    """Only consume ordinary runner files. Avoid following links or waiting on pipes."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular public staging file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    handle = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise ValueError("Expected a regular public staging file")
+        return os.fdopen(handle, "rb")
+    except BaseException:
+        os.close(handle)
+        raise
+
+
 def parse_json(data):
     def unique_object(pairs):
         result = {}
@@ -97,7 +113,10 @@ def parse_json(data):
 def request_json(request, limit, *, timeout=SQL_REQUEST_TIMEOUT_SECONDS):
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
         data = response.read(limit + 1)
-        if response.status != 200 or len(data) > limit:
+        lengths = response.headers.get_all("Content-Length", [])
+        if (response.status != 200 or len(data) > limit
+                or lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])
+                                or int(lengths[0]) != len(data))):
             raise ValueError("Unexpected response status or size")
         return parse_json(data)
 
@@ -167,6 +186,10 @@ def statement(sql, params=None, *, require_rows=True):
                 raise RuntimeError("Warehouse verification statement identity changed.")
             state = statement_state(result)
         terminal = state in TERMINAL_STATES
+        if terminal and time.monotonic() >= deadline:
+            raise RuntimeError("Warehouse statement returned after the polling deadline.")
+        if state == "SUCCEEDED" and result["status"].get("error") is not None:
+            raise RuntimeError("Warehouse statement returned contradictory terminal evidence.")
         if not terminal:
             raise RuntimeError(
                 f"Warehouse statement {sid} did not finish. Verify its final state before retrying."
@@ -253,7 +276,7 @@ def preflight(params):
 def verify(result, count):
     if (len(result) != 1 or len(result[0]) != 4 or result[0][0:2] != [str(count)] * 2
             or type(result[0][2]) is not str or not re.fullmatch(r"[1-9][0-9]?", result[0][2])
-            or int(result[0][2]) > count or result[0][3] != "true"):
+            or int(result[0][2]) > min(count, source.WEEKS) or result[0][3] != "true"):
         raise ValueError("Bronze, Silver and Gold projection checks failed")
 
 
@@ -368,6 +391,7 @@ def publish(rows, observed, revision):
     if (type(origin) is not str or not re.fullmatch(r"[a-f0-9]{40}", origin)
             or receipt_time is None or not datetime(1970, 1, 1, tzinfo=timezone.utc) <= receipt_time <= instant
             or receipt_time.date() < source._date(index_date)
+            or ("coverage_end" in rows[0] and receipt_time.date() <= source._date(rows[0]["coverage_end"]))
             or (receipt_time == instant and origin != revision)):
         raise ValueError("Current snapshot readback has invalid originating metadata")
     print(SCHEMA, "snapshot", params["id"], "origin", origin, origin_time,
@@ -392,7 +416,7 @@ def main(command):
             record_fetch(data)
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-        with path.open("rb") as staged:
+        with open_staged(path) as staged:
             data = staged.read(MAX_STAGING_BYTES + 1)
         if len(data) > MAX_STAGING_BYTES:
             raise ValueError("Public staged window is oversized")

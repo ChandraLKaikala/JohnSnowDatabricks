@@ -36,3 +36,7 @@ ORDER BY observed_at DESC LIMIT 5
 ### SQL result integrity
 
 The refresh reads at most 20 inline JSON rows per verification query. It rejects inconsistent column positions, row widths and chunk metadata before using results as publication evidence. A successful empty query can return zero chunks.
+
+The HTTP reader checks any supplied content length against the actual response bytes. An openFDA error invalidates the response even if results are also present. The SQL publisher rejects a successful status accompanied by an error or received after the polling deadline. A late acknowledgement may still correspond to a committed write. Inspect the statement before retrying.
+
+Snapshot readback limits Gold to the twelve requested weeks and requires the originating observation to fall after the final covered Sunday in UTC. The staging reader accepts regular files and rejects symbolic links. See [public history](HISTORY.md) for the Parquet upload checks.
