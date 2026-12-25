@@ -8,6 +8,8 @@ The John Snow Labs Marketplace reference pipeline remains separately authorizati
 
 The [generated-data checks](docs/SYNTHETIC_PUBLICATION.md#release-consistency-checks) verify release timestamps, recorded changes and grouped Gold metrics. [Schedule diagnostics](docs/DATABRICKS_CI_CD.md#schedule-evidence-and-task-budgets) use bounded UTC history and leave ambiguous daily slots unresolved.
 
+The [offline SQLite CLI](docs/SYNTHETIC_PUBLICATION.md#local-publication-and-report-integrity) checks retained generation digests on new publications and protects database files when writing reports. The public history uploader streams a private copy of the verified Parquet bytes.
+
 ## Verified deployment
 
 The records below are dated historical evidence. The [December 14 repository audit](FULL_REPOSITORY_AUDIT.md) records the exact source revision and fresh local checks; current workspace state remains unverified because authorized workspace access was unavailable.

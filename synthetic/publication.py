@@ -116,6 +116,8 @@ def encode(value):
         if isinstance(item, (date, datetime)):
             return {"python_date_type": type(item).__name__, "value": item.isoformat()}
         if isinstance(item, Decimal):
+            if not item.is_finite():
+                raise ValueError("Nonfinite synthetic decimal")
             return {"python_decimal": str(item)}
         raise TypeError(f"Unsupported synthetic value type: {type(item).__name__}")
 
@@ -393,7 +395,20 @@ def published_gold(db, manifest=None):
     manifest = active_manifest(db) if manifest is None else manifest
     if manifest is None:
         return {}
+    return _read_gold(db, manifest, {})
+
+
+def _read_gold(db, manifest, snapshots):
     mart_versions = generation_map(manifest)
+    checks = _retained_json(manifest["checks"])
+    changes = _retained_json(manifest["changes"])
+    versions = changes.get("transform_versions") if isinstance(changes, dict) else None
+    if (type(checks) is not dict or set(checks) != set(MARTS)
+            or type(versions) is not dict or set(versions) != set(MARTS)):
+        raise RuntimeError("Incomplete synthetic publication evidence")
+    digests = changes.get("generation_digests")
+    if "generation_digests" in changes and (type(digests) is not dict or set(digests) != set(MARTS)):
+        raise RuntimeError("Incomplete synthetic generation digests")
     published = {}
     for source, version in mart_versions.items():
         candidate = generation(db, version)
@@ -401,9 +416,30 @@ def published_gold(db, manifest=None):
             raise RuntimeError("Missing or mismatched synthetic generation")
         gold = _retained_json(candidate["gold_rows"])
         silver = _retained_json(candidate["silver_rows"])
+        if (type(versions[source]) is not str or not versions[source].strip()
+                or candidate["transform_version"] != versions[source]
+                or type(candidate["fingerprint"]) is not str
+                or not re.fullmatch("[0-9a-f]{64}", candidate["fingerprint"])):
+            raise RuntimeError("Invalid synthetic generation metadata")
+        expected_fields = {"current", "quarantine"} if source == "adr" else {"current"}
+        if (type(silver) is not dict or set(silver) != expected_fields
+                or any(type(rows) is not list for rows in silver.values())):
+            raise RuntimeError("Invalid synthetic Silver partitions")
+        retained = silver["current"] + silver.get("quarantine", [])
+        try:
+            _validate_rows(source, retained)
+            if encode(silver) != encode(normalize(source, retained)):
+                raise RuntimeError("Invalid synthetic Silver routing")
+            if encode(checks[source]) != encode(_quality_counts(source, silver)):
+                raise RuntimeError("Inconsistent synthetic publication checks")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError("Invalid synthetic Silver evidence") from exc
         if (type(gold) is not dict or set(gold) != set(MARTS[source])
                 or encode(gold) != encode(build_marts(source, silver))):
             raise RuntimeError("Synthetic published Gold content is inconsistent")
+        if digests is not None and fingerprint([dict(candidate)]) != digests[source]:
+            raise RuntimeError("Synthetic generation digest differs from the recorded publication")
+        snapshots[version] = candidate
         published.update(gold)
     return published
 
@@ -421,8 +457,13 @@ def validate(source, expected_input, candidate):
     for mart, rows in gold.items():
         if sum(row[count_column] for row in rows) != len(current):
             raise ValueError(f"Gold row conservation failed for {mart}")
-    counts = {"source_rows": len(expected_input), "current_rows": len(current),
-              "quarantined_rows": len(quarantine), "gold_marts_validated": len(gold)}
+    return _quality_counts(source, silver)
+
+
+def _quality_counts(source, silver):
+    current, quarantine = silver["current"], silver.get("quarantine", [])
+    counts = {"source_rows": len(current) + len(quarantine), "current_rows": len(current),
+              "quarantined_rows": len(quarantine), "gold_marts_validated": len(MARTS[source])}
     if source == "adr":
         counts["missing_terminology_rows"] = sum(not (row["pt"] and row["soc"]) for row in current)
         counts["quarantine_reasons"] = {
@@ -458,15 +499,19 @@ def validate_source_inputs(sources, versions):
         # Materialized sequences can be traversed repeatedly without losing rows.
         if not isinstance(rows, (list, tuple)):
             raise ValueError(f"Expected materialized synthetic rows for {source}.")
-        for row in rows:
-            if not isinstance(row, dict):
-                raise ValueError(f"Expected synthetic row objects for {source}.")
-            if any(type(key) is not str or not key.strip() for key in row):
-                raise ValueError(f"Invalid synthetic field name for {source}.")
-            invalid_fields = [field for field, expected in SOURCE_FIELD_TYPES[source].items()
-                              if row.get(field) is not None and type(row[field]) is not expected]
-            if invalid_fields:
-                raise ValueError(f"Invalid synthetic fields for {source}: {', '.join(invalid_fields)}")
+        _validate_rows(source, rows)
+
+
+def _validate_rows(source, rows):
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError(f"Expected synthetic row objects for {source}.")
+        if any(type(key) is not str or not key.strip() for key in row):
+            raise ValueError(f"Invalid synthetic field name for {source}.")
+        invalid_fields = [field for field, expected in SOURCE_FIELD_TYPES[source].items()
+                          if row.get(field) is not None and type(row[field]) is not expected]
+        if invalid_fields:
+            raise ValueError(f"Invalid synthetic fields for {source}: {', '.join(invalid_fields)}")
 
 
 def publish(db, sources, versions=VERSIONS):
@@ -480,12 +525,16 @@ def publish(db, sources, versions=VERSIONS):
     except (ValueError, TypeError, KeyError) as error:
         raise RuntimeError("Invalid synthetic schema lineage") from error
     if previous and (type(previous_schemas) is not dict or set(previous_schemas) != set(MARTS)
-                     or any(type(schema) is not dict for schema in previous_schemas.values())):
+                     or any(type(schema) is not dict for schema in previous_schemas.values())
+                     or any(not name.strip() or type(types) is not list or not types
+                            or any(type(t) is not str or not t.strip() for t in types)
+                            or types != sorted(set(types))
+                            for schema in previous_schemas.values() for name, types in schema.items())):
         raise RuntimeError("Invalid synthetic schema lineage")
     drift = {}
     for source, schema in schemas.items():
         old = previous_schemas.get(source, {})
-        if old and old != schema:
+        if previous and old != schema:
             drift[source] = {
                 "added": sorted(schema.keys() - old.keys()),
                 "removed": sorted(old.keys() - schema.keys()),
@@ -504,22 +553,32 @@ def publish(db, sources, versions=VERSIONS):
         raise
 
 
-def _finish_observation(db, poll_id, status):
-    updated = db.execute("UPDATE observations SET status=? WHERE id=? AND status='staged'", (status, poll_id))
+def _finish_observation(db, poll_id, status, evidence, snapshots):
+    # The writer lock is already held. Recheck both inherited and staged rows
+    # against the exact bytes used to calculate the proposed change history.
+    for key, snapshot in snapshots.items():
+        if generation(db, key) != snapshot:
+            raise RuntimeError("Synthetic generation changed during validation")
+    updated = db.execute("""UPDATE observations SET status=? WHERE id=? AND status='staged'
+                            AND schemas=? AND detail=?""", (status, poll_id, *evidence))
     if updated.rowcount != 1:
         raise RuntimeError("Synthetic publication observation is no longer open")
 
 
 def publish_staged(db, sources, versions, poll_id, drift):
     validate_source_inputs(sources, versions)
-    if db.execute("SELECT 1 FROM observations WHERE id=? AND status='staged'", (poll_id,)).fetchone() is None:
+    evidence = (encode({source: source_schema(rows) for source, rows in sources.items()}),
+                encode({"schema_drift": drift}))
+    if db.execute("""SELECT 1 FROM observations WHERE id=? AND status='staged'
+                     AND schemas=? AND detail=?""", (poll_id, *evidence)).fetchone() is None:
         raise RuntimeError("Synthetic publication requires an open observation")
     baseline = active_manifest(db)
+    snapshots = {}
     if baseline is not None:
         # Changed-source publication must not silently supersede corrupt Gold
         # or calculate change evidence from a damaged prior generation.
         try:
-            published_gold(db, baseline)
+            _read_gold(db, baseline, snapshots)
         except (RuntimeError, ValueError, KeyError, TypeError) as exc:
             raise ValueError("Previous synthetic publication is inconsistent; review before refresh") from exc
     active_ids = generation_map(baseline) if baseline else {}
@@ -528,7 +587,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
     # previous manifest even if this run stops after any staged write.
     for source, rows in sources.items():
         signature = fingerprint(rows)
-        previous = generation(db, active_ids[source]) if source in active_ids else None
+        previous = snapshots[active_ids[source]] if source in active_ids else None
         if source in active_ids and (previous is None or previous["source"] != source):
             raise RuntimeError("Missing or mismatched synthetic generation")
         if (previous and previous["fingerprint"] == signature
@@ -538,22 +597,26 @@ def publish_staged(db, sources, versions, poll_id, drift):
         silver = normalize(source, rows)
         gold = build_marts(source, silver)
         next_ids[source] = uuid.uuid4().hex
+        expected = (next_ids[source], source, signature, versions[source], encode(silver), encode(gold))
         with db:
-            db.execute("INSERT INTO generations VALUES(?,?,?,?,?,?)",
-                       (next_ids[source], source, signature, versions[source], encode(silver), encode(gold)))
+            db.execute("INSERT INTO generations VALUES(?,?,?,?,?,?)", expected)
+            staged = generation(db, next_ids[source])
+            if staged is None or tuple(staged) != expected:
+                raise RuntimeError("Synthetic staged generation differs from its source")
+            snapshots[next_ids[source]] = staged
 
-    checks = {source: validate(source, rows, generation(db, next_ids[source]))
+    checks = {source: validate(source, rows, snapshots[next_ids[source]])
               for source, rows in sources.items()}
     if next_ids == active_ids:
         with db:
             db.execute("BEGIN IMMEDIATE")
             if active_manifest(db) != baseline:
                 raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
-            _finish_observation(db, poll_id, "unchanged")
+            _finish_observation(db, poll_id, "unchanged", evidence, snapshots)
         return {"manifest": baseline["id"], "recomputed": [], "published": False}
-    before = {source: json.loads(generation(db, version)["silver_rows"])["current"]
+    before = {source: _retained_json(snapshots[version]["silver_rows"])["current"]
               for source, version in active_ids.items()}
-    after = {source: json.loads(generation(db, version)["silver_rows"])["current"]
+    after = {source: _retained_json(snapshots[version]["silver_rows"])["current"]
              for source, version in next_ids.items()}
     changes = change_summary(before.get("adr", []), after["adr"])
     changes["source_changes"] = {source: record_changes(source, before.get(source, []), rows)
@@ -562,6 +625,8 @@ def publish_staged(db, sources, versions, poll_id, drift):
         source: record_change_details(source, before.get(source, []), rows)
         for source, rows in after.items()
     }
+    changes["generation_digests"] = {source: fingerprint([dict(snapshots[key])])
+                                     for source, key in next_ids.items()}
     changes["transform_versions"] = versions
     changes["schema_drift"] = drift
     new_manifest = uuid.uuid4().hex
@@ -576,7 +641,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
                    (new_manifest, encode(next_ids), encode(checks), encode(changes)))
         db.execute("INSERT INTO active VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET manifest_id=excluded.manifest_id",
                    (new_manifest,))
-        _finish_observation(db, poll_id, "published")
+        _finish_observation(db, poll_id, "published", evidence, snapshots)
     return {"manifest": new_manifest, "recomputed": [s for s in next_ids if next_ids[s] != active_ids.get(s)],
             "published": True}
 
@@ -625,20 +690,28 @@ section{background:white;border:1px solid #c7d9df;border-radius:.5rem;padding:1r
 
 
 def render_adr_filters(all_details, selected_details, filters):
+    # Python casefold and JavaScript lowercase disagree on some Unicode
+    # labels. Ship the same comparison keys to the interactive controls.
+    labels = {value for row in all_details for value in (row["product"], row["substance"])
+              if isinstance(value, str) and value}
+    labels.update(value for value in filters.values() if value)
+    folded = {value: value.casefold() for value in sorted(labels)}
+
     def options(field):
-        values = sorted({row[field] for row in all_details if isinstance(row[field], str) and row[field]}, key=str.casefold)
-        listed = [{"label": value, "value": value} for value in values]
+        values = sorted({row[field] for row in all_details if row[field]})
+        choices = {folded[value]: value for value in values}
         requested = filters[field]
-        if requested and not any(row["value"].casefold() == requested.casefold() for row in listed):
-            listed.append({"label": requested, "value": requested})
+        if requested:
+            choices.setdefault(folded[requested], requested)
         return "".join(
-            f'<option value="{escape(row["value"])}"'
-            + (" selected" if requested and row["value"].casefold() == requested.casefold() else "")
-            + f'>{escape(row["label"])}</option>'
-            for row in listed
+            f'<option value="{escape(value)}"'
+            + (" selected" if requested and key == folded[requested] else "")
+            + f'>{escape(value)}</option>'
+            for key, value in sorted(choices.items())
         )
 
-    payload = json.dumps(all_details).replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
+    payload = json.dumps({"details": all_details, "folded": folded})
+    payload = payload.replace("<", r"\u003c").replace(">", r"\u003e").replace("&", r"\u0026")
     selected = escape(json.dumps(selected_details, indent=2))
     return (
         '<section><h2>ADR association changes</h2><p>'
@@ -652,15 +725,15 @@ def render_adr_filters(all_details, selected_details, filters):
         f'<pre id="adr-details">{selected}</pre>'
         f'<script type="application/json" id="adr-data">{payload}</script>'
         """<script>
-        const details = JSON.parse(document.getElementById("adr-data").textContent);
+        const {details, folded} = JSON.parse(document.getElementById("adr-data").textContent);
         const product = document.getElementById("adr-product");
         const substance = document.getElementById("adr-substance");
         const output = document.getElementById("adr-details");
         const count = document.getElementById("adr-count");
         function filterDetails() {
             const selected = details.filter(row =>
-                (!product.value || typeof row.product === "string" && row.product.toLowerCase() === product.value.toLowerCase()) &&
-                (!substance.value || typeof row.substance === "string" && row.substance.toLowerCase() === substance.value.toLowerCase())
+                (!product.value || typeof row.product === "string" && folded[row.product] === folded[product.value]) &&
+                (!substance.value || typeof row.substance === "string" && folded[row.substance] === folded[substance.value])
             );
             output.textContent = JSON.stringify(selected, null, 2);
             count.textContent = `${selected.length} matching changes`;
@@ -673,12 +746,20 @@ def render_adr_filters(all_details, selected_details, filters):
 
 def _report_conflicts(database, dashboard):
     # Paths may spell one file differently or resolve through a symlink.
-    if database.resolve() == dashboard.resolve():
+    target = dashboard.resolve()
+    resolved = database.resolve()
+    if not dashboard.parent.is_dir() or dashboard.is_symlink():
         return True
-    try:
-        return database.samefile(dashboard)
-    except FileNotFoundError:
+    for suffix in ("", "-journal", "-shm", "-wal"):
+        reserved = Path(str(resolved) + suffix)
+        if target == reserved or (target.exists() and reserved.exists() and target.samefile(reserved)):
+            return True
+    if not target.exists():
         return False
+    if not target.is_file():
+        return True
+    with target.open("rb") as stream:
+        return stream.read(16) == b"SQLite format 3\0"
 
 
 def _write_dashboard(database, dashboard, report):
@@ -707,7 +788,7 @@ def main():
     if (args.product or args.substance) and not args.dashboard:
         parser.error("ADR detail filters require --dashboard")
     if args.dashboard and _report_conflicts(args.database, args.dashboard):
-        parser.error("The dashboard must not point to the synthetic database")
+        parser.error("Choose a regular dashboard file in an existing directory outside SQLite storage")
     with closing(connect(args.database)) as db:
         print(json.dumps(publish(db, fixture(args.scenario))))
         if args.dashboard:
