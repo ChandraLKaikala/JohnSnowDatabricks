@@ -21,7 +21,9 @@ The refresh checks all three projections before inserting and reads back the pay
 The publish step independently rechecks the staged JSON before accessing the
 warehouse. Only the reviewed count and label metadata fields are accepted. It
 reconciles exact business keys, dates, one FDA index update, and the bounded
-label samples with the corresponding daily counts.
+label samples with the corresponding daily counts. An older FDA index cannot
+replace the currently exposed index. The published receipt also verifies the
+stored FDA source name and endpoint against the reviewed source contract.
 
 ```sql
 SELECT observed_at, source_name, snapshot_id, source_revision

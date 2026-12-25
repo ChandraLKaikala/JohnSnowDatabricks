@@ -12,12 +12,13 @@ from public_data import publish_history as publisher
 
 class HistoryPublicationTest(unittest.TestCase):
     def test_merge_uses_stable_key_and_changes_only(self):
-        columns = ("source_key", "price", "reference_date")
-        with patch.object(publisher, "history", SimpleNamespace(METADATA_COLUMNS=("reference_date",))):
+        columns = ("source_key", "price", "source_last_updated")
+        with patch.object(publisher, "history", SimpleNamespace(METADATA_COLUMNS=("source_last_updated",))):
             sql = publisher.merge_sql("isolated.observations", "source_rows", columns, "source_key")
         self.assertIn("ON dst.source_key = src.source_key", sql)
-        self.assertIn("WHEN MATCHED AND (NOT (dst.price <=> src.price))", sql)
-        self.assertNotIn("dst.reference_date <=>", sql)
+        self.assertIn("dst.source_last_updated <= src.source_last_updated", sql)
+        self.assertIn("AND (NOT (dst.price <=> src.price)) THEN UPDATE", sql)
+        self.assertNotIn("dst.source_last_updated <=>", sql)
         self.assertIn("WHEN NOT MATCHED THEN INSERT", sql)
         self.assertNotIn("NOT MATCHED BY SOURCE", sql)
 
@@ -37,11 +38,11 @@ class HistoryPublicationTest(unittest.TestCase):
 
     def test_existing_keys_are_checked_before_the_merge(self):
         marker = publisher.MARKER
-        for matches, can_merge in (([["3", "2"]], False), ([["2", "2"]], True)):
+        for matches, can_merge in (([["3", "2", None]], False), ([["2", "2", None]], True)):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1"]], matches, [], [["2", "2", "0"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], matches, [], [["2", "2", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -194,12 +195,14 @@ class HistoryPublicationTest(unittest.TestCase):
     def test_staged_history_only_merges_complete_nonfuture_single_index_batches(self):
         start = date(2025, 1, 1)
         for evidence in (["1", "1", "5", "0", "1"], ["2", "2", "5", "1", "1"],
-                         ["2", "2", "5", "0", "2"], ["2", "2", "5", "0", "0"]):
+                         ["2", "2", "5", "0", "2"], ["2", "2", "5", "0", "0"],
+                         ["2", "2", "5", "0", "1"]):
             with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "batch.parquet"
                 path.write_bytes(b"PAR1fixturePAR1")
                 with patch.object(publisher.refresh, "statement", side_effect=[
-                    [], [[publisher.MARKER]], [], [[publisher.MARKER, "MANAGED"]], [], [evidence],
+                    [], [[publisher.MARKER]], [], [[publisher.MARKER, "MANAGED"]], [],
+                    [[*evidence, "2025-01-01", "0" if evidence == ["2", "2", "5", "0", "1"] else "1"]],
                 ]) as sql, patch.object(publisher, "files_request"), patch.object(
                     publisher.history, "coverage_dates", return_value=(start, start),
                 ), patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}):
@@ -209,3 +212,46 @@ class HistoryPublicationTest(unittest.TestCase):
                 self.assertIn("effective_date NOT BETWEEN", proof)
                 self.assertIn("source_last_updated > CAST(:today AS DATE)", proof)
                 self.assertEqual((params["coverage_start"], params["coverage_end"]), (start.isoformat(),) * 2)
+
+    def test_an_older_fda_index_cannot_overwrite_newer_stored_evidence(self):
+        start = date(2025, 1, 1)
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            with (
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], [["2", "2", "2025-01-02"]],
+                ]) as sql,
+                patch.object(publisher, "files_request"),
+                patch.object(publisher.history, "coverage_dates", return_value=(start, start)),
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "older than the stored FDA index date"):
+                    publisher.publish(path, "a" * 40, publisher.file_digest(path))
+            self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
+
+    def test_bad_stored_provenance_cannot_certify_history_readback(self):
+        start = date(2025, 1, 1)
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            with (
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], [["2", "2", "2025-01-01"]],
+                    [], [["2", "2", "1"]],
+                ]) as sql,
+                patch.object(publisher, "files_request") as files,
+                patch.object(publisher.history, "coverage_dates", return_value=(start, start)),
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                with self.assertRaisesRegex(ValueError, "readback found differences"):
+                    publisher.publish(path, "a" * 40, publisher.file_digest(path))
+            self.assertEqual([call.args[0] for call in files.call_args_list], ["PUT"])
+            check = sql.call_args.args[0]
+            self.assertIn("dst.source_revision IS NULL", check)
+            self.assertIn("dst.history_id IS NULL", check)
+            self.assertIn("dst.ingested_at > current_timestamp()", check)
