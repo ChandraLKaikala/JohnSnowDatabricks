@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import time
 
+from synthetic.publication import SCENARIOS
+
 DASHBOARD = Path(__file__).with_name("change_intelligence.lvdash.json")
 RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
@@ -26,18 +28,23 @@ PENDING_STATES = {"PENDING", "RUNNING"}
 VERIFICATION_STATES = PENDING_STATES | {"CANCELED", "CLOSED", "FAILED", "SUCCEEDED"}
 STATEMENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DASHBOARD_BYTES = 2_000_000
-RELEASE_CHECK = """
+_SCENARIO_SQL = ", ".join(f"'{scenario}'" for scenario in SCENARIOS)
+RELEASE_CHECK = f"""
 SELECT
   count_if(kind = 'manifest') AS manifest_count,
   count_if(kind = 'attempt' AND manifest_id = :publication_id
            AND get_json_object(payload, '$.status') = 'published') AS published_receipts,
   count_if(kind = 'manifest' AND id = :publication_id AND manifest_id = id
-           AND payload IS NOT NULL) AS complete_manifests,
+           AND get_json_object(payload, '$.scenario') IN ({_SCENARIO_SQL})
+           AND recorded_at IS NOT NULL AND recorded_at <= current_timestamp()) AS complete_manifests,
   CASE WHEN max(CASE WHEN kind = 'manifest' THEN get_json_object(payload, '$.scenario') END)
               = max(CASE WHEN kind = 'attempt' AND get_json_object(payload, '$.status') = 'published'
                          THEN get_json_object(payload, '$.scenario') END)
+      AND max(CASE WHEN kind = 'manifest' THEN recorded_at END)
+              = max(CASE WHEN kind = 'attempt' AND get_json_object(payload, '$.status') = 'published'
+                         THEN recorded_at END)
        THEN count_if(kind = 'attempt' AND recorded_at IS NOT NULL AND length(id) = 32
-                    AND id RLIKE '^[0-9a-f]{32}$' AND get_json_object(payload, '$.status') = 'published'
+                    AND id RLIKE '^[0-9a-f]{{32}}$' AND get_json_object(payload, '$.status') = 'published'
                     AND length(trim(get_json_object(payload, '$.scenario'))) > 0)
        ELSE 0 END AS timestamped_receipts
 FROM workspace.drugsafety360_synthetic.publication_state
@@ -119,6 +126,7 @@ def verify_published_release(warehouse_id, release_id):
         "on_wait_timeout": "CONTINUE",
         "disposition": "INLINE",
         "format": "JSON_ARRAY",
+        "row_limit": 1,
     })
     statement_id = response.get("statement_id")
     if type(statement_id) is not str or not STATEMENT_ID.fullmatch(statement_id):
@@ -152,6 +160,7 @@ def verify_published_release(warehouse_id, release_id):
     # or inconsistent manifest metadata cannot establish receipt uniqueness.
     if (not isinstance(manifest, dict) or not isinstance(result, dict)
             or manifest.get("truncated") is not False
+            or manifest.get("format", "JSON_ARRAY") != "JSON_ARRAY"
             or type(manifest.get("total_row_count")) is not int
             or manifest["total_row_count"] != 1
             or type(manifest.get("total_chunk_count")) is not int

@@ -43,6 +43,11 @@ def test_repin_requires_exact_manifest_and_timestamped_receipt(tmp_path, monkeyp
             [manifest, (*receipt[:3], '{"status":"published","scenario":"label-change"}', stamp)],
             [manifest, ("manifest", release, None, None, stamp), receipt],
             [manifest, receipt, (receipt[0], "b" * 32, *receipt[2:-1], None)],
+            [(*manifest[:-1], None), receipt],
+            [manifest, (*receipt[:-1], datetime(2026, 12, 11))],
+            [(*manifest[:3], '{"scenario":"unreviewed"}', stamp),
+             (*receipt[:3], '{"status":"published","scenario":"unreviewed"}', stamp)],
+            [(*manifest[:-1], datetime(2999, 1, 1)), (*receipt[:-1], datetime(2999, 1, 1))],
         ):
             target.write_bytes(original)
             spark.createDataFrame(invalid_rows, schema).createOrReplaceTempView("publication_fixture")
