@@ -19,9 +19,9 @@ RELEASE_ID = re.compile(r"[0-9a-f]{32}")
 RELEASE_MARKER = re.compile(r"\bmanifest\.id = '[0-9a-f]{32}'")
 # SHA-256 of each reviewed SQL body after replacing only the release pin.
 REVIEWED_QUERY_SHA256 = {
-    "publication": "1afef087caa13b8a2e79dfa0588d85c45a3b579d0b36e5572007a4b9db295098",
-    "attempts": "6ab24ab784ef83fda8ad5515cb683f354f9bed07cb14f0851d6113dbcad174c2",
-    "change_details": "2aaf1f06f2ce5ca4db995a56cfdf6b93d67fb6a32e714fdb12d99e6e0baea909",
+    "publication": "cbca71fdbc1b3533461ffaaa76c1b665824798207af124350e9fb6b49a413205",
+    "attempts": "024aa187b4a988ac2368fb063d8a3213c80761d4b7e5e4e3a9e0151e09be1692",
+    "change_details": "5a6e9cab14325b8fd84c399764005ae347e5dad04a152089b2400adcd83ecac2",
 }
 PINNED_DATASETS = frozenset(REVIEWED_QUERY_SHA256)
 STATEMENTS = "/api/2.0/sql/statements"

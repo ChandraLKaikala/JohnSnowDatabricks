@@ -28,4 +28,9 @@ and use a reviewed recovery procedure. Normal rollback applies only when the
 current pointer is already readable. Source and receipt checks still need to be
 repeated if a separate maintenance change is approved.
 
-The diagnostic uses the SQL server clock. A future-dated active slot is reported as malformed. A future-dated manifest and receipt cannot certify a recovery target even if their timestamps agree.
+The diagnostic uses the SQL server clock and compares commit instants in
+epoch microseconds. A repeated local hour cannot hide unequal timestamps.
+It reports a future-dated slot or a slot that predates the selected release
+it references as malformed. A slot pointing elsewhere does not establish
+the time of the selected release. A future-dated manifest and receipt cannot
+certify a recovery target even if their timestamps agree.

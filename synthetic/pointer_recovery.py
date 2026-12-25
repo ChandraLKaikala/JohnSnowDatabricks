@@ -19,7 +19,8 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     reader = DeltaPublication(run_sql, schema_name=schema_name)
     state_table = reader.state_table
     release = literal(release_id)
-    observed = "CAST(CASE WHEN recorded_at <= current_timestamp() THEN recorded_at END AS STRING)"
+    # Local clock strings can repeat during a daylight-saving transition.
+    observed = "CAST(CASE WHEN recorded_at <= current_timestamp() THEN unix_micros(recorded_at) END AS STRING)"
     statement = f"""
         SELECT 'active' AS category, id, manifest_id, payload, {observed} AS observed_at
           FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table}
@@ -79,6 +80,8 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     if (manifest_key != release_id or manifest_identity != release_id or receipt_identity != release_id
             or not manifest_at or not receipt_at or manifest_at != receipt_at):
         raise RuntimeError("Recovery target manifest or receipt identity is invalid.")
+    if pointer_state == "points_to_selected_release" and int(slots[0][3]) < int(manifest_at):
+        pointer_state = "malformed"
     target = verified_manifest_receipt(manifest_json, receipt_key, receipt_json, "Recovery target")
     expected = fixture(target.get("scenario"))
     marts_verified = 0

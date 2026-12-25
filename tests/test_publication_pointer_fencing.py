@@ -120,6 +120,11 @@ def test_activation_rechecks_the_whole_active_set():
             set_control(pointer, started, *history)
             with pytest.raises(RuntimeError, match="superseded"):
                 publish_synthetic()
+        # Re-read the slot chronology even when the same release ID remains active.
+        stale = (*pointer, *prior_evidence[:2], datetime(2025, 12, 31, 23, 59, 59, 999999))
+        set_control(stale, started, manifest, published)
+        with pytest.raises(RuntimeError, match="superseded"):
+            publish_synthetic()
         empty = (*pointer[:4], None, None)
         first = (*started[:4], None, started[5])
         set_control(empty, first)
