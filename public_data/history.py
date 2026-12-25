@@ -1,7 +1,7 @@
 """Build a typed history of openFDA index counts by SPL date and product type."""
 
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -83,6 +83,12 @@ def _rows(fetch: Callable[[str], object], today: date) -> list[tuple[str, date, 
             counts.update(((day, product), count) for day, count in dates.items())
     if not counts or index_updated is None:
         raise ValueError("openFDA historical counts are empty")
+    # The history dashboard sums BIGINT counts by type. A valid set of
+    # individually bounded yearly totals must also fit those aggregates.
+    for product in source.PRODUCT_TYPES:
+        total = sum(count for (_, kind), count in counts.items() if kind == product)
+        if total:
+            source._positive_integer(total)
 
     # Every partition was reconciled with the index, so absent day/type buckets are zero.
     days = (coverage_start + timedelta(days=offset) for offset in range((coverage_end - coverage_start).days + 1))
@@ -93,11 +99,11 @@ def _rows(fetch: Callable[[str], object], today: date) -> list[tuple[str, date, 
     ]
 
 
-def build(path: Path) -> None:
+def build(path: Path, today: date) -> None:
     """Query historical aggregates and write validated rows to a local Parquet file."""
     import duckdb
 
-    rows = _rows(refresh.fetch, datetime.now(timezone.utc).date())
+    rows = _rows(refresh.fetch, today)
     with duckdb.connect() as connection:
         connection.execute("""CREATE TABLE observations (
             source_key VARCHAR PRIMARY KEY,

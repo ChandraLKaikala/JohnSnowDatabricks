@@ -1,8 +1,9 @@
 """Regression tests for replay-safe public history writes."""
+import json
 import os
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,7 +11,70 @@ from unittest.mock import patch
 from public_data import publish_history as publisher
 
 
+OBSERVED = datetime.now(timezone.utc).isoformat()
+
+
 class HistoryPublicationTest(unittest.TestCase):
+    def test_fetch_receipt_and_parquet_use_the_same_observation_date(self):
+        fetched = datetime(2026, 1, 4, 23, 59, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            "RUNNER_TEMP": directory, "GITHUB_SHA": "a" * 40, "GITHUB_REF": "refs/heads/main",
+        }), patch.object(publisher, "datetime", wraps=datetime) as clock:
+            def build(path, day):
+                self.assertEqual(day, fetched.date())
+                path.write_bytes(b"PAR1fixturePAR1")
+                clock.now.return_value = fetched + timedelta(minutes=5)
+
+            clock.now.return_value = fetched
+            with patch.object(publisher.history, "build", side_effect=build):
+                publisher.main("fetch")
+            path = Path(directory) / "public-history.parquet"
+            self.assertEqual(json.loads(path.with_suffix(".json").read_text()), {
+                "revision": "a" * 40, "digest": publisher.file_digest(path), "observed_at": fetched.isoformat(),
+            })
+
+    def test_publish_uses_fetch_day_when_the_utc_week_changes(self):
+        fetched = datetime(2026, 1, 4, 23, 59, tzinfo=timezone.utc)
+        publishing = fetched + timedelta(minutes=5)
+        expected_rows = "11682"  # 2010-01-01 through 2025-12-28, two product types.
+        marker = publisher.MARKER
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            with (
+                patch.object(publisher, "datetime", wraps=datetime) as clock,
+                patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
+                    [[expected_rows, expected_rows, "25", "0", "1", "2026-01-04", "1", "7"]],
+                    [[expected_rows, expected_rows, "2026-01-04"]], [], [[expected_rows, expected_rows, "0"]],
+                ]) as sql,
+                patch.object(publisher, "files_request"),
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                clock.now.return_value = publishing
+                publisher.publish(path, "a" * 40, publisher.file_digest(path), fetched.isoformat())
+            self.assertEqual(sql.call_args_list[5].args[1], {
+                "coverage_start": "2010-01-01", "coverage_end": "2025-12-28", "today": "2026-01-04",
+            })
+
+    def test_stale_future_and_non_utc_artifacts_do_not_access_workspace(self):
+        now = datetime.now(timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "batch.parquet"
+            path.write_bytes(b"PAR1fixturePAR1")
+            digest = publisher.file_digest(path)
+            with (
+                patch.object(publisher.refresh, "statement") as sql,
+                patch.object(publisher, "files_request") as files,
+                patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
+            ):
+                for malformed in ((now - timedelta(minutes=31)).isoformat(), (now + timedelta(minutes=1)).isoformat(),
+                                  now.replace(tzinfo=None).isoformat(), now.isoformat().replace("T", " "), None):
+                    with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                        publisher.publish(path, "a" * 40, digest, malformed)
+                sql.assert_not_called()
+                files.assert_not_called()
+
     def test_merge_uses_stable_key_and_changes_only(self):
         columns = ("source_key", "price", "source_last_updated")
         with patch.object(publisher, "history", SimpleNamespace(METADATA_COLUMNS=("source_last_updated",))):
@@ -33,7 +97,7 @@ class HistoryPublicationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(publisher.refresh, "statement") as sql:
             file = Path(directory) / "batch.parquet"
             with self.assertRaises(ValueError):
-                publisher.publish(file, "invalid", "missing")
+                publisher.publish(file, "invalid", "missing", OBSERVED)
             sql.assert_not_called()
 
     def test_existing_keys_are_checked_before_the_merge(self):
@@ -42,7 +106,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], matches, [], [["2", "2", "0"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], matches, [], [["2", "2", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -54,10 +118,10 @@ class HistoryPublicationTest(unittest.TestCase):
                     patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
                 ):
                     if can_merge:
-                        publisher.publish(batch, "a" * 40, digest)
+                        publisher.publish(batch, "a" * 40, digest, OBSERVED)
                     else:
                         with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
-                            publisher.publish(batch, "a" * 40, digest)
+                            publisher.publish(batch, "a" * 40, digest, OBSERVED)
                 queries = [call.args[0] for call in sql.call_args_list]
                 self.assertIn("LEFT JOIN", queries[6])
                 self.assertTrue(queries[6].startswith("SELECT count(*)"))
@@ -85,10 +149,10 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "invalid", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "run attempt"):
-                    publisher.publish(path, "a" * 40, digest)
+                    publisher.publish(path, "a" * 40, digest, OBSERVED)
                 with patch.object(publisher.history, "METADATA_COLUMNS", ("missing",), create=True):
                     with self.assertRaisesRegex(ValueError, "metadata contract"):
-                        publisher.publish(path, "a" * 40, digest)
+                        publisher.publish(path, "a" * 40, digest, OBSERVED)
                 sql.assert_not_called()
 
     def test_external_delta_cannot_be_adopted_using_only_a_marker(self):
@@ -105,13 +169,13 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "Unrecognized public history table"):
-                    publisher.publish(path, "a" * 40, digest)
+                    publisher.publish(path, "a" * 40, digest, OBSERVED)
                 files.assert_not_called()
 
     def test_manifest_rejects_duplicate_unknown_and_oversized_fields(self):
         revision = "a" * 40
         digest = "b" * 64
-        valid = f'{{"revision": "{revision}", "digest": "{digest}"}}'
+        valid = f'{{"revision": "{revision}", "digest": "{digest}", "observed_at": "{OBSERVED}"}}'
         invalid = (
             valid.replace('"digest"', '"revision": "wrong", "digest"'),
             valid.replace('"digest"', '"unknown": 1, "digest"'),
@@ -131,7 +195,7 @@ class HistoryPublicationTest(unittest.TestCase):
             publish.assert_not_called()
             receipt.write_text(valid)
             publisher.main("publish")
-            publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest)
+            publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest, OBSERVED)
 
     def test_bad_workflow_revision_rejects_fetch_before_upstream_requests(self):
         with (
@@ -159,7 +223,7 @@ class HistoryPublicationTest(unittest.TestCase):
                     "GITHUB_RUN_ID": id, "GITHUB_RUN_ATTEMPT": attempt,
                 }), patch.object(publisher.refresh, "statement", return_value=[]) as sql:
                     with self.assertRaisesRegex(ValueError, "run attempt"):
-                        publisher.publish(path, "a" * 40, digest)
+                        publisher.publish(path, "a" * 40, digest, OBSERVED)
                     sql.assert_not_called()
 
     def test_upload_rechecks_exact_parquet_digest_before_network(self):
@@ -189,25 +253,28 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "evidence"):
-                    publisher.publish(path, "a" * 40, digest)
+                    publisher.publish(path, "a" * 40, digest, OBSERVED)
                 self.assertTrue(all("MERGE INTO" not in call.args[0] for call in sql.call_args_list))
 
     def test_staged_history_only_merges_complete_nonfuture_single_index_batches(self):
         start = date(2025, 1, 1)
-        for evidence in (["1", "1", "5", "0", "1"], ["2", "2", "5", "1", "1"],
-                         ["2", "2", "5", "0", "2"], ["2", "2", "5", "0", "0"],
-                         ["2", "2", "5", "0", "1"]):
+        for evidence in (["1", "1", "5", "0", "1", "2025-01-01", "1", "7"],
+                         ["2", "2", "5", "1", "1", "2025-01-01", "1", "7"],
+                         ["2", "2", "5", "0", "2", "2025-01-01", "1", "7"],
+                         ["2", "2", "5", "0", "0", "2025-01-01", "1", "7"],
+                         ["2", "2", "5", "0", "1", "2025-01-01", "0", "0"],
+                         ["2", "2", "5", "0", "1", "2025-01-01", "2", str(2**63)]):
             with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "batch.parquet"
                 path.write_bytes(b"PAR1fixturePAR1")
                 with patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[publisher.MARKER]], [], [[publisher.MARKER, "MANAGED"]], [],
-                    [[*evidence, "2025-01-01", "0" if evidence == ["2", "2", "5", "0", "1"] else "1"]],
+                    [evidence],
                 ]) as sql, patch.object(publisher, "files_request"), patch.object(
                     publisher.history, "coverage_dates", return_value=(start, start),
                 ), patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}):
                     with self.assertRaisesRegex(ValueError, "batch has"):
-                        publisher.publish(path, "a" * 40, publisher.file_digest(path))
+                        publisher.publish(path, "a" * 40, publisher.file_digest(path), OBSERVED)
                 proof, params = sql.call_args.args
                 self.assertIn("effective_date NOT BETWEEN", proof)
                 self.assertIn("source_last_updated > CAST(:today AS DATE)", proof)
@@ -222,14 +289,14 @@ class HistoryPublicationTest(unittest.TestCase):
             with (
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], [["2", "2", "2025-01-02"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-02"]],
                 ]) as sql,
                 patch.object(publisher, "files_request"),
                 patch.object(publisher.history, "coverage_dates", return_value=(start, start)),
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "older than the stored FDA index date"):
-                    publisher.publish(path, "a" * 40, publisher.file_digest(path))
+                    publisher.publish(path, "a" * 40, publisher.file_digest(path), OBSERVED)
             self.assertFalse(any("MERGE INTO" in call.args[0] for call in sql.call_args_list))
 
     def test_bad_stored_provenance_cannot_certify_history_readback(self):
@@ -241,7 +308,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with (
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1", "2025-01-01", "1"]], [["2", "2", "2025-01-01"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-01"]],
                     [], [["2", "2", "1"]],
                 ]) as sql,
                 patch.object(publisher, "files_request") as files,
@@ -249,7 +316,7 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
             ):
                 with self.assertRaisesRegex(ValueError, "readback found differences"):
-                    publisher.publish(path, "a" * 40, publisher.file_digest(path))
+                    publisher.publish(path, "a" * 40, publisher.file_digest(path), OBSERVED)
             self.assertEqual([call.args[0] for call in files.call_args_list], ["PUT"])
             check = sql.call_args.args[0]
             self.assertIn("dst.source_revision IS NULL", check)
