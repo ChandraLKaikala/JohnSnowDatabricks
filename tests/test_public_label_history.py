@@ -104,6 +104,14 @@ def test_handles_only_fda_no_matches_response_as_empty_year(monkeypatch):
         history._rows(invalid_endpoint, TODAY)
 
 
+def test_dashboard_product_total_must_fit_across_individually_valid_years(monkeypatch):
+    monkeypatch.setattr(history, "FIRST_YEAR", 2025)
+    limit = 2**63 - 1
+    results = iter([totals(count=limit), days(count=limit), totals(count=1), days("20260104", 1)])
+    with pytest.raises(ValueError, match="signed 64-bit integer"):
+        history._rows(lambda _: next(results), TODAY)
+
+
 
 @pytest.mark.parametrize("body", (
     b'{"error":{"code":"NOT_FOUND","message":"No matches found!"}}' + b' ' * 4096,
@@ -124,7 +132,7 @@ def test_typed_parquet_contract(monkeypatch, tmp_path):
     row = (f"2025-12-31:{RX}", date(2025, 12, 31), RX, 7, INDEX_UPDATED)
     monkeypatch.setattr(history, "_rows", lambda *_: [row])
     path = tmp_path / "history.parquet"
-    history.build(path)
+    history.build(path, TODAY)
     with duckdb.connect() as connection:
         cursor = connection.execute("SELECT * FROM read_parquet(?)", [str(path)])
         assert tuple(column[0] for column in cursor.description) == history.COLUMNS

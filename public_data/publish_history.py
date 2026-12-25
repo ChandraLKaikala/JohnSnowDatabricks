@@ -6,7 +6,7 @@ import os
 import re
 import stat
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -137,11 +137,25 @@ def staged_history_proof(staging, primary_key):
            OR source_last_updated IS NULL OR source_last_updated > CAST(:today AS DATE)
            OR NOT ({primary_key} <=> concat(CAST(effective_date AS STRING), ':', product_type))),
        count(DISTINCT source_last_updated), CAST(max(source_last_updated) AS STRING),
-       count_if(indexed_label_records > 0)
+       count_if(indexed_label_records > 0),
+       CAST(greatest(
+           sum(CASE WHEN product_type = 'HUMAN PRESCRIPTION DRUG' THEN CAST(indexed_label_records AS DECIMAL(38, 0)) ELSE 0 END),
+           sum(CASE WHEN product_type = 'HUMAN OTC DRUG' THEN CAST(indexed_label_records AS DECIMAL(38, 0)) ELSE 0 END)
+       ) AS STRING)
 FROM {staging}"""
 
 
-def publish(path, revision, expected_digest):
+def observation_time(value, now):
+    if type(value) is not str:
+        raise ValueError("Invalid public history fetch timestamp")
+    observed = datetime.fromisoformat(value)
+    if (observed.isoformat() != value or not value.endswith("+00:00")
+            or not now - timedelta(minutes=30) <= observed <= now):
+        raise ValueError("Stale or invalid public history fetch timestamp")
+    return observed
+
+
+def publish(path, revision, expected_digest, observed_at):
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
         raise ValueError("Staged history file did not match the protected revision or digest")
@@ -149,6 +163,11 @@ def publish(path, revision, expected_digest):
     attempt = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
     if not re.fullmatch(r"[1-9][0-9]{0,19}-[1-9][0-9]{0,11}", attempt):
         raise ValueError("Unexpected GitHub run attempt")
+    observed = observation_time(observed_at, datetime.now(timezone.utc))
+    start, end = history.coverage_dates(observed.date())
+    expected_rows = (1 + (end - start).days) * len(history.source.PRODUCT_TYPES)
+    if not 0 < expected_rows <= MAX_ROWS:
+        raise ValueError("Invalid public history coverage extent")
     sql = refresh.statement
     schema = refresh.SCHEMA + "_history"
     catalog, namespace = map(identifier, schema.split("."))
@@ -182,20 +201,18 @@ def publish(path, revision, expected_digest):
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path, expected_digest=expected_digest)
-    today = datetime.now(timezone.utc).date()
-    start, end = history.coverage_dates(today)
-    expected_rows = (1 + (end - start).days) * len(history.source.PRODUCT_TYPES)
     result = sql(staged_history_proof(staging, primary_key),
-                 {"coverage_start": start.isoformat(), "coverage_end": end.isoformat(), "today": today.isoformat()})
-    if (not 0 < expected_rows <= MAX_ROWS or len(result) != 1 or len(result[0]) != 7
+                 {"coverage_start": start.isoformat(), "coverage_end": end.isoformat(),
+                  "today": observed.date().isoformat()})
+    if (len(result) != 1 or len(result[0]) != 8
             or any(type(value) is not str or not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
-                   for value in (*result[0][:5], result[0][6]))
+                   for value in (*result[0][:5], *result[0][6:]))
             or result[0][:2] != [str(expected_rows)] * 2
             or int(result[0][2]) < 1 or result[0][3:5] != ["0", "1"]
-            or not 1 <= int(result[0][6]) <= expected_rows):
+            or not 1 <= int(result[0][6]) <= expected_rows or not 1 <= int(result[0][7]) <= 2**63 - 1):
         raise ValueError("History batch has missing, invalid, duplicated or oversized record evidence")
     source_date = history.source._date(result[0][5])
-    if source_date > today:
+    if source_date > observed.date():
         raise ValueError("History batch has a future index date")
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
@@ -248,25 +265,21 @@ def main(command):
     if command == "fetch":
         if path.exists() or receipt.exists():
             raise ValueError("Public history scratch file already exists")
-        details = history.build(path)
+        observed = datetime.now(timezone.utc)
+        history.build(path, observed.date())
         with receipt.open("x", encoding="utf-8") as stream:
-            json.dump({"revision": revision, "digest": file_digest(path)}, stream)
-        if isinstance(details, dict):
-            print("Validated source batch rows", details.get("rows"), flush=True)
-            upstream_revision = details.get("source_revision")
-            if isinstance(upstream_revision, str) and re.fullmatch(r"[0-9a-f]{40}", upstream_revision):
-                print("Upstream dataset revision", upstream_revision, flush=True)
+            json.dump({"revision": revision, "digest": file_digest(path), "observed_at": observed.isoformat()}, stream)
     elif command == "publish":
         with receipt.open("rb") as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
-        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest"}
+        if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "observed_at"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)
                 or not re.fullmatch(r"[0-9a-f]{64}", manifest["digest"])):
             raise ValueError("Unverified public history manifest")
-        publish(path, revision, manifest["digest"])
+        publish(path, revision, manifest["digest"], manifest["observed_at"])
     else:
         raise ValueError("Expected fetch or publish")
 
