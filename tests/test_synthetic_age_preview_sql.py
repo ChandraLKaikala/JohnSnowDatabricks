@@ -33,9 +33,13 @@ def test_age_preview_rejects_changed_or_ambiguous_immutable_evidence():
         spark.createDataFrame(rows, schema).createOrReplaceTempView(name)
 
     def execute(statement):
+        if statement.startswith("DESCRIBE HISTORY"):
+            return [("22", "2026-12-10T08:23:22.420Z")]
+        if statement.startswith("SELECT unix_micros"):
+            return [["1798000000000000"]]
         assert statement.lstrip().startswith(("SELECT", "WITH"))
         # Supply a generated history snapshot in place of native Delta time travel.
-        old_snapshot = f"{GENERATIONS}\n                TIMESTAMP AS OF current_timestamp() - INTERVAL 48 HOURS"
+        old_snapshot = f"{GENERATIONS}\n                VERSION AS OF 22"
         return spark.sql(statement.replace(old_snapshot, "synthetic_old_generations")
                          .replace(GENERATIONS, "synthetic_generations")
                          .replace(STATE, "synthetic_release_state")).collect()
@@ -128,6 +132,10 @@ def test_retained_releases_must_have_unambiguous_evidence(preview_session, case)
                           " silver_rows string, gold_rows string").createOrReplaceTempView("preview_generations")
 
     def execute(sql):
+        if sql.startswith("DESCRIBE HISTORY"):
+            return [(7, datetime(2026, 1, 1))]
+        if sql.startswith("SELECT unix_micros"):
+            return [[1735689600000000]]
         assert sql.lstrip().startswith(("SELECT", "WITH"))
         if case == "changed_slot" and sql.lstrip().startswith("WITH"):
             spark.createDataFrame([("active", "slot", earlier, None, stamp), *rows[1:]], schema
@@ -139,7 +147,7 @@ def test_retained_releases_must_have_unambiguous_evidence(preview_session, case)
             history = rows[1:] if case == "new_history" and sql.lstrip().startswith("WITH") else []
             spark.createDataFrame([("active", "slot", None, None, stamp), *history], schema
                                   ).createOrReplaceTempView("preview_state")
-        snapshot = f"{GENERATIONS}\n                TIMESTAMP AS OF current_timestamp() - INTERVAL 48 HOURS"
+        snapshot = f"{GENERATIONS}\n                TIMESTAMP AS OF timestamp_micros(1735689600000000)"
         return spark.sql(sql.replace(snapshot, "preview_generations").replace(
             GENERATIONS, "preview_generations").replace(STATE, "preview_state")).collect()
 

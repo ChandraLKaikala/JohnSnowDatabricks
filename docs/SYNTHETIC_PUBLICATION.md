@@ -165,8 +165,11 @@ If the active selection changes or historical evidence is incomplete, inspect
 the retained control table before repeating the preview. Preserve all data.
 
 With `minimum_age_hours` set to 24 through 168, the preview also checks the
-retained Delta snapshot for matching payloads and blocks unfinished or
-ambiguous attempts. An age-qualified result cannot authorize deletion. Keep
+[retained Delta snapshot](NATIVE_RECOVERY_AGE_GUARDS.md) for matching
+payloads and blocks unfinished or ambiguous attempts. Idle tables use the
+latest version only when its commit predates or equals the server cutoff.
+A concurrent generation commit invalidates the result.
+An age-qualified result cannot authorize deletion. Keep
 the single-writer maintenance window and obtain a separate retention decision.
 
 For a bounded local replay,
