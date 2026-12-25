@@ -295,3 +295,97 @@ def test_bronze_identity_policy_matches_orphan_inventory(spark, monkeypatch):
     eligible = {row.poll_run_id for row in eligible_bronze_polls(log).collect()}
     assert eligible == {poll for poll, _, _, valid in cases if valid}
     assert orphans == {(source, snapshot) for _, _, snapshot, valid in cases if not valid for source in SOURCES}
+
+
+@pytest.fixture
+def pinned_release(spark):
+    """Only generated temporary views. All SQL names are rebound before use."""
+    raw = retained_sql_template(VALIDATION_SQL.with_name("read_pinned_gold_release.sql").read_text())
+    active, executive, quality = [fixture_sql(q.strip()) for q in re.sub(r"(?m)^--[^\n]*$", "", raw).split(";")
+                                  if q.strip()]
+    [summary] = [fixture_sql(q) for q in statements() if "AS all_checks_passed" in q]
+    [current] = [fixture_sql(q) for q in statements() if "AS publication_id" in q and "'slot'" in q]
+    release = "a" * 32
+    encoded = dumps(dict.fromkeys(MART_NAMES, release))
+
+    def create(poll="published"):
+        control = [("release", release, release, 1, encoded, poll, datetime(2026, 1, 4)),
+                   ("active", "slot", release, 1, encoded, poll, datetime(2026, 1, 4))]
+        schema = ("kind string, id string, release_id string, sequence long, generations string,"
+                  " poll_id string, published_at timestamp")
+        spark.createDataFrame(control, schema).createOrReplaceTempView("fixture_gold_publication_manifest")
+
+    create()
+    queries = dict(active=active, current=current, executive=executive, quality=quality, summary=summary)
+
+    def read(name):
+        return spark.sql(queries[name], args={"publication_id": release}).collect()
+
+    return create, read, release
+
+
+@pytest.mark.parametrize("revision,other,valid", [
+    ("a" * 64, "b" * 64, False), ("a" * 64, None, False), ("broken", "broken", False),
+    ("a" * 64, "a" * 64, True), (None, None, True),
+])
+def test_quality_revision_consistency(spark, pinned_release, revision, other, valid):
+    _, read, release = pinned_release
+    names = ["single_executive_metrics_row", "gold_executive_matches_silver", "gold_executive_metrics_content"]
+    names.extend(f"gold_{mart}_matches_silver" for mart in MART_NAMES if mart != "executive_metrics")
+    rows = []
+    # Neither the older valid batch nor a later recheck may certify the published release.
+    for day, policy in [(1, "c" * 64), (2, revision), (5, "d" * 64)]:
+        for name in names:
+            stamp = other if day == 2 and name == "single_executive_metrics_row" else policy
+            rows.append((name, int(name == "single_executive_metrics_row"), True, datetime(2026, 1, day),
+                         "published", release, stamp))
+    schema = ("check_name string, observed long, passed boolean, run_at timestamp, poll_id string, "
+              "candidate_release_id string, quality_rule_revision string")
+    spark.createDataFrame(rows, schema).createOrReplaceTempView("fixture_ops_quality_check_log")
+    summary = read("summary")
+    details = read("quality")
+    assert len(summary) == 7 and all(row.all_checks_passed is valid for row in summary)
+    assert len(details) == (len(names) if valid else 0)
+    assert all(row.run_at == datetime(2026, 1, 2) for row in details)
+
+
+def test_gold_sql_rejects_whitespace_only_poll_identity(spark, pinned_release):
+    create, read, release = pinned_release
+    poll = "\t\u2003"
+    create(poll)
+    spark.createDataFrame([("eligible", 0, True, datetime(2026, 1, 2), poll, release)],
+                          "check_name string, observed long, passed boolean, run_at timestamp, "
+                          "poll_id string, candidate_release_id string").createOrReplaceTempView(
+        "fixture_ops_quality_check_log")
+    executive_generation(spark, release, 0)
+    for name in ("active", "current", "summary", "quality", "executive"):
+        assert read(name) == [], name
+
+
+def executive_generation(spark, release, count):
+    dtype = "double" if type(count) is float else "long"
+    spark.createDataFrame([(release, count, 0, 0, 0, 0, 0, 0, 0, datetime(2026, 1, 1))],
+                          f"_publication_generation_id string, reference_rows {dtype}, distinct_products long,"
+                          "distinct_substances long, distinct_reaction_terms long, distinct_meddra_pt_codes long,"
+                          "class_warning_rows long, clinical_trial_tagged_rows long, postmarketing_tagged_rows long,"
+                          "computed_at timestamp").createOrReplaceTempView("fixture_gold_executive_metrics_generations")
+
+
+@pytest.mark.parametrize("count", [None, -1, 0.5])
+def test_retained_executive_count_cannot_be_certified_when_invalid(spark, pinned_release, count):
+    _, read, release = pinned_release
+    executive_generation(spark, release, count)
+    [result] = read("executive")
+    assert result.generation_status == "GENERATION_INVALID"
+    assert result.reference_rows is None and result.computed_at is None
+
+
+@pytest.mark.parametrize("count", [None, -1, 0.5])
+def test_python_published_executive_rejects_corrupted_count(spark, monkeypatch, count):
+    from src import gold_publication as publication
+    release = "a" * 32
+    monkeypatch.setattr(publication, "read_head", lambda *_: {"generations": {"executive_metrics": release}})
+    frame = spark.createDataFrame([(count,)], "reference_rows double" if type(count) is float else "reference_rows long")
+    monkeypatch.setattr(publication, "read_generation", lambda *_: frame)
+    with pytest.raises(RuntimeError, match="reference count"):
+        publication.published_mart(spark, "fixture", "executive_metrics", release)

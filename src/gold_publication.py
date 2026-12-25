@@ -191,12 +191,19 @@ def published_mart(spark, gold, mart, release_id):
     frame = read_generation(spark, gold, mart, manifest["generations"][mart])
     # Activation requires nonempty Silver inputs. Each grouped mart therefore
     # has at least one unfiltered row, and the executive mart has exactly one.
-    executive = mart == "executive_metrics"
-    observed = frame.limit(2 if executive else 1).count()
-    if observed == 0:
+    if mart == "executive_metrics":
+        if "reference_rows" not in frame.columns:
+            raise RuntimeError("Missing published executive reference count.")
+        counts = frame.select("reference_rows").limit(2).collect()
+        if not counts:
+            raise RuntimeError("The published Gold generation is missing.")
+        if len(counts) != 1:
+            raise RuntimeError("The published executive generation is ambiguous.")
+        count = counts[0]["reference_rows"]
+        if type(count) is not int or count < 0:
+            raise RuntimeError("Invalid published executive reference count.")
+    elif frame.limit(1).count() == 0:
         raise RuntimeError("The published Gold generation is missing.")
-    if executive and observed != 1:
-        raise RuntimeError("The published executive generation is ambiguous.")
     return frame
 
 

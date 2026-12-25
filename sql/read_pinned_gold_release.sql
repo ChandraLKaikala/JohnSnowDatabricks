@@ -27,7 +27,7 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 -- SELECT release_id AS publication_id, sequence, poll_id, published_at
 -- FROM matched
 -- WHERE length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
---       AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+--       AND sequence > 0 AND poll_id RLIKE r'(?U)[^\s\x1c-\x1f]' AND published_at IS NOT NULL
 --       AND array_sort(json_object_keys(generations)) = array(
 --         'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
 --         'narrative_label_summary', 'product_reaction_associations',
@@ -49,7 +49,7 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     SELECT release_id, generations, poll_id, published_at
 --     FROM candidate
 --     WHERE release_id = :publication_id AND length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
---       AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+--       AND sequence > 0 AND poll_id RLIKE r'(?U)[^\s\x1c-\x1f]' AND published_at IS NOT NULL
 --       AND array_sort(json_object_keys(generations)) = array(
 --         'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
 --         'narrative_label_summary', 'product_reaction_associations',
@@ -67,12 +67,18 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     LEFT JOIN workspace.drugsafety360_gold.executive_metrics_generations AS mart
 --       ON mart._publication_generation_id = get_json_object(release.generations, '$.executive_metrics')
 --     GROUP BY release.release_id, release.generations
--- ), verified AS (
---     SELECT release_id AS publication_id, generation_id,
---            CASE row_count WHEN 0 THEN 'GENERATION_MISSING' WHEN 1 THEN 'VERIFIED'
---                           ELSE 'GENERATION_AMBIGUOUS' END AS generation_status,
---            CASE WHEN row_count = 1 THEN metrics END AS metrics
+-- ), classified AS (
+--     SELECT *, CASE WHEN row_count = 0 THEN 'GENERATION_MISSING'
+--                    WHEN row_count > 1 THEN 'GENERATION_AMBIGUOUS'
+--                    WHEN typeof(metrics.reference_rows) NOT IN ('bigint', 'int', 'smallint', 'tinyint')
+--                      OR metrics.reference_rows IS NULL OR try_cast(metrics.reference_rows AS BIGINT) < 0
+--                      THEN 'GENERATION_INVALID'
+--                    ELSE 'VERIFIED' END AS generation_status
 --     FROM counted
+-- ), verified AS (
+--     SELECT release_id AS publication_id, generation_id, generation_status,
+--            CASE WHEN generation_status = 'VERIFIED' THEN metrics END AS metrics
+--     FROM classified
 -- )
 -- SELECT publication_id, generation_id, generation_status, metrics.*
 -- FROM verified;
@@ -89,7 +95,7 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --     SELECT release_id, generations, poll_id, published_at
 --     FROM candidate
 --     WHERE release_id = :publication_id AND length(release_id) = 32 AND release_id RLIKE '^[0-9a-f]{32}$'
---       AND sequence > 0 AND length(trim(poll_id)) > 0 AND published_at IS NOT NULL
+--       AND sequence > 0 AND poll_id RLIKE r'(?U)[^\s\x1c-\x1f]' AND published_at IS NOT NULL
 --       AND array_sort(json_object_keys(generations)) = array(
 --         'chemical_evidence_summary', 'executive_metrics', 'frequency_mix',
 --         'narrative_label_summary', 'product_reaction_associations',
@@ -98,13 +104,23 @@ SELECT raise_error('Marketplace data queries are disabled pending reviewed provi
 --       AND forall(map_values(from_json(generations, 'MAP<STRING,STRING>')),
 --                  id -> length(id) = 32 AND id RLIKE '^[0-9a-f]{32}$')
 -- ), checks AS (
---     SELECT log.*, max(log.run_at) OVER () AS latest_validation_at
+--     SELECT log.poll_id, log.check_name, log.observed, log.passed, log.run_at,
+--            get_json_object(to_json(struct(log.*)), '$.quality_rule_revision') AS revision,
+--            max(log.run_at) OVER () AS latest_validation_at
 --     FROM release JOIN workspace.drugsafety360_ops.quality_check_log AS log
 --       ON log.candidate_release_id = release.release_id AND log.poll_id = release.poll_id
 --     WHERE log.run_at <= release.published_at
+-- ), batch AS (
+--     SELECT *, count(revision) OVER () AS tagged, count(*) OVER () AS total,
+--            min(revision) OVER () AS first_revision, max(revision) OVER () AS last_revision
+--     FROM checks WHERE run_at = latest_validation_at
+-- ), latest_checks AS (
+--     -- Historical batches may have no revision. Never mix policies or fall back to an older batch.
+--     SELECT poll_id, check_name, observed, passed, run_at FROM batch
+--     WHERE tagged = 0 OR (tagged = total AND first_revision = last_revision
+--         AND length(first_revision) = 64 AND first_revision RLIKE '^[0-9a-f]{64}$')
 -- )
 -- SELECT poll_id, check_name, observed, passed, run_at
--- FROM checks
--- WHERE run_at = latest_validation_at
+-- FROM latest_checks
 -- ORDER BY check_name;
 -- END_AUTHORIZED_TEMPLATE

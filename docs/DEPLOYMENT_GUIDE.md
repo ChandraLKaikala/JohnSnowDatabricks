@@ -112,11 +112,24 @@ separately. For versioned Gold, pass the selected publication ID as
 `:publication_id`. The query reports all seven marts using the latest quality
 checks for the receipt's own Bronze poll at the time of publication. Missing,
 duplicated or failing checks appear as failed evidence for the affected mart.
-An unknown or ambiguous release produces no rows. Both queries resolve the
-active pointer only when a single `active` record has ID `slot` and matches
-one immutable release receipt. An extra active row under any other key also
-blocks activation. Match historical receipts by both their key and stored
-release ID. A second row claiming either identity invalidates the selection.
+An unknown or ambiguous release produces no rows. A Gold receipt with a
+whitespace-only poll identifier is invalid, including tabs and Unicode spaces.
+
+For both quality queries, inspect the latest batch at or before publication
+for that exact release and poll. Historical batches can have no policy revision
+on any row. Otherwise every row must carry the same 64-character lowercase
+hexadecimal revision. A malformed revision, a mixture of populated and null
+revisions or conflicting values invalidates the entire batch. The seven-mart
+summary reports failed evidence and the pinned check list returns no rows.
+Neither query substitutes an older batch. Inspect the immutable receipt and
+the original log before using any such release. Consistency does not establish
+that the policy was approved or that its code ran on a particular workspace.
+
+Both queries resolve the active pointer only when a single `active` record
+has ID `slot` and matches one immutable release receipt. An extra active
+row under any other key also blocks activation. Match historical receipts
+by both their key and stored release ID. A second row claiming either
+identity invalidates the selection.
 The Python reader applies the same publication-time check.
 It compares the pointer and receipt at microsecond precision before using
 the active release. A historical read pinned to a release ID checks the
@@ -138,9 +151,11 @@ for the Bronze and Silver tables.
 A recorded candidate check alone cannot establish that a
 release activated. The pinned reader reports only the latest check batch
 from the receipt's poll no later than publication. Its executive-metrics
-example reports missing or ambiguous generation rows without returning
-metrics. A verified executive row can legitimately report zero reference
-records. The Python `published_mart` reader requires a 32-character lowercase
+example hides metrics for missing and ambiguous generations. A single
+executive row with a null, negative or nonintegral reference count receives
+`GENERATION_INVALID` with no metrics. The Python reader rejects this row.
+A verified executive row can legitimately report zero reference records.
+The Python `published_mart` reader requires a 32-character lowercase
 hexadecimal release ID before any catalog lookup. For a current report, resolve
 `read_head(spark, gold)` once, check that it returned a release and pass its
 `release_id` to every mart read. A missing pin fails even if a current release
