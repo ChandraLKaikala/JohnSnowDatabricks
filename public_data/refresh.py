@@ -59,6 +59,19 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def record_fetch(data):
+    """Pin the exact staged bytes outside the runner's mutable scratch files."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            print("receipt_sha256=" + hashlib.sha256(data).hexdigest(), file=output)
+
+
+def verify_fetch(data, variable):
+    if (os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get(variable) != hashlib.sha256(data).hexdigest()):
+        raise ValueError("Missing or mismatched protected fetch digest")
+
+
 def parse_json(data):
     def unique_object(pairs):
         result = {}
@@ -303,14 +316,21 @@ def parameters(rows, observed, revision):
 
 
 def publish(rows, observed, revision):
+    if type(observed) is not str:
+        raise ValueError("Invalid fetch timestamp")
     instant = datetime.fromisoformat(observed)
     now = datetime.now(timezone.utc)
-    if instant.utcoffset() != timedelta(0) or not now - timedelta(minutes=30) <= instant <= now:
+    if (instant.isoformat() != observed or not observed.endswith("+00:00")
+            or not now - timedelta(minutes=30) <= instant <= now):
         raise ValueError("Stale or invalid fetch timestamp")
     params = parameters(rows, observed, revision)
     index_date = source._date(rows[0].get("source_last_updated")).isoformat()
     before = preflight(params)
     verify(before, len(rows))
+    weeks = {source._date(row["effective_date"]).isocalendar()[:2] for row in rows
+             if row.get("record_type") == "effective_day"}
+    if weeks and int(before[0][2]) != len(weeks):
+        raise ValueError("Gold weeks differ from the validated daily coverage")
     install()
     # One serialized writer. A retry with the same content does not create another window.
     statement(f"""INSERT INTO {SCHEMA}.snapshots
@@ -336,14 +356,19 @@ def publish(rows, observed, revision):
         raise ValueError("Current snapshot readback did not match the validated window")
     origin, origin_time = receipt[0][2:4]
     try:
-        receipt_time = datetime.fromisoformat(origin_time) if isinstance(origin_time, str) else None
+        receipt_time = (datetime.fromisoformat(origin_time)
+                        if isinstance(origin_time, str) and re.fullmatch(
+                            r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
+                            r"(?:[.][0-9]{1,6})?(?:Z|[+]00:00)?", origin_time) else None)
     except ValueError:
         receipt_time = None
     if receipt_time is not None and receipt_time.utcoffset() is None:
         # The warehouse returns timestamp strings without an offset in UTC.
         receipt_time = receipt_time.replace(tzinfo=timezone.utc)
     if (type(origin) is not str or not re.fullmatch(r"[a-f0-9]{40}", origin)
-            or receipt_time is None or not datetime(1970, 1, 1, tzinfo=timezone.utc) <= receipt_time <= instant):
+            or receipt_time is None or not datetime(1970, 1, 1, tzinfo=timezone.utc) <= receipt_time <= instant
+            or receipt_time.date() < source._date(index_date)
+            or (receipt_time == instant and origin != revision)):
         raise ValueError("Current snapshot readback has invalid originating metadata")
     print(SCHEMA, "snapshot", params["id"], "origin", origin, origin_time,
           "Bronze / Silver / Gold", *after[0][:3])
@@ -361,14 +386,17 @@ def main(command):
         print(source.SOURCE_NAME, len(rows), "validated records", digest(payload))
         if os.getenv("RUNNER_TEMP"):
             path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
-            with path.open("x", encoding="utf-8") as output:
-                output.write(encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]))
+            data = encode([now.isoformat(), rows, os.environ["GITHUB_SHA"]]).encode()
+            with path.open("xb") as output:
+                output.write(data)
+            record_fetch(data)
     elif command == "publish":
         path = Path(os.environ["RUNNER_TEMP"]) / "public-window.json"
         with path.open("rb") as staged:
             data = staged.read(MAX_STAGING_BYTES + 1)
         if len(data) > MAX_STAGING_BYTES:
             raise ValueError("Public staged window is oversized")
+        verify_fetch(data, "FDA_SNAPSHOT_DIGEST")
         document = parse_json(data)
         if not isinstance(document, list) or len(document) != 3:
             raise ValueError("Invalid public staged window")

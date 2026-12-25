@@ -19,6 +19,7 @@ class HistoryPublicationTest(unittest.TestCase):
         fetched = datetime(2026, 1, 4, 23, 59, tzinfo=timezone.utc)
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
             "RUNNER_TEMP": directory, "GITHUB_SHA": "a" * 40, "GITHUB_REF": "refs/heads/main",
+            "GITHUB_OUTPUT": str(Path(directory) / "fetch.outputs"),
         }), patch.object(publisher, "datetime", wraps=datetime) as clock:
             def build(path, day):
                 self.assertEqual(day, fetched.date())
@@ -190,10 +191,12 @@ class HistoryPublicationTest(unittest.TestCase):
             receipt = Path(directory) / "public-history.json"
             for contents in invalid:
                 receipt.write_text(contents)
+                os.environ["FDA_HISTORY_DIGEST"] = publisher.refresh.digest(contents)
                 with self.assertRaises(ValueError):
                     publisher.main("publish")
             publish.assert_not_called()
             receipt.write_text(valid)
+            os.environ["FDA_HISTORY_DIGEST"] = publisher.refresh.digest(valid)
             publisher.main("publish")
             publish.assert_called_once_with(receipt.with_suffix(".parquet"), revision, digest, OBSERVED)
 
