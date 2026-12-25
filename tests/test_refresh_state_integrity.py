@@ -90,3 +90,35 @@ def test_gold_plan_cannot_accept_exhausted_sequence_for_required_new_publication
     assert gold_publication.build_gold_plan(spark, "fixture", [])["gold"] == []
     with pytest.raises(RuntimeError, match="sequence"):
         gold_publication.build_gold_plan(spark, "fixture", ["adr_reference"])
+
+
+@pytest.mark.parametrize("handoff", [("123 ", "aee26e90-1eea-4a51-948b-30fa23e4a89c"),
+                                    ("123", " aee26e90-1eea-4a51-948b-30fa23e4a89c"),
+                                    (123, "aee26e90-1eea-4a51-948b-30fa23e4a89c")])
+def test_scheduled_widgets_do_not_normalize_malformed_identity(handoff):
+    widgets = Mock()
+    widgets.get.side_effect = handoff
+    with pytest.raises(RuntimeError, match="exact committed Bronze poll"):
+        state.scheduled_handoff(SimpleNamespace(widgets=widgets))
+
+
+@pytest.mark.parametrize("document", ['{"poll_id":"poll","job_run_id":null}',
+                                      '{"poll_id":"poll","job_run_id":" 123 "}',
+                                      '{"poll_id":"poll","job_run_id":true}'])
+def test_refresh_state_rejects_malformed_explicit_writer_identity(document):
+    with pytest.raises(RuntimeError, match="writer identity"):
+        state.parse_state({"status": "started", "poll_id": "poll", "plan": document})
+
+
+def test_refresh_state_plan_json_has_a_byte_bound_before_parsing(monkeypatch):
+    monkeypatch.setattr(state, "MAX_PLAN_BYTES", 50, raising=False)
+    with pytest.raises(RuntimeError, match="byte budget"):
+        state.parse_state({"status": "started", "poll_id": "poll",
+                           "plan": '{"poll_id":"poll","extra":"' + 'x' * 50 + '"}'})
+
+
+@pytest.mark.parametrize("selected", ["adr_reference", ["adr_reference", "adr_reference"], None])
+def test_malformed_or_duplicate_gold_selections_do_not_touch_catalog(selected, monkeypatch):
+    monkeypatch.setattr(gold, "read_head", lambda *_: pytest.fail("Invalid selection reached warehouse"))
+    with pytest.raises(ValueError, match="Gold source"):
+        gold.build_gold_plan(None, "fixture", selected)

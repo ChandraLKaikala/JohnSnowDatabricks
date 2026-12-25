@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -36,11 +37,11 @@ class HistoryPublicationTest(unittest.TestCase):
 
     def test_existing_keys_are_checked_before_the_merge(self):
         marker = publisher.MARKER
-        for matches, can_merge in (([["2", "1"]], False), ([["1", "1"]], True)):
+        for matches, can_merge in (([["3", "2"]], False), ([["2", "2"]], True)):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "5", "0"]], matches, [], [["1", "1", "0"]],
+                    [["2", "2", "5", "0", "1"]], matches, [], [["2", "2", "0"]],
                 ]
                 batch = Path(directory) / "batch.parquet"
                 batch.write_bytes(b"PAR1fixturePAR1")
@@ -48,6 +49,7 @@ class HistoryPublicationTest(unittest.TestCase):
                 with (
                     patch.object(publisher.refresh, "statement", side_effect=responses) as sql,
                     patch.object(publisher, "files_request") as files,
+                    patch.object(publisher.history, "coverage_dates", return_value=(date(2025, 1, 1),) * 2),
                     patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
                 ):
                     if can_merge:
@@ -180,7 +182,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with (
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["1", "1", "8", "1"]],
+                    [["1", "1", "8", "1", "1"]],
                 ]) as sql,
                 patch.object(publisher, "files_request"),
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
@@ -188,3 +190,22 @@ class HistoryPublicationTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "evidence"):
                     publisher.publish(path, "a" * 40, digest)
                 self.assertTrue(all("MERGE INTO" not in call.args[0] for call in sql.call_args_list))
+
+    def test_staged_history_only_merges_complete_nonfuture_single_index_batches(self):
+        start = date(2025, 1, 1)
+        for evidence in (["1", "1", "5", "0", "1"], ["2", "2", "5", "1", "1"],
+                         ["2", "2", "5", "0", "2"], ["2", "2", "5", "0", "0"]):
+            with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "batch.parquet"
+                path.write_bytes(b"PAR1fixturePAR1")
+                with patch.object(publisher.refresh, "statement", side_effect=[
+                    [], [[publisher.MARKER]], [], [[publisher.MARKER, "MANAGED"]], [], [evidence],
+                ]) as sql, patch.object(publisher, "files_request"), patch.object(
+                    publisher.history, "coverage_dates", return_value=(start, start),
+                ), patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}):
+                    with self.assertRaisesRegex(ValueError, "batch has"):
+                        publisher.publish(path, "a" * 40, publisher.file_digest(path))
+                proof, params = sql.call_args.args
+                self.assertIn("effective_date NOT BETWEEN", proof)
+                self.assertIn("source_last_updated > CAST(:today AS DATE)", proof)
+                self.assertEqual((params["coverage_start"], params["coverage_end"]), (start.isoformat(),) * 2)

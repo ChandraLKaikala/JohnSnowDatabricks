@@ -251,6 +251,20 @@ using its evidence, and cannot replace a previously recorded input digest.
 
 The read-only schedule diagnostic uses a single UTC cutoff for its bounded Jobs history. It reports tied periodic timestamps as ambiguous, and a terminated run without a result as unavailable rather than as a failed execution.
 
+Jobs history with duplicate JSON fields, unsupported trigger and status values,
+or contradictory run timestamps cannot establish a missing or successful schedule.
+A terminal `SUCCESS_WITH_FAILURES` remains visible as `SUCCEEDED_WITH_FAILURES`
+without serving as evidence of a fully successful scheduled run.
+
+Deployment evidence accepts successful stages only after their prerequisites and
+checks their recorded order when resuming. A status-only check may record source
+validation as skipped before its read-only authentication. The summary command
+accepts an existing evidence file and no mutation arguments.
+
+Saved plans and live job readback compare all inherited job parameter defaults
+and full pipeline task options. Protected jobs reject classic compute overrides,
+task libraries outside the reviewed serverless environment and Git source routing.
+
 The saved deployment plan must use the supported integer schema version and object-shaped entries. The guard checks both the current binding and any explicitly proposed identity before an in-place update.
 
 The credential check validates one bounded Jobs API response. Error-shaped payloads, ambiguous JSON, and malformed job identities cannot certify authentication.

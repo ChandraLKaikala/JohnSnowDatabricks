@@ -207,5 +207,45 @@ class ScheduleStatusTests(unittest.TestCase):
                 self.assertEqual(summarize(self.schedule, [run], self.now)["status"],
                                  "HISTORY_NOT_EVALUATED")
 
+    def test_unknown_history_trigger_lifecycle_and_result_are_unavailable(self):
+        for run in (fake_run(101, self.tick, trigger=" NEW_TRIGGER "),
+                    fake_run(102, self.tick, state="NEW_LIFECYCLE", result=None),
+                    fake_run(103, self.tick, result="NEW_RESULT")):
+            with self.subTest(run=run):
+                evidence = summarize(self.schedule, [run], self.now)
+                self.assertEqual(evidence["status"], "HISTORY_NOT_EVALUATED")
+                self.assertIsNone(evidence["last_failure"])
+
+    def test_confirmed_partial_success_is_not_relabelled_failure(self):
+        record = fake_run(101, self.tick, result="SUCCESS_WITH_FAILURES")
+        result = summarize(self.schedule, [record], self.now)
+        self.assertEqual(result["status"], "SUCCEEDED_WITH_FAILURES")
+        self.assertIsNone(result["latest_scheduled_success"])
+        self.assertEqual(result["last_failure"], record)
+
+    def test_invalid_termination_chronology_and_duration_cannot_certify_success(self):
+        record = fake_run(101, self.tick)
+        stamp = record["start_time"]
+        for metadata in ({"end_time": stamp - 1}, {"end_time": int(self.now.timestamp() * 1000) + 1},
+                         {"end_time": False}, {"end_time": 0}, {"run_duration": -1},
+                         {"run_duration": False}):
+            with self.subTest(metadata=metadata):
+                evidence = summarize(self.schedule, [{**record, **metadata}], self.now)
+                self.assertEqual(evidence["status"], "HISTORY_NOT_EVALUATED")
+        active = fake_run(102, self.tick, state="RUNNING", result=None)
+        self.assertEqual(summarize(self.schedule, [{**active, "end_time": 0, "run_duration": 0}],
+                                   self.now)["status"], "IN_PROGRESS")
+
+    @patch("databricks_schedule_status.subprocess.run")
+    def test_history_rejects_duplicate_fields_and_nonfinite_json(self, cli):
+        record = {**fake_run(101, self.tick), "job_id": 42}
+        raw = json.dumps([record])
+        for response in (raw.replace('"job_id": 42', '"job_id": 43, "job_id": 42'),
+                         raw.replace('"job_id": 42', '"job_id": 42, "run_duration": NaN')):
+            with self.subTest(response=response):
+                cli.return_value = SimpleNamespace(stdout=response)
+                with self.assertRaisesRegex(SystemExit, "bounded run history"):
+                    recent_runs("42", self.now)
+
 if __name__ == "__main__":
     unittest.main()

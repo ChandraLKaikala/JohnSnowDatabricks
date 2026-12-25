@@ -14,6 +14,8 @@ class EvidenceTests(unittest.TestCase):
 
     def test_unexecuted_stages_are_not_claimed(self):
         result = self.record()
+        for stage in ("source_validation", "workspace_authentication", "plan"):
+            record_stage(result, stage, "passed")
         record_stage(result, "core_deployment", "passed")
         self.assertEqual(result["stages"]["model_acceptance"]["status"], "not_run")
         self.assertEqual(result["stages"]["optional_app"]["status"], "not_run")
@@ -57,6 +59,8 @@ class EvidenceTests(unittest.TestCase):
 
     def test_identical_stage_repeat_preserves_original_evidence_time(self):
         result = self.record()
+        record_stage(result, "source_validation", "passed")
+        record_stage(result, "workspace_authentication", "passed")
         record_stage(result, "plan", "passed")
         result["stages"]["plan"]["observed_at"] = "2026-01-01T00:00:00+00:00"
         record_stage(result, "plan", "passed")
@@ -137,6 +141,54 @@ class EvidenceTests(unittest.TestCase):
             ]), self.assertRaisesRegex(ValueError, "existing record"):
                 main()
             self.assertFalse(output.exists())
+
+    def test_release_stage_cannot_claim_success_before_prerequisites(self):
+        result = self.record()
+        for stage in ("workspace_authentication", "plan", "core_deployment", "core_readback", "optional_app"):
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "prerequisite"):
+                record_stage(result, stage, "passed")
+        self.assertTrue(all(stage == {"status": "not_run"} for stage in result["stages"].values()))
+        record_stage(result, "source_validation", "failed")
+        with self.assertRaisesRegex(ValueError, "prerequisite"):
+            record_stage(result, "workspace_authentication", "passed")
+
+    def test_resumed_stage_cannot_precede_prerequisite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            record = self.record()
+            record["observed_at"] = "2026-01-01T00:00:00+00:00"
+            record["stages"]["source_validation"] = {
+                "status": "passed", "observed_at": "2026-01-03T00:00:00+00:00",
+            }
+            record["stages"]["workspace_authentication"] = {
+                "status": "passed", "observed_at": "2026-01-02T00:00:00+00:00",
+            }
+            save_record(record, path)
+            with self.assertRaisesRegex(ValueError, "prerequisite chronology"):
+                load_record(path, self.record())
+
+    def test_combining_summary_and_mutation_is_rejected_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            save_record(self.record(), path)
+            original = path.read_bytes()
+            with patch.dict("os.environ", {"GITHUB_RUN_ID": "12", "GITHUB_RUN_ATTEMPT": "1"}):
+                with patch("sys.argv", [
+                    "release_evidence.py", str(path), "--repository", "ChandraLKaikala/retail-ai-free-edition",
+                    "--commit", "a" * 40, "--target", "free", "--operation", "deploy",
+                    "--summary", "--stage", "source_validation", "--status", "passed",
+                ]), self.assertRaisesRegex(ValueError, "read-only"):
+                    main()
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_resumed_evidence_requires_the_canonical_timestamp_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            record = self.record()
+            record["observed_at"] = "20260101T000000Z"
+            save_record(record, path)
+            with self.assertRaisesRegex(ValueError, "timestamp"):
+                load_record(path, self.record())
 
 
 if __name__ == "__main__":

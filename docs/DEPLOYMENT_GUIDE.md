@@ -200,3 +200,4 @@ enables this fallback. A Jobs task value, a missing Jobs value or a lookup
 error stops the task before Spark access. Inspect the existing receipt and
 repair Bronze first if the original run could not publish its task value. The
 Marketplace authorization check remains a prerequisite for both paths.
+- Scheduled recovery requires exact unpadded job and poll widget identities. Persisted refresh plans have a 128 KiB JSON budget and reject malformed explicit writer IDs. Older plans without a writer field remain readable for interactive review. Gold planning rejects duplicate source selections before reading publication state.

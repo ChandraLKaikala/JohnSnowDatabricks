@@ -2,6 +2,7 @@
 
 from datetime import datetime, time, timedelta, timezone
 import json
+import math
 import re
 import subprocess
 import sys
@@ -15,6 +16,12 @@ ACTIVE_STATES = {"PENDING", "RUNNING", "TERMINATING", "WAITING_FOR_RETRY", "QUEU
 HISTORY_LIMIT = 25
 GRACE = timedelta(hours=2)
 TERMINAL_STATES = {"TERMINATED", "SKIPPED", "INTERNAL_ERROR"}
+TRIGGER_TYPES = {"CONTINUOUS", "CONTINUOUS_RESTART", "FILE_ARRIVAL", "JOB_COMPLETION",
+                 "MODEL", "ONE_TIME", "PERIODIC", "RETRY", "RUN_JOB_TASK", "TABLE"}
+RESULT_STATES = {"CANCELED", "DISABLED", "EXCLUDED", "FAILED", "MAXIMUM_CONCURRENT_RUNS_REACHED",
+                 "SUCCESS", "SUCCESS_WITH_FAILURES", "TIMEDOUT", "UPSTREAM_CANCELED", "UPSTREAM_FAILED"}
+UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+MAX_HISTORY_BYTES = 2_000_000
 
 
 def latest_daily_tick(schedule, now):
@@ -44,7 +51,7 @@ def latest_daily_tick(schedule, now):
 
 
 def start_time(run):
-    return datetime.fromtimestamp(run["start_time"] / 1000, tz=timezone.utc)
+    return UNIX_EPOCH + timedelta(milliseconds=run["start_time"])
 
 
 def validated_history(runs, now, history_limit):
@@ -58,21 +65,30 @@ def validated_history(runs, now, history_limit):
         identity = run.get("run_id")
         stamp = run.get("start_time")
         state = run.get("state")
+        trigger = run.get("trigger")
         if (type(identity) is not int or identity <= 0 or identity in seen
                 or type(stamp) is not int or stamp <= 0
                 or not isinstance(state, dict)
-                or not isinstance(run.get("trigger"), str) or not run["trigger"].strip()
-                or not isinstance(state.get("life_cycle_state"), str)
-                or not state["life_cycle_state"].strip()):
+                or not isinstance(trigger, str) or trigger not in TRIGGER_TYPES):
             return None
-        lifecycle = state["life_cycle_state"]
+        lifecycle = state.get("life_cycle_state")
         result = state.get("result_state")
-        if result is not None and (not isinstance(result, str) or not result.strip()):
+        if not isinstance(lifecycle, str) or lifecycle not in ACTIVE_STATES | TERMINAL_STATES:
             return None
-        if result == "SUCCESS" and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+        if result is not None and (not isinstance(result, str) or result not in RESULT_STATES):
+            return None
+        if result in {"SUCCESS", "SUCCESS_WITH_FAILURES"} and lifecycle not in ACTIVE_STATES | {"TERMINATED"}:
+            return None
+        duration = run.get("run_duration")
+        if duration is not None and (type(duration) is not int or duration < 0):
             return None
         try:
             if start_time(run) > now:
+                return None
+            end = run.get("end_time")
+            if end is not None and (type(end) is not int or end < 0
+                    or (end == 0 and lifecycle == "TERMINATED" and result is not None)
+                    or (end > 0 and (end < stamp or UNIX_EPOCH + timedelta(milliseconds=end) > now))):
                 return None
         except (ValueError, OverflowError, OSError, TypeError):
             return None
@@ -131,6 +147,8 @@ def summarize(schedule, runs, now, history_limit=HISTORY_LIMIT):
                 if any(run in failed for run in expected_window)
                 else "SUCCEEDED"
             )
+        elif result["life_cycle_state"] == "TERMINATED" and result.get("result_state") == "SUCCESS_WITH_FAILURES":
+            status = "SUCCEEDED_WITH_FAILURES"
         elif result.get("life_cycle_state") in TERMINAL_STATES:
             status = ("RUN_STATE_NOT_EVALUATED" if result["life_cycle_state"] == "TERMINATED"
                       and result.get("result_state") is None else "UNSUCCESSFUL")
@@ -161,7 +179,10 @@ def recent_runs(job_id, now):
             text=True,
             timeout=30,
         )
-        data = json.loads(call.stdout)
+        if len(call.stdout.encode("utf-8")) > MAX_HISTORY_BYTES:
+            raise ValueError("Oversized Jobs history")
+        data = json.loads(call.stdout, object_pairs_hook=unique_fields,
+                          parse_constant=invalid_number, parse_float=finite_number)
         if not isinstance(data, list) or any(
             not isinstance(run, dict) or type(run.get("job_id")) is not int
             or str(run["job_id"]) != job_id
@@ -171,6 +192,24 @@ def recent_runs(job_id, now):
         return data
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit(f"Could not read the bounded run history for job {job_id}.")
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate Jobs field")
+        result[key] = value
+    return result
+
+
+def invalid_number(_):
+    raise ValueError("Nonfinite Jobs number")
+
+
+def finite_number(value):
+    parsed = float(value)
+    return parsed if math.isfinite(parsed) else invalid_number(value)
 
 
 def marketplace_refresh_note(resource, settings):

@@ -10,6 +10,10 @@ from pyspark.sql.types import LongType, StringType
 
 from gold_publication import GOLD_MARTS, MART_NAMES, MAX_PUBLICATION_SEQUENCE, build_gold_plan
 
+MAX_PLAN_BYTES = 128 * 1024
+JOB_RUN_ID = re.compile(r"[1-9][0-9]{0,31}")
+POLL_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
 SILVER_MARTS = {
     "adr_reference": ("adr_reference_current", "adr_reference_quarantine"),
     "chemical_annotations": ("chemical_evidence_current",),
@@ -65,9 +69,9 @@ def scheduled_handoff(dbutils):
     widgets = dbutils.widgets
     widgets.text("job_run_id", "")
     widgets.text("bronze_poll_id", "")
-    run_id = widgets.get("job_run_id").strip()
-    poll_id = widgets.get("bronze_poll_id").strip()
-    if not run_id and not poll_id:
+    run_id = widgets.get("job_run_id")
+    poll_id = widgets.get("bronze_poll_id")
+    if run_id == "" and poll_id == "":
         # taskValues.get returns debugValue only outside Jobs. A missing
         # value in a job returns default or raises, never enabling repair.
         interactive = "interactive-" + uuid4().hex
@@ -81,8 +85,8 @@ def scheduled_handoff(dbutils):
         if observed != interactive:
             raise RuntimeError("Jobs require a committed Bronze hand-off. Blank parameters are for interactive repair.")
         return "", ""
-    if (not re.fullmatch(r"[1-9][0-9]{0,31}", run_id)
-            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", poll_id)):
+    if (type(run_id) is not str or not JOB_RUN_ID.fullmatch(run_id)
+            or type(poll_id) is not str or not POLL_ID.fullmatch(poll_id)):
         raise RuntimeError("Scheduled DrugSafety task requires an exact committed Bronze poll hand-off.")
     return run_id, poll_id
 
@@ -120,14 +124,20 @@ def _finite_float(value):
 def parse_state(row):
     if row["status"] not in ("started", "succeeded", "quality_failed"):
         raise RuntimeError("Invalid refresh state status.")
+    encoded = row["plan"]
+    if type(encoded) is not str or len(encoded) > MAX_PLAN_BYTES or len(encoded.encode("utf-8")) > MAX_PLAN_BYTES:
+        raise RuntimeError("Invalid refresh state plan byte budget.")
     try:
-        plan = json.loads(row["plan"], object_pairs_hook=_unique_json_object,
+        plan = json.loads(encoded, object_pairs_hook=_unique_json_object,
                           parse_float=_finite_float, parse_constant=_finite_float)
     except (TypeError, ValueError) as exc:
         raise RuntimeError("Invalid refresh state plan.") from exc
     if (not isinstance(plan, dict) or not isinstance(row["poll_id"], str)
             or not row["poll_id"].strip() or plan.get("poll_id") != row["poll_id"]):
         raise RuntimeError("Refresh state poll identity does not match its plan.")
+    job = plan.get("job_run_id", "")
+    if type(job) is not str or job and not JOB_RUN_ID.fullmatch(job):
+        raise RuntimeError("Refresh state has an invalid writer identity.")
     return row["status"], plan
 
 

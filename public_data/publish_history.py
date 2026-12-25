@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -122,6 +123,19 @@ WHEN NOT MATCHED THEN INSERT ({', '.join(fields)})
 """
 
 
+def staged_history_proof(staging, primary_key):
+    return f"""SELECT count(*), count(DISTINCT {primary_key}),
+       min(length(trim(CAST({primary_key} AS STRING)))),
+       count_if(effective_date IS NULL OR product_type IS NULL
+           OR effective_date NOT BETWEEN CAST(:coverage_start AS DATE) AND CAST(:coverage_end AS DATE)
+           OR product_type NOT IN ('HUMAN PRESCRIPTION DRUG', 'HUMAN OTC DRUG')
+           OR indexed_label_records IS NULL OR indexed_label_records < 0
+           OR source_last_updated IS NULL OR source_last_updated > CAST(:today AS DATE)
+           OR NOT ({primary_key} <=> concat(CAST(effective_date AS STRING), ':', product_type))),
+       count(DISTINCT source_last_updated)
+FROM {staging}"""
+
+
 def publish(path, revision, expected_digest):
     columns, primary_key = sql_contract()
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or file_digest(path) != expected_digest:
@@ -163,19 +177,16 @@ def publish(path, revision, expected_digest):
     remote = f"/Volumes/{catalog}/{namespace}/{VOLUME}/{attempt}-{expected_digest}.parquet"
     staging = f"read_files('{remote}', format => 'parquet')"
     files_request("PUT", remote, path, expected_digest=expected_digest)
-    result = sql(f"""SELECT count(*), count(DISTINCT {primary_key}),
-       min(length(trim(CAST({primary_key} AS STRING)))),
-       count_if(effective_date IS NULL OR product_type IS NULL
-           OR product_type NOT IN ('HUMAN PRESCRIPTION DRUG', 'HUMAN OTC DRUG')
-           OR indexed_label_records IS NULL OR indexed_label_records < 0
-           OR source_last_updated IS NULL
-           OR NOT ({primary_key} <=> concat(CAST(effective_date AS STRING), ':', product_type)))
-FROM {staging}""")
-    if (len(result) != 1 or len(result[0]) != 4
+    today = datetime.now(timezone.utc).date()
+    start, end = history.coverage_dates(today)
+    expected_rows = (1 + (end - start).days) * len(history.source.PRODUCT_TYPES)
+    result = sql(staged_history_proof(staging, primary_key),
+                 {"coverage_start": start.isoformat(), "coverage_end": end.isoformat(), "today": today.isoformat()})
+    if (not 0 < expected_rows <= MAX_ROWS or len(result) != 1 or len(result[0]) != 5
             or any(type(value) is not str or not re.fullmatch(r"0|[1-9][0-9]{0,18}", value)
                    for value in result[0])
-            or not 0 < int(result[0][0]) <= MAX_ROWS or result[0][0] != result[0][1]
-            or int(result[0][2]) < 1 or result[0][3] != "0"):
+            or result[0][:2] != [str(expected_rows)] * 2
+            or int(result[0][2]) < 1 or result[0][3:] != ["0", "1"]):
         raise ValueError("History batch has missing, invalid, duplicated or oversized record evidence")
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key})
