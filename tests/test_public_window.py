@@ -46,6 +46,7 @@ class PublicWindowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "oversized"):
                 runner.main("publish")
             path.write_text(json.dumps({"observed": "invalid", "rows": ROWS, "revision": SHA}))
+            os.environ["FDA_SNAPSHOT_DIGEST"] = runner.digest(path.read_text())
             with self.assertRaisesRegex(ValueError, "staged window"):
                 runner.main("publish")
             publish.assert_not_called()

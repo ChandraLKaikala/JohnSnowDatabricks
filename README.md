@@ -1,6 +1,6 @@
 # DrugSafety360 — Public drug labeling and gated reference analytics
 
-The [public openFDA pipeline](public_data/README.md) tracks weekly counts of indexed U.S. human drug labeling documents by effective date. It uses a separate public endpoint and does not require a Marketplace grant.
+The [public openFDA pipeline](public_data/README.md) tracks weekly counts of indexed U.S. human drug labeling documents by effective date. It uses a separate public endpoint and does not require a Marketplace grant. GitHub Actions checks the snapshot and history against independent fetch-step digests before publication.
 
 The historical loader queries daily openFDA counts for human prescription and over-the-counter drug labels from 2010 onward. The history reflects the FDA’s current index, where older effective dates are sparse. [History and table guide](public_data/HISTORY.md) · [FDA Drug Labeling dataset](https://open.fda.gov/apis/drug/label/) · [Direct FDA API example for 2025 counts by type](https://api.fda.gov/drug/label.json?search=effective_time%3A%5B20250101%20TO%2020251231%5D%20AND%20%28openfda.product_type.exact%3A%22HUMAN%20PRESCRIPTION%20DRUG%22%20OR%20openfda.product_type.exact%3A%22HUMAN%20OTC%20DRUG%22%29&count=openfda.product_type.exact&limit=2)
 

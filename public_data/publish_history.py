@@ -267,13 +267,17 @@ def main(command):
             raise ValueError("Public history scratch file already exists")
         observed = datetime.now(timezone.utc)
         history.build(path, observed.date())
-        with receipt.open("x", encoding="utf-8") as stream:
-            json.dump({"revision": revision, "digest": file_digest(path), "observed_at": observed.isoformat()}, stream)
+        data = refresh.encode({"revision": revision, "digest": file_digest(path),
+                               "observed_at": observed.isoformat()}).encode()
+        with receipt.open("xb") as stream:
+            stream.write(data)
+        refresh.record_fetch(data)
     elif command == "publish":
         with receipt.open("rb") as stream:
             raw_manifest = stream.read(513)
         if len(raw_manifest) > 512:
             raise ValueError("Unverified public history manifest")
+        refresh.verify_fetch(raw_manifest, "FDA_HISTORY_DIGEST")
         manifest = json.loads(raw_manifest, object_pairs_hook=unique_receipt_fields)
         if (not isinstance(manifest, dict) or set(manifest) != {"revision", "digest", "observed_at"}
                 or manifest["revision"] != revision or not isinstance(manifest["digest"], str)

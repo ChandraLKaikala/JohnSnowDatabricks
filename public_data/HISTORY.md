@@ -23,4 +23,6 @@ Before merging, the publisher checks the exact Parquet types and date-plus-produ
 
 The history publisher accepts only a managed Delta observations table. It validates the protected main revision before fetching. Its bounded receipt carries the revision, Parquet digest and canonical UTC fetch timestamp. Publication calculates coverage from that fetch date even if the UTC week changes between the two steps. A stale or future receipt, invalid run attempt, or invalid column contract stops before any warehouse request.
 
+GitHub Actions carries a separate SHA-256 digest of the receipt from the history fetch step. Publication verifies this digest before parsing the receipt. Replacing both the scratch receipt and the Parquet file cannot pass this check with the original step output. These checks assume a trusted Actions runner and workflow.
+
 The uploader rechecks the batch digest through the same open file handle it uploads. The staging path uses a canonical positive GitHub run ID and attempt.

@@ -109,6 +109,8 @@ jobs:
           done
       - name: Publish validated data to Databricks
         env:
+          FDA_SNAPSHOT_DIGEST: ${{ steps.fetch_snapshot.outputs.receipt_sha256 }}
+          FDA_HISTORY_DIGEST: ${{ steps.fetch_history.outputs.receipt_sha256 }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
         shell: bash
