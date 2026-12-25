@@ -20,6 +20,21 @@ class BudgetTests(unittest.TestCase):
             task("ingest", 100, retries=1), task("short", 50, ["ingest"]),
             task("long", 200, ["ingest"]), task("gate", 100, ["short", "long"])]}
 
+    def test_unreviewed_or_conflicting_task_forms_do_not_get_a_budget(self):
+        for field, value in (("custom_task", {}), ("condition_task", None)):
+            invalid = deepcopy(self.job)
+            if value is not None:
+                del invalid["tasks"][0]["notebook_task"]
+            invalid["tasks"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                execution_budget(invalid)
+
+    def test_condition_timeout_requires_an_integer(self):
+        for timeout in (False, 0.0):
+            branch = {"task_key": "test", "condition_task": {}, "timeout_seconds": timeout}
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                execution_budget({"timeout_seconds": 600, "tasks": [branch]})
+
     def test_branch_join_uses_critical_path(self):
         self.assertEqual(execution_budget(self.job)["critical_path_seconds"], 500)
 

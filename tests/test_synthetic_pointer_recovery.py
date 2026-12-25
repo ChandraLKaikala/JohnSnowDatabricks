@@ -59,6 +59,13 @@ def test_read_only_recovery_verifies_explicit_release_with_broken_pointer():
         state(manifest, receipt, ("active", "slot", target, "unexpected"))
         assert recovery_evidence(read, target)["pointer_state"] == "malformed"
 
+        future = datetime(2999, 1, 1)
+        state((*manifest, future), (*receipt, future))
+        with pytest.raises(RuntimeError, match="identity is invalid"):
+            recovery_evidence(read, target)
+        state(manifest, receipt, ("active", "slot", target, None, future))
+        assert recovery_evidence(read, target)["pointer_state"] == "malformed"
+
         state(manifest, receipt, ("attempt", "open", other, '{"status":"started"}'))
         with pytest.raises(RuntimeError, match="Open or unreadable"):
             recovery_evidence(read, target)

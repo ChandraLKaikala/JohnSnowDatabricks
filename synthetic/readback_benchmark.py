@@ -36,6 +36,8 @@ def signature(rows):
         raise RuntimeError("Synthetic readback signature exceeds its BIGINT range.")
     if values[0] <= 0:
         raise RuntimeError("Benchmark requires a release with nonempty validated synthetic marts.")
+    if not -(2**63) * values[0] <= values[1] <= (2**63 - 1) * values[0]:
+        raise RuntimeError("Synthetic readback signature sum is impossible for the reported row count.")
     return tuple(values)
 
 

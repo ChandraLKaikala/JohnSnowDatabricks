@@ -1,6 +1,7 @@
 """Read the pinned generated data through Spark, independent of a workspace."""
 
 from datetime import datetime
+import json
 
 from py4j.protocol import Py4JJavaError
 from pyspark.sql import SparkSession
@@ -83,6 +84,22 @@ def test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases(spark):
         assert read("executive_metrics").collect() == []
 
     state(manifest, receipt)
+    for mart, field, value in (
+        ("executive_metrics", "warning_rows", 10000),
+        ("product_reference_summary", "unique_reactions", 10000),
+        ("product_reaction_associations", "reaction", None),
+        ("chemical_evidence_summary", "chemicals", 10000),
+    ):
+        damaged = []
+        for key, source, gold in generations:
+            data = json.loads(gold)
+            if mart in data:
+                data[mart][0][field] = value
+            damaged.append((key, source, encode(data)))
+        candidates(damaged)
+        with pytest.raises(Py4JJavaError, match="Invalid synthetic Gold mart evidence"):
+            read(mart).collect()
+
     candidates([*generations, generations[0]])
     assert read("executive_metrics").collect() == []
     candidates([(key, "chemical" if source == "adr" else source, gold) for key, source, gold in generations])
@@ -114,8 +131,12 @@ def test_typed_readback_distinguishes_empty_mart_from_damaged_payload(spark):
         return spark.sql(sql, args={"publication_id": release_id}).collect()
 
     assert read('{"frequency_mix": []}') == []
-    for payload in ('{}', '{"frequency_mix": null}', '{"frequency_mix": [null]}',
-                    '{"frequency_mix": [{"frequency": "common"}]}',
-                    '{"frequency_mix": [{"frequency": "common", "reference_rows": -1}]}'):
+    for payload in (
+            '{"frequency_mix": [{"frequency": "common", "reference_rows": 0}]}',
+            '{"frequency_mix": [{"frequency": null, "reference_rows": 1},'
+            ' {"frequency": null, "reference_rows": 2}]}',
+            '{}', '{"frequency_mix": null}', '{"frequency_mix": [null]}',
+            '{"frequency_mix": [{"frequency": "common"}]}',
+            '{"frequency_mix": [{"frequency": "common", "reference_rows": -1}]}'):
         with pytest.raises(Py4JJavaError, match="Invalid synthetic Gold mart evidence"):
             read(payload)

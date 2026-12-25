@@ -37,9 +37,23 @@ def mart_query(mart):
     expected_sources = ", ".join(f"'{name}'" for name in sorted(MARTS))
     schema = MART_SCHEMAS[mart]
     count_columns = [item.removesuffix(" BIGINT") for item in schema.split(", ") if item.endswith(" BIGINT")]
-    invalid_count = " OR ".join(f"row.{field} IS NULL OR row.{field} < 0" for field in count_columns)
+    total = "reference_rows" if source == "adr" else "annotation_rows"
+    invalid = [f"row.{field} IS NULL OR row.{field} < 0" for field in count_columns]
+    invalid.extend(f"row.{field} > row.{total}" for field in count_columns if field != total)
+    # Each non-executive row comes from one nonempty group of Silver rows.
+    keys = [item.split()[0] for item in schema.split(", ") if not item.endswith(" BIGINT")]
+    if keys:
+        invalid.append(f"row.{total} = 0")
+        for key in keys:
+            if key in ("product", "reaction"):
+                invalid.append(f"row.{key} IS NULL OR length(trim(row.{key})) = 0")
+    invalid_row = " OR ".join(invalid)
     scenarios = ", ".join(f"'{name}'" for name in SCENARIOS)
-    mart_shape = "size(mart_rows) <> 1 OR " if mart == "executive_metrics" else ""
+    if keys:
+        group_key = ", ".join(f"entry.{key}" for key in keys)
+        mart_shape = f"size(array_distinct(transform(mart_rows, entry -> struct({group_key})))) <> size(mart_rows)"
+    else:
+        mart_shape = "size(mart_rows) <> 1"
     return f"""WITH release AS (
     SELECT first(payload) AS payload, first(recorded_at) AS recorded_at
     FROM workspace.drugsafety360_synthetic.publication_state
@@ -76,7 +90,8 @@ def mart_query(mart):
     FROM projected
     WHERE source = '{source}'
 )
-SELECT inline(CASE WHEN mart_rows IS NULL OR {mart_shape}exists(mart_rows, row -> row IS NULL OR {invalid_count})
+SELECT inline(CASE WHEN mart_rows IS NULL OR {mart_shape}
+                       OR exists(mart_rows, row -> row IS NULL OR {invalid_row})
                    THEN raise_error('Invalid synthetic Gold mart evidence')
                    ELSE mart_rows END)
 FROM decoded

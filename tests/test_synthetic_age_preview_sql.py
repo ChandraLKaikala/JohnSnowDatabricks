@@ -1,5 +1,6 @@
 """Exercise the read-only age eligibility SQL over generated Spark snapshots."""
 
+from datetime import datetime
 import json
 
 from pyspark.sql import SparkSession
@@ -20,7 +21,8 @@ def test_age_preview_rejects_changed_or_ambiguous_immutable_evidence():
     receipt = ("attempt", "2" * 32, release_id, '{"status":"published","scenario":"baseline"}')
 
     def set_state(*rows):
-        schema = "kind string, id string, manifest_id string, payload string"
+        rows = [(*row, datetime(2025, 1, 1)) for row in rows]
+        schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
         spark.createDataFrame(rows, schema).createOrReplaceTempView("synthetic_release_state")
 
     def generation(identifier, gold="{}"):

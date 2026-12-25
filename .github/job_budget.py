@@ -39,13 +39,14 @@ def execution_budget(job):
             raise ValueError("Invalid or duplicate task key")
         if any(field in task for field in ("for_each_task", "run_job_task")):
             raise ValueError("Nested or conditional task budgets require a separate reviewed bound")
-        task_types = [field for field in task if field.endswith("_task") and task[field] is not None]
-        if len(task_types) != 1 or not isinstance(task[task_types[0]], dict):
+        task_types = [field for field in task if isinstance(field, str) and field.endswith("_task")]
+        if (len(task_types) != 1 or task_types[0] not in ("condition_task", "notebook_task")
+                or not isinstance(task[task_types[0]], dict)):
             raise ValueError("Expected exactly one job task type")
         conditional = task_types[0] == "condition_task"
         if conditional and (
-            {field for field in task if field.endswith("_task")} != {"condition_task"}
-            or any(task.get(field, 0) != 0 for field in ("timeout_seconds", "max_retries", "min_retry_interval_millis"))
+            any(nonnegative(task.get(field, 0), field) != 0
+                for field in ("timeout_seconds", "max_retries", "min_retry_interval_millis"))
             or task.get("retry_on_timeout", False) is not False
         ):
             raise ValueError("A condition task must be a non-compute branch without retries")

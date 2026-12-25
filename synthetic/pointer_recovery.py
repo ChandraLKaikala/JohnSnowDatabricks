@@ -19,8 +19,9 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
     reader = DeltaPublication(run_sql, schema_name=schema_name)
     state_table = reader.state_table
     release = literal(release_id)
+    observed = "CAST(CASE WHEN recorded_at <= current_timestamp() THEN recorded_at END AS STRING)"
     statement = f"""
-        SELECT 'active' AS category, id, manifest_id, payload, CAST(recorded_at AS STRING) AS observed_at
+        SELECT 'active' AS category, id, manifest_id, payload, {observed} AS observed_at
           FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table}
                 WHERE kind='active' LIMIT 3)
         UNION ALL
@@ -29,11 +30,11 @@ def recovery_evidence(run_sql, release_id, *, schema_name=SCHEMA_NAME):
                   AND coalesce(get_json_object(payload, '$.status'), 'invalid')
                       NOT IN ('published', 'failed', 'abandoned', 'repaired', 'unchanged') LIMIT 1)
         UNION ALL
-        SELECT 'manifest', id, manifest_id, payload, CAST(recorded_at AS STRING)
+        SELECT 'manifest', id, manifest_id, payload, {observed}
           FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table} WHERE kind='manifest'
                 AND (id={release} OR manifest_id={release}) LIMIT 2)
         UNION ALL
-        SELECT 'receipt', id, manifest_id, payload, CAST(recorded_at AS STRING)
+        SELECT 'receipt', id, manifest_id, payload, {observed}
           FROM (SELECT id, manifest_id, payload, recorded_at FROM {state_table}
                 WHERE kind='attempt' AND manifest_id={release}
                   AND get_json_object(payload, '$.status')='published' LIMIT 2)

@@ -54,6 +54,8 @@ def _validate_typed_changes(details):
     fields = {"kind", "product", "substance", "reaction", "field", "before", "after"}
     if type(details) is not list:
         raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+    seen = {}
+    labels = {"term", "pt", "soc", "frequency", "warning", "trial", "postmarketing", "label_combination"}
     for row in details:
         if (type(row) is not dict or set(row) != fields
                 or row["kind"] not in ("added", "removed", "revised")
@@ -64,13 +66,33 @@ def _validate_typed_changes(details):
         if row["kind"] != "revised":
             if row["field"] is not None or row["before"] or row["after"]:
                 raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
-        elif type(row["field"]) is not str or not row["field"] or not row["before"] or not row["after"]:
+        elif (type(row["field"]) is not str or row["field"] not in labels
+              or not row["before"] or not row["after"]):
             raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+        key = (row["product"], row["substance"], row["reaction"])
+        fields_seen = seen.setdefault(key, set())
+        if (row["field"] in fields_seen or fields_seen and (
+                row["field"] in (None, "label_combination") or None in fields_seen or "label_combination" in fields_seen)):
+            raise RuntimeError("Synthetic manifest has conflicting typed change evidence.")
+        fields_seen.add(row["field"])
         for value in (*row["before"], *row["after"]):
             if (type(value) is not dict or set(value) != {"value", "count"}
                     or value["value"] is not None and type(value["value"]) is not str
                     or type(value["count"]) is not int or not 1 <= value["count"] <= 2**63 - 1):
                 raise RuntimeError("Synthetic manifest has invalid typed change evidence.")
+        if row["kind"] == "revised":
+            before, after = ({v["value"]: v["count"] for v in row[side]} for side in ("before", "after"))
+            if before == after or len(before) != len(row["before"]) or len(after) != len(row["after"]):
+                raise RuntimeError("Synthetic manifest has inconsistent typed change evidence.")
+
+
+def checked_details(changes):
+    try:
+        details = typed_changes(changes)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise RuntimeError("Malformed synthetic association change evidence.") from exc
+    _validate_typed_changes(details)
+    return details
 
 
 def manifest_payload(payload):
@@ -88,6 +110,8 @@ def manifest_payload(payload):
     # An explicitly typed empty list is valid and remains unchanged.
     if manifest.get("change_details") is not None:
         _validate_typed_changes(manifest["change_details"])
+        if "changes" in manifest and checked_details(manifest["changes"]) != manifest["change_details"]:
+            raise RuntimeError("Synthetic manifest disagrees with its recorded change evidence.")
     return manifest
 
 
@@ -182,8 +206,11 @@ class DeltaPublication:
 
     def active_manifest(self):
         rows = self.run_sql(f"""
-            SELECT active.id, active.payload, active.manifest_id,
-                   CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+            SELECT CASE WHEN active.recorded_at <= current_timestamp() THEN active.id END,
+                   active.payload, active.manifest_id,
+                   CASE WHEN manifest.id=manifest.manifest_id
+                              AND manifest.recorded_at = receipt.recorded_at
+                              AND manifest.recorded_at <= active.recorded_at THEN manifest.manifest_id END,
                    manifest.payload, receipt.id, receipt.payload
             FROM {self.state_table} AS active
             LEFT JOIN {self.state_table} AS manifest ON manifest.kind = 'manifest'
@@ -273,7 +300,7 @@ class DeltaPublication:
         if "contracts" in manifest:
             contracts = manifest["contracts"]
             if (not isinstance(contracts, dict) or set(contracts) != set(VERSIONS)
-                    or contracts[source] != expected):
+                    or contracts[source] not in (expected, tuple(expected))):
                 raise RuntimeError(f"{context} has an inconsistent manifest contract for {source}.")
         try:
             checks = validate(source, records, candidate)
@@ -375,6 +402,8 @@ class DeltaPublication:
                OR (kind='attempt' AND manifest_id={prior}
                    AND get_json_object(payload, '$.status')='published')
             HAVING count(*)=2
+               AND count(recorded_at)=2 AND min(recorded_at)=max(recorded_at)
+               AND max(recorded_at) <= current_timestamp()
                AND count_if(kind='manifest' AND id=manifest_id
                             AND get_json_object(payload, '$.scenario') IN ({scenarios}))=1
                AND count_if(kind='attempt' AND length(id)=32 AND id RLIKE '^[0-9a-f]{{32}}$')=1
@@ -409,6 +438,7 @@ class DeltaPublication:
                   AND EXISTS (
                     SELECT 1 FROM {self.state_table}
                     WHERE kind='active' AND id='slot' AND payload IS NULL
+                      AND recorded_at <= current_timestamp()
                       AND manifest_id <=> {literal(previous_id)}
                 ) AND {self._activation_baseline(previous_id)}
                   AND (SELECT count(*) FROM {self.state_table}
@@ -416,6 +446,7 @@ class DeltaPublication:
                   AND EXISTS (
                     SELECT 1 FROM {self.state_table}
                     WHERE kind='attempt' AND id={literal(attempt)}
+                      AND recorded_at <= current_timestamp()
                       AND manifest_id <=> {literal(previous_id)}
                       AND get_json_object(payload, '$.status')='started'
                 ) AND NOT EXISTS (
@@ -653,7 +684,7 @@ class DeltaPublication:
             if not rebuilt and previous.get("change_details") is not None:
                 if not isinstance(previous["change_details"], list):
                     raise RuntimeError("Synthetic baseline has invalid typed change evidence.")
-                if self.active_manifest()[0] != previous_id:
+                if self.active_manifest() != (previous_id, previous):
                     raise RuntimeError("Synthetic publication baseline changed during validation.")
                 outcome = "repaired" if repaired else "unchanged"
                 affected = self.finish_attempt(attempt, outcome, previous_id, {**report, "repaired": repaired})
@@ -666,13 +697,14 @@ class DeltaPublication:
             previous_schemas = previous.get("schemas", {})
             if rebuilt:
                 prior = {}
+                previous_inputs = fixture(previous["scenario"]) if previous else {}
                 for source, version in previous.get("generations", {}).items():
                     if version == generations[source]:
                         prior[source] = current[source]
                     else:
-                        old_candidate = self.generation(version)
-                        if old_candidate["source"] != source:
-                            raise RuntimeError("Synthetic baseline generation has mismatched source.")
+                        old_candidate, _ = self.verified_generation(
+                            previous, source, previous_inputs[source], "Synthetic baseline"
+                        )
                         prior[source] = json.loads(old_candidate["silver_rows"])["current"]
                 changes = change_summary(prior.get("adr", []), current["adr"])
                 changes["source_changes"] = {
@@ -694,7 +726,7 @@ class DeltaPublication:
                 "generations": generations,
                 "checks": checks,
                 "changes": changes,
-                "change_details": typed_changes(changes),
+                "change_details": checked_details(changes),
                 "contracts": contracts,
                 "schemas": schemas,
                 "schema_fingerprints": {source: fingerprint([schema]) for source, schema in schemas.items()},
