@@ -1,5 +1,6 @@
 """Fail-closed maintenance and source preflight tests; no workspace access."""
 import ast
+from decimal import Decimal
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -114,6 +115,48 @@ def test_preflight_rejects_ambiguous_columns_and_invalid_counts():
         spark.table.return_value.limit.return_value.count.return_value=count
         with pytest.raises(RuntimeError,match="invalid source count"):
             verify(spark,"fixture",{"a":["x"]})
+
+
+def test_preflight_rejects_case_insensitive_duplicate_sources_before_lookup():
+    verify = functions("00_source_preflight.py", {"verify_sources"}, {})["verify_sources"]
+    spark = Mock()
+    with pytest.raises(ValueError, match="Ambiguous source table"):
+        verify(spark, "fixture", {"Repeated": ["x"], "repeated": ["x"]})
+    spark.table.assert_not_called()
+
+
+def test_preflight_does_not_print_partial_success_or_impossible_counts(capsys):
+    verify = functions("00_source_preflight.py", {"verify_sources"}, {})["verify_sources"]
+    class Fixture:
+        columns = ["x"]
+        def __init__(self, rows):
+            self.rows = rows
+        def count(self):
+            return self.rows
+    frames = {"fixture.first": Fixture(1), "fixture.second": Fixture(2**63)}
+    with pytest.raises(RuntimeError, match="invalid source count"):
+        verify(NS(table=frames.__getitem__), "fixture", {"first": ["x"], "second": ["x"]}, True)
+    assert "OK:" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mistyped", ["TRUE", " true ", "", None, True])
+def test_source_count_widget_requires_explicit_mode(mistyped):
+    parse = functions("00_source_preflight.py", {"exact_count_requested"}, {})["exact_count_requested"]
+    with pytest.raises(ValueError, match="exact source count flag"):
+        parse(NS(get=lambda _: mistyped))
+
+
+def test_bronze_signature_requires_lossless_count_and_checksum_values():
+    scope = {"Decimal": Decimal, "BronzePollError": RuntimeError}
+    signature = functions("01_bronze_ingest.py", {"signature"}, scope)["signature"]
+    valid = {"source_rows": 2, "signature_first": Decimal("-12"), "signature_second": Decimal("17")}
+    assert signature(valid) == (2, Decimal("-12"), Decimal("17"))
+    assert signature(dict.fromkeys(valid)) == (0, None, None)
+    for change in ({"source_rows": True}, {"source_rows": -1}, {"source_rows": "2"},
+                   {"signature_first": None}, {"signature_second": Decimal("NaN")},
+                   {"signature_second": Decimal("1.5")}):
+        with pytest.raises(RuntimeError, match="snapshot signature"):
+            signature({**valid, **change})
 
 
 def test_positive_file_count_requires_a_positive_physical_byte_count():

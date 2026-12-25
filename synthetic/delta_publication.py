@@ -443,7 +443,8 @@ class DeltaPublication:
 
     def verify_recovered_publication(self, attempt, manifest_id, manifest, report):
         rows = self.run_sql(f"""
-            SELECT CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+            SELECT CASE WHEN manifest.id=manifest.manifest_id AND manifest.recorded_at=receipt.recorded_at
+                             AND manifest.recorded_at <= current_timestamp() THEN manifest.manifest_id END,
                    manifest.payload, receipt.id, receipt.payload
             FROM {self.state_table} AS manifest
             JOIN {self.state_table} AS receipt ON receipt.kind='attempt'
@@ -484,9 +485,12 @@ class DeltaPublication:
         return "published", manifest_id
 
     def rollback(self, target_id):
+        if type(target_id) is not str or not _RELEASE_ID.fullmatch(target_id):
+            raise ValueError("Rollback target must be a canonical synthetic release ID.")
         previous_id, previous = self.active_manifest()
         rows = self.run_sql(f"""
-            SELECT CASE WHEN manifest.id=manifest.manifest_id THEN manifest.manifest_id END,
+            SELECT CASE WHEN manifest.id=manifest.manifest_id AND manifest.recorded_at=attempt.recorded_at
+                             AND manifest.recorded_at <= current_timestamp() THEN manifest.manifest_id END,
                    manifest.payload, attempt.id, attempt.manifest_id,
                    attempt.payload, attempt.recorded_at
             FROM {self.state_table} AS manifest
@@ -512,7 +516,7 @@ class DeltaPublication:
             candidate, checks[source] = self.verified_generation(target, source, records, "Rollback target")
             current[source] = json.loads(candidate["silver_rows"])["current"]
         if previous_id == target_id:
-            if self.active_manifest()[0] != previous_id:
+            if self.active_manifest() != (previous_id, previous):
                 raise RuntimeError("Rollback baseline changed during validation.")
             return "unchanged", target_id
 
@@ -520,10 +524,8 @@ class DeltaPublication:
         report = {"scenario": target["scenario"], "previous_id": previous_id,
                   "rollback_target": target_id, "rebuilt": []}
         prior = {}
-        for source, generation_id in previous.get("generations", {}).items():
-            candidate = self.generation(generation_id)
-            if candidate["source"] != source:
-                raise RuntimeError("Rollback baseline generation has mismatched source.")
+        for source, records in fixture(previous["scenario"]).items() if previous else ():
+            candidate, _ = self.verified_generation(previous, source, records, "Rollback baseline")
             prior[source] = json.loads(candidate["silver_rows"])["current"]
         changes = change_summary(prior.get("adr", []), current["adr"])
         changes["source_changes"] = {

@@ -6,6 +6,7 @@
 # COMMAND ----------
 
 # DBTITLE 1,Pin UTC session timezone
+from decimal import Decimal
 import hashlib
 import json
 import re
@@ -62,7 +63,7 @@ class BronzePollError(RuntimeError):
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC **Cell 3:** For each table, compare the multiset of SHA-256 record hashes with the previous snapshot. Grouped hash counts retain **duplicate multiplicity**; a changed multiset leads to a new appended snapshot. Do not claim record-level CDC without a provider change feed or stable key.
+# MAGIC **Cell 3:** For each table, compare the multiset of SHA-256 record hashes with the previous snapshot. Grouped hash counts retain **duplicate multiplicity**; a changed multiset leads to a new appended snapshot. Missing or malformed signature evidence stops the poll.
 
 # COMMAND ----------
 
@@ -116,7 +117,15 @@ def snapshot_metrics():
 
 
 def signature(row):
-    return (int(row["source_rows"] or 0), row["signature_first"], row["signature_second"])
+    count = row["source_rows"]
+    checksums = row["signature_first"], row["signature_second"]
+    if count is None and checksums == (None, None):
+        return 0, *checksums
+    if (type(count) is not int or not 0 <= count <= 2**63 - 1
+            or any(type(value) is not Decimal or not value.is_finite()
+                   or value != value.to_integral_value() for value in checksums)):
+        raise BronzePollError("Incomplete Bronze snapshot signature evidence.")
+    return count, *checksums
 
 
 def compare_snapshot(new_frame, previous):
@@ -137,7 +146,7 @@ def compare_snapshot(new_frame, previous):
 
 # DBTITLE 1,Cell 4 — Ingest and validate
 # MAGIC %md
-# MAGIC **Cell 4:** Preflight all three sources before writes (no df.cache(); serverless rejects cache/persist). Verify retained and staged payload hashes against the selected columns and source lineage. Changed multisets get new snapshots; unchanged sources retain their actual snapshot IDs. A poll_run_id groups the records. Multi-table writes are NOT atomic.
+# MAGIC **Cell 4:** Preflight all three sources for unambiguous columns before writes. Require the exact scheduled writer ID or an empty interactive value. Verify retained and staged payload hashes against the selected columns and source lineage. Changed multisets get new snapshots; unchanged sources retain their actual snapshot IDs. A poll_run_id groups the records. Multi-table writes are NOT atomic.
 
 # COMMAND ----------
 
@@ -150,10 +159,9 @@ run_log = []
 # Interactive authorized runs retain the empty provenance value; unresolved job
 # templates and nonnumeric identities are rejected before any provider read/write.
 def validated_job_run_id(raw):
-    value = raw.strip()
-    if value and not re.fullmatch(r"[1-9][0-9]{0,31}", value):
+    if type(raw) is not str or raw and not re.fullmatch(r"[1-9][0-9]{0,31}", raw):
         raise ValueError("Invalid job_run_id; expected the numeric Databricks job run identity.")
-    return value
+    return raw
 
 
 dbutils.widgets.text("job_run_id", "")
@@ -190,6 +198,8 @@ try:
         column_fingerprint = None
         source_fqn = f"{SOURCE}.{physical_name}"
         source_df = spark.table(source_fqn)
+        if len({name.casefold() for name in source_df.columns}) != len(source_df.columns):
+            raise BronzePollError(f"Ambiguous source columns for {logical_name}.")
         missing = sorted(set(columns) - set(source_df.columns))
         if missing:
             raise BronzePollError(f"Source schema changed for {logical_name}: {missing}")

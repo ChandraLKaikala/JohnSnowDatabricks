@@ -1,5 +1,7 @@
 """Exercise the lost-acknowledgement readback using a generated Spark ledger."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from pyspark.sql import SparkSession
 
@@ -18,10 +20,12 @@ def test_lost_acknowledgement_requires_exact_historical_commit(monkeypatch):
     manifest_row = ("manifest", release, release, encode(manifest))
     receipt_row = ("attempt", attempt_id, release, encode({**report, "status": "published"}))
     newer_pointer = ("active", "slot", "b" * 32, None)
+    committed_at = datetime(2025, 1, 1, tzinfo=timezone.utc)
 
     def state(*rows):
-        spark.createDataFrame(rows, "kind string, id string, manifest_id string, payload string"
-                              ).createOrReplaceTempView("activation_readback_state")
+        schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
+        records = [(*row, committed_at) if len(row) == 4 else row for row in rows]
+        spark.createDataFrame(records, schema).createOrReplaceTempView("activation_readback_state")
 
     statements = []
 
@@ -56,6 +60,10 @@ def test_lost_acknowledgement_requires_exact_historical_commit(monkeypatch):
             (("manifest", release, "b" * 32, encode(manifest)), receipt_row),
             (manifest_row, receipt_row, ("attempt", "another_receipt", release, receipt_row[3])),
             (manifest_row, ("attempt", attempt_id, release, '{"status":"published"}')),
+            (manifest_row, (*receipt_row, committed_at + timedelta(seconds=1))),
+            (manifest_row, (*receipt_row, None)),
+            ((*manifest_row, datetime(2999, 1, 1, tzinfo=timezone.utc)),
+             (*receipt_row, datetime(2999, 1, 1, tzinfo=timezone.utc))),
         ):
             state(newer_pointer, *rows)
             with pytest.raises(RuntimeError, match="one exact manifest and receipt"):

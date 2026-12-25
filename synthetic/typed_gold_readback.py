@@ -2,7 +2,7 @@
 
 import argparse
 
-from synthetic.publication import MARTS
+from synthetic.publication import MARTS, SCENARIOS
 
 MART_SCHEMAS = {
     "executive_metrics": (
@@ -31,21 +31,24 @@ SOURCE_BY_MART = {mart: source for source, marts in MARTS.items() for mart in ma
 
 def mart_query(mart):
     """Return one SELECT bound to a named publication_id string parameter."""
-    if mart not in MART_SCHEMAS:
+    if type(mart) is not str or mart not in MART_SCHEMAS:
         raise ValueError("Select one of the seven synthetic Gold marts.")
     source = SOURCE_BY_MART[mart]
     expected_sources = ", ".join(f"'{name}'" for name in sorted(MARTS))
     schema = MART_SCHEMAS[mart]
     count_columns = [item.removesuffix(" BIGINT") for item in schema.split(", ") if item.endswith(" BIGINT")]
     invalid_count = " OR ".join(f"row.{field} IS NULL OR row.{field} < 0" for field in count_columns)
+    scenarios = ", ".join(f"'{name}'" for name in SCENARIOS)
+    mart_shape = "size(mart_rows) <> 1 OR " if mart == "executive_metrics" else ""
     return f"""WITH release AS (
-    SELECT first(payload) AS payload
+    SELECT first(payload) AS payload, first(recorded_at) AS recorded_at
     FROM workspace.drugsafety360_synthetic.publication_state
     WHERE kind = 'manifest' AND (id = :publication_id OR manifest_id = :publication_id)
       AND length(:publication_id) = 32 AND :publication_id RLIKE '^[0-9a-f]{{32}}$'
-    HAVING count(*) = 1 AND count_if(id = :publication_id AND manifest_id = id) = 1
+    HAVING count(*) = 1 AND count_if(id = :publication_id AND manifest_id = id
+        AND recorded_at IS NOT NULL AND recorded_at <= current_timestamp()) = 1
 ), receipt AS (
-    SELECT first(get_json_object(payload, '$.scenario')) AS scenario
+    SELECT first(get_json_object(payload, '$.scenario')) AS scenario, first(recorded_at) AS recorded_at
     FROM workspace.drugsafety360_synthetic.publication_state
     WHERE kind = 'attempt' AND manifest_id = :publication_id
       AND get_json_object(payload, '$.status') = 'published'
@@ -56,7 +59,8 @@ def mart_query(mart):
                      'MAP<STRING,STRING>', map('mode','FAILFAST')) AS generations
     FROM release CROSS JOIN receipt
     WHERE receipt.scenario = get_json_object(release.payload, '$.scenario')
-      AND length(trim(receipt.scenario)) > 0
+      AND receipt.scenario IN ({scenarios})
+      AND receipt.recorded_at = release.recorded_at
 ), projected AS (
     SELECT first(generation.source) AS source, first(generation.gold_rows) AS gold_rows
     FROM manifest
@@ -72,7 +76,7 @@ def mart_query(mart):
     FROM projected
     WHERE source = '{source}'
 )
-SELECT inline(CASE WHEN mart_rows IS NULL OR exists(mart_rows, row -> row IS NULL OR {invalid_count})
+SELECT inline(CASE WHEN mart_rows IS NULL OR {mart_shape}exists(mart_rows, row -> row IS NULL OR {invalid_count})
                    THEN raise_error('Invalid synthetic Gold mart evidence')
                    ELSE mart_rows END)
 FROM decoded

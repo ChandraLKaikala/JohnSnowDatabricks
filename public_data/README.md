@@ -18,6 +18,11 @@ A successful refresh adds one content-identified window to the managed Delta tab
 
 The refresh checks all three projections before inserting and reads back the payload digest and row counts afterward. The bootstrap requires the existing snapshot object to be a managed Delta table and the three projections to be views with the expected definition markers and reviewed SQL. Warehouse readback rejects displaced statement IDs, missing row or chunk counts, external results, unknown statement states, and inconsistent inline rows or column counts. The API may acknowledge a write without row metadata. The workflow still checks the committed results through independent reads. Public JSON parsing rejects numbers that overflow to infinity. An unchanged replay keeps the previous observation time and originating commit. The readback validates that metadata and rejects competing records at the latest observation time before reporting success. On a failed readback, inspect the warehouse statement and latest snapshot before retrying the workflow. The job serializes publishers. Do not run concurrent independent writers. The deployment lock also prevents new scheduled refreshes. To recover an older definition or window, review the retained snapshot and restore the selected contract through a tested PR. No automatic purge or migration of existing objects runs here.
 
+The publish step independently rechecks the staged JSON before accessing the
+warehouse. Only the reviewed count and label metadata fields are accepted. It
+reconciles exact business keys, dates, one FDA index update, and the bounded
+label samples with the corresponding daily counts.
+
 ```sql
 SELECT observed_at, source_name, snapshot_id, source_revision
 FROM workspace.drugsafety360_public.snapshots

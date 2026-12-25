@@ -35,7 +35,9 @@ def test_rollback_rejects_damaged_receipt_and_manifest_before_attempt(monkeypatc
     receipt = ("attempt", receipt_id, release, '{"status":"published","scenario":"baseline"}', stamp)
     schema = "kind string, id string, manifest_id string, payload string, recorded_at timestamp"
     publisher = DeltaPublication(lambda sql: spark.sql(sql.replace(STATE, "synthetic_rollback_fixture")).collect())
-    monkeypatch.setattr(publisher, "active_manifest", lambda: (prior, {"generations": generation_ids}))
+    monkeypatch.setattr(publisher, "active_manifest", lambda: (prior, {
+        "scenario": "baseline", "generations": generation_ids,
+    }))
     monkeypatch.setattr(publisher, "generation", generations.__getitem__)
     attempts, commits = [], []
     monkeypatch.setattr(publisher, "start_attempt", lambda *args: attempts.append(args))
@@ -52,6 +54,8 @@ def test_rollback_rejects_damaged_receipt_and_manifest_before_attempt(monkeypatc
             [manifest, ("attempt", receipt_id, release, '{"status":"published","scenario":"baseline","scenario":"baseline"}', stamp)],
             [manifest, ("attempt", "", release, receipt[3], stamp)],
             [manifest, (*receipt[:-1], None)],
+            [manifest, (*receipt[:-1], datetime(2026, 12, 11))],
+            [(*manifest[:-1], datetime(2999, 1, 1)), (*receipt[:-1], datetime(2999, 1, 1))],
             [manifest, receipt, ("manifest", release, prior, manifest[3], stamp)],
         ):
             spark.createDataFrame(damaged, schema).createOrReplaceTempView("synthetic_rollback_fixture")

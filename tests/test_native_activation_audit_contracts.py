@@ -125,3 +125,11 @@ def test_inventory_rejects_blank_workspace_account_before_listing():
     with pytest.raises(ValueError, match="canonical user home"):
         inventory()(workspace, "/Users/ ", 10, (PermissionError,))
     workspace.list.assert_not_called()
+
+
+@pytest.mark.parametrize("root", ["/Users/user ", "/Users/ user", "/Users/user\\other"])
+def test_inventory_rejects_noncanonical_home_before_listing(root):
+    workspace = Mock()
+    with pytest.raises(ValueError, match="canonical user home"):
+        inventory()(workspace, root, 10, (PermissionError,))
+    workspace.list.assert_not_called()

@@ -70,6 +70,11 @@ def test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases(spark):
         (manifest, (*receipt, None)),
         (manifest, (receipt[0], "", *receipt[2:])),
         (manifest, (*receipt[:3], '{"status":"published","scenario":"other"}')),
+        ((*manifest[:3], encode({"scenario": "other", "generations": generation_ids})),
+         (*receipt[:3], '{"status":"published","scenario":"other"}')),
+        ((*manifest, None), receipt),
+        (manifest, (*receipt, datetime(2026, 12, 11))),
+        ((*manifest, datetime(2999, 1, 1)), (*receipt, datetime(2999, 1, 1))),
         (manifest, receipt, ("attempt", "duplicate", publication_id, '{"status":"published"}')),
         (("manifest", publication_id, publication_id,
           encode({"scenario": "baseline", "generations": {"adr": generation_ids["adr"]}})), receipt),
@@ -85,8 +90,9 @@ def test_typed_queries_reconcile_all_marts_and_reject_ambiguous_releases(spark):
 
 
 def test_mart_selection_cannot_change_query_scope():
-    with pytest.raises(ValueError, match="synthetic Gold"):
-        mart_query("unknown")
+    for invalid in ("unknown", None, []):
+        with pytest.raises(ValueError, match="synthetic Gold"):
+            mart_query(invalid)
 
 
 def test_typed_readback_distinguishes_empty_mart_from_damaged_payload(spark):

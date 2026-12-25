@@ -51,6 +51,31 @@ def read_responses(responses):
     return source.feed(lambda _: next(payloads), TODAY)
 
 
+@pytest.mark.parametrize("row,key,value,message", [
+    (0, "record_type", "unreviewed", "shape"), (0, "unexpected", "raw text", "shape"),
+    (0, "record_key", "day:2026-12-13", "business key"),
+    (0, "coverage_start", "2026-09-22", "date or coverage"),
+    (0, "source_last_updated", "2026-12-15", "date or coverage"),
+    (0, "source_last_updated", "2026-12-12", "index dates"),
+    (2, "label_id", LABEL_ID.upper(), "identifiers"),
+    (2, "boxed_warning_present", 1, "label flags"),
+    (2, "label_version", "12", "positive signed 64-bit"),
+    (0, "indexed_label_records", 8, "sample coverage"),
+])
+def test_staged_snapshot_revalidates_each_mutated_field(responses, row, key, value, message):
+    candidate = read_responses(responses)
+    source.validate_staged_rows(candidate, TODAY)
+    candidate[row][key] = value
+    with pytest.raises(ValueError, match=message):
+        source.validate_staged_rows(candidate, TODAY)
+
+
+def test_duplicate_staged_business_keys_fail_even_with_distinct_payloads(responses):
+    candidate = read_responses(responses)
+    with pytest.raises(ValueError, match="duplicate staged FDA business key"):
+        source.validate_staged_rows([*candidate, {**candidate[2], "boxed_warning_present": False}], TODAY)
+
+
 def test_bounded_human_product_queries_and_primitive_rows(responses):
     payloads = iter(responses)
     requests = []

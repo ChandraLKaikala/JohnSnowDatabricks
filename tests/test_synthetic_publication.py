@@ -395,7 +395,7 @@ def test_rollback_rejects_unpublished_manifest_without_writing(monkeypatch):
     publisher = delta_publication.DeltaPublication(select)
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     with pytest.raises(RuntimeError, match="previously published"):
-        publisher.rollback("unpublished")
+        publisher.rollback("d" * 32)
     [statement] = statements
     assert statement.strip().startswith("SELECT")
     assert "get_json_object(attempt.payload, '$.status')='published'" in statement
@@ -725,7 +725,7 @@ def test_native_rollback_rejects_duplicate_successful_receipts(monkeypatch):
     publisher = delta_publication.DeltaPublication(query)
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("current", {}))
     with pytest.raises(RuntimeError, match="previously published synthetic manifest"):
-        publisher.rollback("ambiguous")
+        publisher.rollback("c" * 32)
     assert len(calls) == 1 and "JOIN" in calls[0] and "LIMIT 2" in calls[0]
 
 def test_dashboard_limits_publication_history_without_deleting_evidence(db):
@@ -762,19 +762,50 @@ def test_native_rollback_records_actual_reverse_changes(monkeypatch):
     new = make_manifest("label-change", newer)
     receipt = '{"status":"published","scenario":"baseline"}'
     stamp = "2026-12-10T00:00:00Z"
-    publisher = delta_publication.DeltaPublication(lambda _: [["old", json.dumps(old), "a" * 32, "old", receipt, stamp]])
+    old_id = "d" * 32
+    publisher = delta_publication.DeltaPublication(lambda _: [[old_id, json.dumps(old), "a" * 32, old_id, receipt, stamp]])
     monkeypatch.setattr(publisher, "active_manifest", lambda: ("new", new))
     monkeypatch.setattr(publisher, "generation", candidates.__getitem__)
     monkeypatch.setattr(publisher, "start_attempt", lambda *args: None)
     captured = []
     monkeypatch.setattr(publisher, "commit_publication",
                         lambda attempt, prior, identity, manifest, report: captured.append(manifest))
-    publisher.rollback("old")
+    publisher.rollback(old_id)
     [manifest] = captured
     assert ("Example B", "Compound B", "Reaction B") in manifest["changes"]["added_associations"]
     assert ("Example B", "Compound B", "Reaction C") in manifest["changes"]["removed_associations"]
     assert manifest["change_details"]
     assert set(manifest["changes"]["source_changes"]) == set(publication.MARTS)
+
+
+def test_rollback_rejects_noncanonical_target_before_touching_workspace():
+    calls = []
+    publisher = delta_publication.DeltaPublication(calls.append)
+    for target in ("noncanonical", None, "A" * 32):
+        with pytest.raises(ValueError, match="canonical synthetic release ID"):
+            publisher.rollback(target)
+    assert not calls
+
+
+def test_rollback_validates_previous_generation_before_recording_changes(monkeypatch):
+    publisher = delta_publication.DeltaPublication(lambda _: [])
+    target_id, previous_id = "a" * 32, "b" * 32
+    generations = {source: str(index) * 64 for index, source in enumerate(publication.MARTS, 1)}
+    manifest = {"scenario": "baseline", "generations": generations}
+    receipt = publication.encode({"status": "published", "scenario": "baseline"})
+    publisher.run_sql = lambda _: [[target_id, publication.encode(manifest), "c" * 32,
+                                    target_id, receipt, "2026-01-01T00:00:00Z"]]
+    monkeypatch.setattr(publisher, "active_manifest", lambda: (previous_id, manifest))
+    monkeypatch.setattr(publisher, "start_attempt", lambda *_: pytest.fail("Invalid baseline started an attempt"))
+    monkeypatch.setattr(publisher, "generation", lambda _: pytest.fail("Rollback bypassed verified generation"))
+    def expected_validation(manifest, source, records, context):
+        if context == "Rollback baseline":
+            raise RuntimeError("Invalid baseline generation")
+        silver = publication.normalize(source, records)
+        return {"silver_rows": publication.encode(silver)}, {}
+    monkeypatch.setattr(publisher, "verified_generation", expected_validation)
+    with pytest.raises(RuntimeError, match="Invalid baseline generation"):
+        publisher.rollback(target_id)
 
 def test_changed_local_publication_blocks_corrupt_previous_generation_before_staging(db):
     baseline = publication.publish(db, publication.fixture("baseline"))
@@ -791,6 +822,45 @@ def test_changed_local_publication_blocks_corrupt_previous_generation_before_sta
     assert publication.active_manifest(db)["id"] == baseline["manifest"]
     assert db.execute("SELECT COUNT(*) FROM generations").fetchone()[0] == original_count
     assert db.execute("SELECT status FROM observations ORDER BY rowid DESC LIMIT 1").fetchone()[0] == "failed"
+
+
+def test_sqlite_schema_history_rejects_duplicate_lineage_keys_before_staging(db):
+    publication.publish(db, publication.fixture("baseline"))
+    observations = db.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+    db.execute("UPDATE observations SET schemas=? WHERE status='published'",
+               ('{"adr":{},"adr":{},"chemical":{},"narrative":{}}',))
+    with pytest.raises(RuntimeError, match="schema lineage"):
+        publication.publish(db, publication.fixture("label-change"))
+    assert db.execute("SELECT COUNT(*) FROM observations").fetchone()[0] == observations
+
+
+@pytest.mark.parametrize("scenario", ["baseline", "label-change"])
+def test_sqlite_activation_rejects_a_changed_baseline_payload_with_same_id(db, monkeypatch, scenario):
+    initial = publication.publish(db, publication.fixture("baseline"))
+    validator = publication.validate
+    changed = False
+    def alter_after_validation(*args):
+        nonlocal changed
+        result = validator(*args)
+        if not changed:
+            changed = True
+            with db:
+                db.execute("UPDATE manifests SET changes=? WHERE id=?", ('{"value":"changed"}', initial["manifest"]))
+        return result
+    monkeypatch.setattr(publication, "validate", alter_after_validation)
+    with pytest.raises(RuntimeError, match="baseline changed"):
+        publication.publish(db, publication.fixture(scenario))
+    assert publication.active_manifest(db)["id"] == initial["manifest"]
+
+
+def test_sqlite_reader_rejects_invalid_generation_identifier_before_lookup(db, monkeypatch):
+    publication.publish(db, publication.fixture("baseline"))
+    manifest = dict(publication.active_manifest(db))
+    identifiers = json.loads(manifest["generations"])
+    manifest["generations"] = publication.encode({**identifiers, "adr": "malformed-legacy-id"})
+    monkeypatch.setattr(publication, "generation", lambda *_: pytest.fail("Malformed generation reached lookup."))
+    with pytest.raises(RuntimeError, match="generation map"):
+        publication.published_gold(db, manifest)
 @pytest.mark.parametrize("manifest,extra", [
     (None, {}),
     ({"truncated": False, "total_row_count": 2, "total_chunk_count": 1}, {}),

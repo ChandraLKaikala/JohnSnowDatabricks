@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 import uuid
@@ -381,7 +382,8 @@ def generation_map(manifest):
     except (ValueError, TypeError, KeyError, IndexError) as error:
         raise RuntimeError("Invalid synthetic generation map") from error
     if (not isinstance(mapping, dict) or set(mapping) != set(MARTS)
-            or any(not isinstance(v, str) or not v.strip() for v in mapping.values())
+            or any(type(value) is not str or not re.fullmatch(r"[0-9a-f]{32}", value)
+                   for value in mapping.values())
             or len(set(mapping.values())) != len(MARTS)):
         raise RuntimeError("Invalid synthetic generation map")
     return mapping
@@ -473,7 +475,13 @@ def publish(db, sources, versions=VERSIONS):
     previous = db.execute(
         "SELECT schemas FROM observations WHERE status IN ('published','unchanged') ORDER BY rowid DESC LIMIT 1"
     ).fetchone()
-    previous_schemas = json.loads(previous["schemas"]) if previous else {}
+    try:
+        previous_schemas = _retained_json(previous["schemas"]) if previous else {}
+    except (ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("Invalid synthetic schema lineage") from error
+    if previous and (type(previous_schemas) is not dict or set(previous_schemas) != set(MARTS)
+                     or any(type(schema) is not dict for schema in previous_schemas.values())):
+        raise RuntimeError("Invalid synthetic schema lineage")
     drift = {}
     for source, schema in schemas.items():
         old = previous_schemas.get(source, {})
@@ -539,7 +547,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
     if next_ids == active_ids:
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if active_manifest(db)["id"] != baseline["id"]:
+            if active_manifest(db) != baseline:
                 raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
             _finish_observation(db, poll_id, "unchanged")
         return {"manifest": baseline["id"], "recomputed": [], "published": False}
@@ -562,7 +570,7 @@ def publish_staged(db, sources, versions, poll_id, drift):
     with db:
         db.execute("BEGIN IMMEDIATE")
         latest = active_manifest(db)
-        if (latest["id"] if latest else None) != (baseline["id"] if baseline else None):
+        if latest != baseline:
             raise RuntimeError("Publication baseline changed. Retry against the new active manifest.")
         db.execute("INSERT INTO manifests(id,generations,checks,changes) VALUES(?,?,?,?)",
                    (new_manifest, encode(next_ids), encode(checks), encode(changes)))

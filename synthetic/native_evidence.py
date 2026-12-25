@@ -379,6 +379,10 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
 
 def _timestamp(value):
     try:
+        if type(value) is not str or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:\+00:00|Z)", value
+        ):
+            raise ValueError("Expected a UTC acceptance timestamp")
         timestamp = datetime.fromisoformat(value)
         if timestamp.utcoffset() == timedelta(0):
             return timestamp
@@ -393,7 +397,7 @@ def _verify_case_evidence(report, harness, schemas):
     harness_start = _timestamp(harness.get("started_at_utc"))
     harness_finish = _timestamp(harness.get("finished_at_utc"))
     observed = _timestamp(harness.get("observed_at"))
-    if not start <= harness_start <= harness_finish <= observed <= finish:
+    if not start <= harness_start <= harness_finish <= observed <= finish <= datetime.now(timezone.utc):
         raise ValueError("Acceptance report timestamps are out of order")
 
     cases = []
@@ -436,6 +440,20 @@ def _verify_case_evidence(report, harness, schemas):
 def verify_completed_report(report, manifest, expected_manifest_sha256):
     """Check recorded evidence completeness; JSON alone cannot prove live execution."""
     _canonical(report)  # Direct callers must meet the same finite-JSON contract as files.
+    if (type(manifest) is not dict or set(manifest) != {
+            "format_version", "repository", "commit_sha", "git_tree", "files", "provider_grant", "manifest_sha256"
+        } or manifest["repository"] != REPOSITORY or manifest["provider_grant"] != "None"
+            or type(manifest["format_version"]) is not int or manifest["format_version"] != 1
+            or any(type(manifest[key]) is not str or not re.fullmatch(r"[0-9a-f]{40}", manifest[key])
+                   for key in ("commit_sha", "git_tree"))
+            or type(manifest["files"]) is not dict or set(manifest["files"]) != set(SOURCE_FILES)):
+        raise ValueError("Recorded report requires a reviewed source manifest")
+    if any(type(item) is not dict or set(item) != {"sha256", "git_blob", "bytes"}
+           or type(item["bytes"]) is not int or not 1 <= item["bytes"] <= SOURCE_BYTES_LIMIT
+           or type(item["git_blob"]) is not str or not re.fullmatch(r"[0-9a-f]{40}", item["git_blob"])
+           or type(item["sha256"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
+           for item in manifest["files"].values()):
+        raise ValueError("Recorded report requires reviewed source identities")
     unsigned = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
     if _sha(_canonical(unsigned)) != expected_manifest_sha256 or manifest["manifest_sha256"] != expected_manifest_sha256:
         raise ValueError("Recorded report uses another source manifest")
@@ -460,6 +478,11 @@ def verify_completed_report(report, manifest, expected_manifest_sha256):
             or len(report["approval_reference"]) > 256 or any(ord(char) < 32 for char in report["approval_reference"])
             or type(report.get("runtime_reference")) is not str or not report["runtime_reference"].strip()
             or len(report["runtime_reference"]) > 2048 or any(ord(char) < 32 or ord(char) == 127 for char in report["runtime_reference"])
+            or type(harness.get("schema_version")) is not int or harness["schema_version"] != 1
+            or harness.get("repository") != REPOSITORY
+            or harness.get("suite") != "drugsafety360-native-synthetic-publication-v1"
+            or harness.get("stage") != "native-synthetic-publication"
+            or harness.get("commit_identity_method") != "operator-selected checkout plus module source-file digests"
             or harness.get("status") != "passed" or harness.get("commit_sha") != manifest["commit_sha"]
             or harness.get("runtime_reference") != report.get("runtime_reference")
             or harness.get("module_sha256") != {Path(name).name: manifest["files"][name]["sha256"]
