@@ -158,3 +158,7 @@ release predicates stay unchanged. The three public and synthetic dashboard
 files use version 2 table widgets. The local pin tool checks verification
 metadata before replacement, and the benchmark checks the active release,
 source fingerprints and actual recomputations before reporting timings.
+
+The Free Edition compatibility tests scan Python and SQL in the runtime sources, extensions, scripts, synthetic fixtures and public data adapters. Driver collection and cross joins are flagged for review of their input bounds.
+
+The native synthetic acceptance runner fails if a statement returns more than 100 rows to the driver.

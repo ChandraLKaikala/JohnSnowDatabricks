@@ -297,6 +297,14 @@ def _delta_evidence(run_sql, schemas):
     return result
 
 
+def bounded_sql_rows(frame):
+    max_rows = 100
+    rows = frame.take(max_rows + 1)
+    if len(rows) > max_rows:
+        raise ValueError("Native acceptance SQL exceeded the driver row limit")
+    return rows
+
+
 def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtime_reference=None,
                             execute=False, approval_reference=None, evidence_directory=None):
     """Default: SQL-free source preflight. Opt-in: retain a native request/result.
@@ -341,7 +349,7 @@ def run_reviewed_acceptance(spark, manifest, *, expected_manifest_sha256, runtim
 
         def run_sql(statement):
             report["sql_calls"] += 1
-            return spark.sql(statement).collect()
+            return bounded_sql_rows(spark.sql(statement))
 
         report["stage"] = "runtime_metadata"
         report["runtime"] = _runtime_evidence(spark, run_sql)

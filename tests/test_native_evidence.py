@@ -57,6 +57,17 @@ def isolated_modules(checkout, monkeypatch):
                 sys.modules[name] = value
 
 
+def test_native_driver_collection_rejects_oversized_results():
+    from unittest.mock import Mock
+
+    frame = Mock()
+    frame.take.return_value = list(range(101))
+    with pytest.raises(ValueError, match="row limit"):
+        evidence.bounded_sql_rows(frame)
+    frame.take.assert_called_once_with(101)
+    frame.collect.assert_not_called()
+
+
 def runtime_row():
     return json.dumps({"dbr_version": "17.3", "dbsql_version": None,
                        "u_build_hash": "generated-u", "r_build_hash": "generated-r"})
@@ -73,7 +84,7 @@ class DeniedSpark:
     def sql(self, statement):
         self.statements.append(statement)
         if statement == evidence.RUNTIME_SQL:
-            return SimpleNamespace(collect=lambda: [[self.runtime]])
+            return SimpleNamespace(take=lambda limit: [[self.runtime]])
         raise PermissionError("Generated diagnostic must not enter JSON evidence")
 
 
@@ -390,9 +401,9 @@ def test_wrapper_retention_with_explicit_harness_and_runtime_doubles(isolated_mo
             if statement.startswith("DESCRIBE DETAIL "):
                 row = SimpleNamespace(asDict=lambda: {"format": "delta", "id": record["table_id"],
                                                      "minReaderVersion": 1, "minWriterVersion": 2})
-                return SimpleNamespace(collect=lambda: [row])
+                return SimpleNamespace(take=lambda limit: [row])
             assert statement.startswith("DESCRIBE HISTORY ")
-            return SimpleNamespace(collect=lambda: [[record["version"]]])
+            return SimpleNamespace(take=lambda limit: [[record["version"]]])
 
     destination = tmp_path / "evidence"
     if outcome == "complete":
