@@ -10,7 +10,15 @@
         "       CAST(MAX(observed_at) AS STRING) AS fetched_at,\n",
         "       COUNT(week_start) AS weeks_with_matches,\n",
         "       SUM(indexed_label_records) AS indexed_label_records\n",
-        "FROM `workspace`.`drugsafety360_public`.`gold`"
+        "FROM `workspace`.`drugsafety360_public`.`gold`\n",
+        "HAVING COUNT(*) BETWEEN 1 AND 12\n",
+        "   AND COUNT(*) = COUNT(DISTINCT week_start)\n",
+        "   AND COUNT(*) = COUNT(indexed_label_records) AND MIN(indexed_label_records) > 0\n",
+        "   AND COUNT(*) = COUNT(effective_days) AND MIN(effective_days) > 0 AND MAX(effective_days) <= 7\n",
+        "   AND COUNT(*) = COUNT(coverage_start) AND MIN(coverage_start) = MAX(coverage_start)\n",
+        "   AND COUNT(*) = COUNT(coverage_end) AND MIN(coverage_end) = MAX(coverage_end)\n",
+        "   AND COUNT(*) = COUNT(source_last_updated) AND MIN(source_last_updated) = MAX(source_last_updated)\n",
+        "   AND COUNT(*) = COUNT(observed_at) AND MIN(observed_at) = MAX(observed_at)"
       ]
     },
     {
@@ -21,6 +29,15 @@
         "       CAST(week_end AS STRING) AS effective_week_end,\n",
         "       indexed_label_records, effective_days\n",
         "FROM `workspace`.`drugsafety360_public`.`gold`\n",
+        "WHERE EXISTS (SELECT COUNT(*) FROM `workspace`.`drugsafety360_public`.`gold`\n",
+        "HAVING COUNT(*) BETWEEN 1 AND 12\n",
+        "   AND COUNT(*) = COUNT(DISTINCT week_start)\n",
+        "   AND COUNT(*) = COUNT(indexed_label_records) AND MIN(indexed_label_records) > 0\n",
+        "   AND COUNT(*) = COUNT(effective_days) AND MIN(effective_days) > 0 AND MAX(effective_days) <= 7\n",
+        "   AND COUNT(*) = COUNT(coverage_start) AND MIN(coverage_start) = MAX(coverage_start)\n",
+        "   AND COUNT(*) = COUNT(coverage_end) AND MIN(coverage_end) = MAX(coverage_end)\n",
+        "   AND COUNT(*) = COUNT(source_last_updated) AND MIN(source_last_updated) = MAX(source_last_updated)\n",
+        "   AND COUNT(*) = COUNT(observed_at) AND MIN(observed_at) = MAX(observed_at))\n",
         "ORDER BY week_start"
       ]
     }
@@ -102,7 +119,7 @@
                   },
                   {
                     "fieldName": "fetched_at",
-                    "displayName": "Fetched at"
+                    "displayName": "Snapshot first seen"
                   },
                   {
                     "fieldName": "weeks_with_matches",
