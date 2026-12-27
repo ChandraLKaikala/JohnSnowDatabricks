@@ -47,7 +47,7 @@ class HistoryPublicationTest(unittest.TestCase):
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
                     [[expected_rows, expected_rows, "25", "0", "1", "2026-01-04", "1", "7"]],
-                    [[expected_rows, expected_rows, "2026-01-04"]], [], [[expected_rows, expected_rows, "0"]],
+                    [[expected_rows, expected_rows, "2026-01-04", "0"]], [], [[expected_rows, expected_rows, "0"]],
                 ]) as sql,
                 patch.object(publisher, "files_request"),
                 patch.dict(os.environ, {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}),
@@ -103,7 +103,13 @@ class HistoryPublicationTest(unittest.TestCase):
 
     def test_existing_keys_are_checked_before_the_merge(self):
         marker = publisher.MARKER
-        for matches, can_merge in (([["3", "2", None]], False), ([["2", "2", None]], True)):
+        for matches, can_merge in (
+            ([["3", "2", None, "0"]], False),
+            ([["2", "2", None]], False),
+            ([["2", "2", None, "1"]], False),
+            ([["2", "2", None, None]], False),
+            ([["2", "2", None, "0"]], True),
+        ):
             with self.subTest(matches=matches), tempfile.TemporaryDirectory() as directory:
                 responses = [
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
@@ -121,9 +127,13 @@ class HistoryPublicationTest(unittest.TestCase):
                     if can_merge:
                         publisher.publish(batch, "a" * 40, digest, OBSERVED)
                     else:
-                        with self.assertRaisesRegex(ValueError, "duplicate existing history keys"):
+                        with self.assertRaisesRegex(ValueError, "invalid provenance" if len(matches[0]) == 4
+                                                    and matches[0][-1] != "0" else "duplicate existing history keys"):
                             publisher.publish(batch, "a" * 40, digest, OBSERVED)
                 queries = [call.args[0] for call in sql.call_args_list]
+                self.assertEqual(sql.call_args_list[6].args[1]["observed"], OBSERVED)
+                if can_merge:
+                    self.assertEqual(sql.call_args_list[7].args[1]["observed"], OBSERVED)
                 self.assertIn("FULL OUTER JOIN", queries[6])
                 self.assertTrue(queries[6].startswith("SELECT count(*)"))
                 self.assertEqual(sum("MERGE INTO" in query for query in queries), int(can_merge))
@@ -292,7 +302,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with (
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-02"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-02", "0"]],
                 ]) as sql,
                 patch.object(publisher, "files_request"),
                 patch.object(publisher.history, "coverage_dates", return_value=(start, start)),
@@ -311,7 +321,7 @@ class HistoryPublicationTest(unittest.TestCase):
             with (
                 patch.object(publisher.refresh, "statement", side_effect=[
                     [], [[marker]], [], [[marker, "MANAGED"]], [[marker, "DELTA", "MANAGED"]],
-                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-01"]],
+                    [["2", "2", "5", "0", "1", "2025-01-01", "1", "7"]], [["2", "2", "2025-01-01", "0"]],
                     [], [["2", "2", "1"]],
                 ]) as sql,
                 patch.object(publisher, "files_request") as files,
