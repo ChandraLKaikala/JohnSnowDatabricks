@@ -115,7 +115,8 @@ def merge_sql(table, staging, columns, primary_key):
     fields = (*columns, "history_id", "ingested_at", "source_revision")
     comparable = comparable_columns(columns, primary_key)
     changed = differences(comparable)
-    current_index = "dst.source_last_updated IS NULL OR dst.source_last_updated <= src.source_last_updated"
+    current_index = ("dst.source_last_updated <= src.source_last_updated "
+                     "AND dst.ingested_at < CAST(:observed AS TIMESTAMP)")
     updates = ", ".join(f"dst.{name} = src.{name}" for name in fields if name != primary_key)
     return f"""
 MERGE INTO {table} dst USING (
@@ -222,14 +223,27 @@ def publish(path, revision, expected_digest, observed_at):
         raise ValueError("History batch has a future index date")
     # The dashboard aggregates the complete destination. Extra destination
     # keys (including nulls) must invalidate both preflight and readback.
+    changed = differences(comparable)
+    # A replacement must not erase invalid provenance before readback, or
+    # overwrite a change committed after the incoming extraction began.
+    invalid_origin = """dst.source_last_updated IS NULL
+    OR dst.ingested_at IS NULL OR dst.ingested_at > current_timestamp()
+    OR unix_micros(dst.ingested_at) < unix_date(dst.source_last_updated) * 86400000000L
+    OR dst.history_id IS NULL OR length(dst.history_id) <> 64 OR dst.history_id NOT RLIKE '^[a-f0-9]+$'
+    OR dst.source_revision IS NULL OR length(dst.source_revision) <> 40 OR dst.source_revision NOT RLIKE '^[a-f0-9]+$'"""
     if table_info:
         matches = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
-       CAST(max(dst.source_last_updated) AS STRING)
+       CAST(max(dst.source_last_updated) AS STRING),
+       count_if(dst.{primary_key} IS NOT NULL AND (
+           ({invalid_origin}) OR (({changed}) AND dst.ingested_at >= CAST(:observed AS TIMESTAMP))))
 FROM {staging} src
-FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
-        if (len(matches) != 1 or len(matches[0]) != 3
+FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""",
+                      {"observed": observed_at})
+        if (len(matches) != 1 or len(matches[0]) != 4
                 or matches[0][:2] != [str(expected_rows)] * 2):
             raise ValueError("Public history preflight found duplicate existing history keys or unexpected stored rows")
+        if matches[0][3] != "0":
+            raise ValueError("Stored history has invalid provenance or a competing write since extraction")
         last_index_date = matches[0][2]
         if last_index_date is not None and history.source._date(last_index_date) > source_date:
             raise ValueError("History batch is older than the stored FDA index date")
@@ -239,15 +253,10 @@ SELECT {', '.join(columns)}, CAST(NULL AS STRING) AS history_id,
        CAST(NULL AS TIMESTAMP) AS ingested_at, CAST(NULL AS STRING) AS source_revision
 FROM {staging} WHERE FALSE""", require_rows=False)
     sql(merge_sql(table, staging, columns, primary_key),
-        {"digest": expected_digest, "revision": revision}, require_rows=False)
-    changed = differences(comparable)
+        {"digest": expected_digest, "revision": revision, "observed": observed_at}, require_rows=False)
     checks = sql(f"""SELECT count(*), count(DISTINCT src.{primary_key}),
 count_if(dst.{primary_key} IS NULL OR ({changed})
-    OR dst.source_last_updated IS NULL OR dst.source_last_updated > src.source_last_updated
-    OR dst.ingested_at IS NULL OR dst.ingested_at > current_timestamp()
-    OR unix_micros(dst.ingested_at) < unix_date(dst.source_last_updated) * 86400000000L
-    OR dst.history_id IS NULL OR length(dst.history_id) <> 64 OR dst.history_id NOT RLIKE '^[a-f0-9]+$'
-    OR dst.source_revision IS NULL OR length(dst.source_revision) <> 40 OR dst.source_revision NOT RLIKE '^[a-f0-9]+$')
+    OR ({invalid_origin}) OR dst.source_last_updated > src.source_last_updated)
 FROM {staging} src
 FULL OUTER JOIN {table} dst ON src.{primary_key} = dst.{primary_key}""")
     if checks != [[result[0][0], result[0][0], "0"]]:
