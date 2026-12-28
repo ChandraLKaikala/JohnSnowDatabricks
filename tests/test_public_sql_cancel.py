@@ -132,6 +132,27 @@ class PublicSqlCancelTests(unittest.TestCase):
                 refresh.statement("SELECT 1")
             self.assertEqual(refresh.statement("INSERT INTO fixture SELECT 1", require_rows=False), [])
 
+    def test_inline_result_byte_count_must_match_manifest(self):
+        for size in (7, 8, True, -1, "7"):
+            response = {
+                "statement_id": ID, "status": {"state": "SUCCEEDED"},
+                "manifest": {
+                    "truncated": False, "total_row_count": 1, "total_chunk_count": 1,
+                    "total_byte_count": 7, "chunks": [
+                        {"chunk_index": 0, "row_offset": 0, "row_count": 1, "byte_count": 7}
+                    ],
+                },
+                "result": {"data_array": [["one"]], "byte_count": size},
+            }
+            with self.subTest(size=size), patch.dict(os.environ, {
+                "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+            }), patch.object(refresh, "request_json", return_value=response):
+                if size == 7:
+                    self.assertEqual(refresh.statement("SELECT 'one'"), [["one"]])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "byte counts"):
+                        refresh.statement("SELECT 'one'")
+
     def test_rejects_result_shape_format_and_external_representations(self):
         for changed_manifest, changed_chunk in (
             ({"format": "CSV"}, {}),
