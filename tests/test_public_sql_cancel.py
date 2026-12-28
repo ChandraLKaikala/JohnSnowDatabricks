@@ -198,6 +198,25 @@ class PublicSqlCancelTests(unittest.TestCase):
             self.assertNotIn("unreviewed", str(err.exception))
             self.assertTrue(opener.return_value.open.call_args.args[0].full_url.endswith(f"/{ID}/cancel"))
 
+    def test_zero_column_acknowledgement_requires_write_only_mode(self):
+        receipt = {
+            "statement_id": ID, "status": {"state": "SUCCEEDED"},
+            "manifest": {"format": "JSON_ARRAY", "schema": {"column_count": 0},
+                         "total_chunk_count": 0, "total_row_count": 0, "truncated": False},
+            "result": {},
+        }
+        with patch.dict(os.environ, {
+            "DATABRICKS_HOST": refresh.WORKSPACE, "DATABRICKS_TOKEN": "fixture",
+        }), patch.object(refresh, "request_json", return_value=receipt):
+            self.assertEqual(refresh.statement("CREATE SCHEMA IF NOT EXISTS fixture", require_rows=False), [])
+            with self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
+                refresh.statement("SELECT 1")
+            for schema in ({"column_count": True}, {"column_count": 1},
+                           {"column_count": 0, "columns": None}):
+                with self.subTest(schema=schema), self.assertRaisesRegex(RuntimeError, "schema is incomplete"):
+                    receipt["manifest"]["schema"] = schema
+                    refresh.statement("CREATE SCHEMA IF NOT EXISTS fixture", require_rows=False)
+
     def test_result_metadata_column_count_and_rows_must_reconcile(self):
         fixtures = [
             ({"column_count": 2, "columns": [{"name": "x"}]}, [["1"]]),
