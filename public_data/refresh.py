@@ -252,7 +252,8 @@ def statement(sql, params=None, *, require_rows=True):
                     type(column["position"]) is not int or column["position"] != index))
                        for index, column in enumerate(columns))):
             raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
-    sizes = [manifest["total_byte_count"]] if "total_byte_count" in manifest else []
+    sizes = [obj[key] for obj, key in ((manifest, "total_byte_count"), (chunk, "byte_count"))
+             if key in obj]
     if "chunks" in manifest:
         parts = manifest["chunks"]
         if not isinstance(parts, list) or len(parts) != manifest.get("total_chunk_count", int(bool(rows))):
