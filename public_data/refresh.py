@@ -245,6 +245,9 @@ def statement(sql, params=None, *, require_rows=True):
         schema = manifest["schema"]
         columns = schema.get("columns") if isinstance(schema, dict) else None
         width = schema.get("column_count") if isinstance(schema, dict) else None
+        # Databricks omits columns on zero-column DDL acknowledgements.
+        if not require_rows and not rows and type(width) is int and width == 0 and "columns" not in schema:
+            columns = []
         if (type(width) is not int or not isinstance(columns, list) or width != len(columns)
                 or any(len(row) != width for row in rows)):
             raise RuntimeError("Warehouse result schema is incomplete. Inspect the statement in query history.")
