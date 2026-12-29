@@ -48,3 +48,5 @@ The dashboard files use the Databricks AI/BI version 2 table specification. Each
 Keep each text widget line in its own JSON array entry, including blank lines. Databricks splits embedded newlines on export, which can otherwise block Git folder updates even when the displayed text matches.
 
 Preserve the exported page key order as well. Databricks writes layout before pageType and layoutVersion. Git compares the serialized bytes even when two definitions parse to identical JSON.
+
+Open `fda_labels` for both the **Current** and **History** tabs. The standalone `fda_label_history` dashboard retains its existing links. Both history views use the same archive queries.

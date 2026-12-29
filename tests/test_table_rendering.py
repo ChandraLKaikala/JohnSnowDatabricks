@@ -11,7 +11,9 @@ TABLES = {
     ],
     "public_data/fda_labels.lvdash.json": [
         "freshness",
-        "weekly_table"
+        "weekly_table",
+        "coverage",
+        "monthly_detail"
     ],
     "synthetic/change_intelligence.lvdash.json": [
         "change_details",
@@ -21,6 +23,16 @@ TABLES = {
 
 
 class RenderingTests(unittest.TestCase):
+    def test_public_overview_retains_history_queries_on_a_separate_tab(self):
+        public = Path(__file__).resolve().parents[1] / "public_data"
+        overview = json.loads((public / "fda_labels.lvdash.json").read_text())
+        history = json.loads((public / "fda_label_history.lvdash.json").read_text())
+        self.assertEqual([page["displayName"] for page in overview["pages"]], ["Current", "History"])
+        self.assertEqual(overview["datasets"][-len(history["datasets"]):], history["datasets"])
+        widgets = [item["widget"]["name"] for page in overview["pages"] for item in page["layout"]]
+        self.assertEqual(len(widgets), len(set(widgets)))
+        self.assertEqual(len(overview["pages"][1]["layout"]), len(history["pages"][0]["layout"]))
+
     def test_public_descriptions_survive_workspace_line_serialization(self):
         public = Path(__file__).resolve().parents[1] / "public_data"
         for path in public.glob("*.lvdash.json"):

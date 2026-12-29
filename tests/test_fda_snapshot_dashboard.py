@@ -8,9 +8,14 @@ from pyspark.sql import SparkSession
 
 
 DASHBOARD = json.loads((Path(__file__).resolve().parents[1] / "public_data/fda_labels.lvdash.json").read_text())
+CURRENT_DATASETS = {
+    reference["query"]["datasetName"]
+    for item in DASHBOARD["pages"][0]["layout"]
+    for reference in item["widget"].get("queries", [])
+}
 QUERIES = {
     dataset["name"]: "".join(dataset["queryLines"]).replace("`workspace`.`drugsafety360_public`.`gold`", "fixture_gold")
-    for dataset in DASHBOARD["datasets"]
+    for dataset in DASHBOARD["datasets"] if dataset["name"] in CURRENT_DATASETS
 }
 
 
