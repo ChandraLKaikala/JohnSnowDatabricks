@@ -1,6 +1,7 @@
 bundle:
   name: drugsafety360_jsl
   engine: direct
+  databricks_cli_version: '>= 1.32.0'
 
 include:
   - resources/*.yml

@@ -101,7 +101,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Install checksum-pinned Databricks CLI 1.30.0
+      - name: Install checksum-pinned Databricks CLI 1.32.0
         timeout-minutes: 2
         run: bash .github/install_databricks_cli.sh
       - name: Verify status, preview, or apply the saved plan

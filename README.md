@@ -10,7 +10,7 @@ The [generated-data checks](docs/SYNTHETIC_PUBLICATION.md#release-consistency-ch
 
 The [offline SQLite CLI](docs/SYNTHETIC_PUBLICATION.md#local-publication-and-report-integrity) checks retained generation digests on new publications and protects database files when writing reports. The public history uploader streams a private copy of the verified Parquet bytes.
 
-The [release checks](docs/DATABRICKS_CI_CD.md#protected-job-and-release-records) compare execution settings and notification destinations with the reviewed configuration. Saved plans and bundle summaries must identify each protected resource exactly once.
+The [release checks](docs/DATABRICKS_CI_CD.md#protected-job-and-release-records) compare execution settings and notification destinations with the reviewed configuration. The guarded workflow requires Databricks CLI 1.32.0 and a fresh version 3 plan. Saved plans and bundle summaries must identify each protected resource exactly once.
 
 ## Verified deployment
 

@@ -26,7 +26,11 @@ The [workflow run for commit `fd50046`](https://github.com/ChandraLKaikala/JohnS
 
 ## One-time setup
 
-1. Use Databricks CLI 1.30.0. Authenticate to the Free Edition workspace as the
+1. The bundle requires Databricks CLI 1.32.0 or later for local validation.
+   Match CI exactly (1.32.0) and generate a fresh version 3 plan. Do not
+   reuse or edit older plans. The guard rejects identity changes flagged by
+   `changes_id` on a resource or individual field, even on an update.
+   Authenticate to the Free Edition workspace as the
    user who owns the current deployment. The bundle state and workspace paths
    are scoped to that identity. Use the same identity in GitHub Actions.
 2. Check the existing resource ownership and run the adoption checks below.

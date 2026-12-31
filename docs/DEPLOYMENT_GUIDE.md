@@ -6,7 +6,7 @@
 - Confirm listing-specific rights for automated use, downstream copies and retention before running any live notebook. See [Marketplace usage and retention](MARKETPLACE_USAGE.md).
 - GitHub account and Databricks Git-folder access to https://github.com/ChandraLKaikala/JohnSnowDatabricks.
 - **Preferred:** Databricks bundle editor in the Git folder, which can validate, deploy and run the bundle without a local CLI (requires workspace files and serverless capabilities).
-- **Alternative:** current authenticated Databricks CLI on your machine/CI runner. Simply cloning a Git folder does not automatically deploy the bundle.
+- **Alternative:** authenticated Databricks CLI 1.32.0 on your machine/CI runner. Simply cloning a Git folder does not automatically deploy the bundle.
 
 ## 1. Put the code in its OWN Databricks folder
 1. Open Databricks → Workspace → your user home.
